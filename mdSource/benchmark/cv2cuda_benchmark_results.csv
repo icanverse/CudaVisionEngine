@@ -1,0 +1,4 @@
+implementation,platform,gpu,decode_included,resolution,avg_ms,p50_ms,p99_ms,fps,latency_drift_pct,samples,notes
+Kivilcim (CudaVisionEngine),Windows,RTX 4070 Laptop,yes (NVDEC),3840x2160,9.1,,10.5,110,1.8,32000 frames,"Full chain incl. NVDEC decode; 5 min continuous run; value taken from earlier measurement"
+OpenCV CUDA (cv2.cuda),Ubuntu 22.04,RTX 4070 Laptop,no,3840x2160,21.50,21.41,23.14,46.5,-0.7,3000 iterations (200 warm-up),"OpenCV 4.10.0 / CUDA 12.6 / driver 580.196.07; Python bindings; decode and host-to-GPU upload excluded; approximate equivalent of the Kivilcim chain (single-scale Retinex sigma 15; saturating hue shift); video: Test Jellyfin 4K HEVC 8bit 70M.mp4"
+OpenCV CPU (Python),,,,3840x2160,530,,,1.9,,,"CPU reference implementation of the same chain; value taken from earlier measurement"
