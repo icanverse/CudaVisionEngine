@@ -2,32 +2,48 @@
 #define CUDAVISIONENGINE_GLFWINTEROPTARGET_H
 
 #include <GLFW/glfw3.h>
-#include <cuda_gl_interop.h> // CUDA-GL Köprüsü!
+#include <cuda_gl_interop.h>
+
 #include <string>
 
-class GlfwInteropTarget {
+class GlfwInteropTarget
+{
 private:
-    GLFWwindow* window;
-    unsigned int pbo; // Pixel Buffer Object (VRAM Havuzu)
-    struct cudaGraphicsResource* cuda_pbo_resource;
-    int width, height, channels;
+
+    GLFWwindow* window = nullptr;
+
+    unsigned int pbo = 0;
+
+    cudaGraphicsResource* cuda_pbo_resource = nullptr;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
 
 public:
-    GlfwInteropTarget(int w, int h, int c, const std::string& title);
+
+    GlfwInteropTarget(
+        int w,
+        int h,
+        int c,
+        const std::string& title
+    );
+
     ~GlfwInteropTarget();
 
-    // --- YENİ EKLENEN KÖPRÜ ---
-    // ImGui'nin pencereye erişebilmesi için gerekli olan fonksiyon
-    GLFWwindow* getWindow() const { return window; }
-    // -------------------------
+    GlfwInteropTarget(const GlfwInteropTarget&) = delete;
+    GlfwInteropTarget& operator=(const GlfwInteropTarget&) = delete;
 
-    // CUDA'nın içine yazabilmesi için VRAM'in kapısını açar ve adresi verir
+    GLFWwindow* getWindow() const
+    {
+        return window;
+    }
+
     unsigned char* mapVRAM();
 
-    // Kapıyı kapatır ve o VRAM havuzunu doğrudan ekrana çizer
     void unmapAndRender();
 
     bool shouldClose();
 };
 
-#endif //CUDAVISIONENGINE_GLFWINTEROPTARGET_H
+#endif

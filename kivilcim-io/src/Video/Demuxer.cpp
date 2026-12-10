@@ -17,7 +17,7 @@ Demuxer::Demuxer(const std::string& filepath) {
         return;
     }
 
-    // 4. Bize sadece Video stream'i lazım (Sesleri ve alt yazıları pas geçiyoruz)
+    // 4. Sadece Video stream'ini bul
     for (unsigned int i = 0; i < fmtCtx->nb_streams; i++) {
         if (fmtCtx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
             videoStreamIndex = i;
@@ -33,19 +33,40 @@ Demuxer::Demuxer(const std::string& filepath) {
     // 5. Paketleri tutacağımız belleği ayır
     packet = av_packet_alloc();
 
-    // 6. YENİ: NVDEC'in anlaması için MP4 paketlerini Annex-B'ye çeviren filtreyi kur!
-    const AVBitStreamFilter* bsf = av_bsf_get_by_name("h264_mp4toannexb");
-    av_bsf_alloc(bsf, &bsfContext);
-    avcodec_parameters_copy(bsfContext->par_in, fmtCtx->streams[videoStreamIndex]->codecpar);
-    av_bsf_init(bsfContext);
-    // ------------------------------------------------------------------------
+    // 6. Kodeğe göre uygun Annex-B bitstream filtresini seç
+    AVCodecID codecId = fmtCtx->streams[videoStreamIndex]->codecpar->codec_id;
+    const char* bsfName = nullptr;
+
+    if (codecId == AV_CODEC_ID_H264) {
+        bsfName = "h264_mp4toannexb";
+    } else if (codecId == AV_CODEC_ID_HEVC) {
+        bsfName = "hevc_mp4toannexb";
+    } else {
+        std::cerr << "[Demuxer] HATA: Desteklenmeyen video kodegi! (Codec ID: " << codecId << ")" << std::endl;
+        return;
+    }
+
+    const AVBitStreamFilter* bsf = av_bsf_get_by_name(bsfName);
+    if (!bsf) {
+        std::cerr << "[Demuxer] HATA: Bitstream filtresi bulunamadi -> " << bsfName << std::endl;
+        return;
+    }
+
+    if (av_bsf_alloc(bsf, &bsfContext) < 0 ||
+        avcodec_parameters_copy(bsfContext->par_in, fmtCtx->streams[videoStreamIndex]->codecpar) < 0 ||
+        av_bsf_init(bsfContext) < 0) {
+        std::cerr << "[Demuxer] HATA: Bitstream filtresi baslatilamadi!" << std::endl;
+        av_bsf_free(&bsfContext);
+        return;
+    }
 
     std::cout << "[Demuxer] Video basariyla yuklendi! Cozunurluk: "
-              << getWidth() << "x" << getHeight() << std::endl;
+              << getWidth() << "x" << getHeight()
+              << " | Filtre: " << bsfName << std::endl;
 }
 
 Demuxer::~Demuxer() {
-    // C tabanlı kütüphanelerde bellek temizliği hayati önem taşır
+    if (bsfContext) av_bsf_free(&bsfContext);
     if (packet) av_packet_free(&packet);
     if (fmtCtx) avformat_close_input(&fmtCtx);
 }
@@ -61,17 +82,16 @@ int Demuxer::getHeight() const {
 }
 
 bool Demuxer::readPacket(uint8_t** data, int* size) {
+    if (!fmtCtx || !bsfContext || !packet) return false;
+
     while (av_read_frame(fmtCtx, packet) >= 0) {
         if (packet->stream_index == videoStreamIndex) {
-
-            // 1. Paketi Çevirmene Yolla
-            av_bsf_send_packet(bsfContext, packet);
-
-            // 2. Çevrilmiş halini (Annex-B) geri al
-            if (av_bsf_receive_packet(bsfContext, packet) == 0) {
-                *data = packet->data;
-                *size = packet->size;
-                return true;
+            if (av_bsf_send_packet(bsfContext, packet) == 0) {
+                if (av_bsf_receive_packet(bsfContext, packet) == 0) {
+                    *data = packet->data;
+                    *size = packet->size;
+                    return true;
+                }
             }
         }
         av_packet_unref(packet);
@@ -83,4 +103,10 @@ void Demuxer::freePacket() {
     if (packet) {
         av_packet_unref(packet);
     }
+}
+
+// Demuxer.cpp
+bool Demuxer::isHevc() const {
+    if (videoStreamIndex == -1 || !fmtCtx) return false;
+    return fmtCtx->streams[videoStreamIndex]->codecpar->codec_id == AV_CODEC_ID_HEVC;
 }

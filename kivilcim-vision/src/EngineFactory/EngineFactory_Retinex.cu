@@ -23,23 +23,23 @@ EngineFactory &EngineFactory::applyRetinex() {
     // Log Dönüşümü
     logTransformationVChannel<<<blocks2D, threads2D>>>(d_temp_data, d_temp_data, width, height, channels);
     logTransformationVChannel<<<blocks2D, threads2D>>>(d_data,      d_data,      width, height, channels);
-    cudaDeviceSynchronize();
+    //cudaDeviceSynchronize();
 
     // Çıkarma (log orijinal - log bulanık)
     ::subVCh<<<blocks2D, threads2D>>>(d_temp_data, d_data, d_temp_data, width, height, channels);
-    cudaDeviceSynchronize();
+    //cudaDeviceSynchronize();
     std::swap(d_data, d_temp_data);
 
     // Min-Max Reduction
     k_InitGlobalMinMax<<<1, 1>>>(d_global_min, d_global_max);
-    cudaDeviceSynchronize();
+    //cudaDeviceSynchronize();
     size_t sharedMemSize = 2 * threads1D * sizeof(float);
     ::k_MinMaxReduction<<<(total_pixels + threads1D - 1) / threads1D, threads1D, sharedMemSize>>>(d_data, d_global_min, d_global_max, width, height, channels);
     cudaDeviceSynchronize();
 
     // Normalizasyon
     OperationWrapper::applyRetinexNormalize(d_data, d_global_min, d_global_max, total_pixels, channels);
-    cudaDeviceSynchronize();
+    //cudaDeviceSynchronize();
 
     // Orijinal ile Harman (d_mask = orijinal HSV)
 

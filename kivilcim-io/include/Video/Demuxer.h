@@ -29,7 +29,10 @@ public:
     // Video çözünürlüğünü motorumuza bildirmek için
     int getWidth() const;
     int getHeight() const;
+    bool isHevc() const;
 };
+
+
 
 
 #endif //CUDAVISIONENGINE_DEMUXER_H

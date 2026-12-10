@@ -29,7 +29,7 @@ private:
     static int CUDAAPI HandlePictureDisplayProc(void* pUserData, CUVIDPARSERDISPINFO* pDispInfo);
 
 public:
-    NvDecoder();
+    explicit NvDecoder(cudaVideoCodec codec = cudaVideoCodec_H264);
     ~NvDecoder();
 
     // Kuryeden (Demuxer) gelen paketi GPU'ya fırlatır
