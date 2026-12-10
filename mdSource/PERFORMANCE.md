@@ -4,6 +4,7 @@
   <img src="https://img.shields.io/badge/Resolution-4K%20(3840x2160)-blue?style=for-the-badge" alt="4K Resolution"/>
   <img src="https://img.shields.io/badge/End--to--End-110.73%20FPS-00C853?style=for-the-badge" alt="110.73 FPS"/>
   <img src="https://img.shields.io/badge/Speedup%20vs%20CPU-58.62x-FF6D00?style=for-the-badge" alt="58.62x Speedup"/>
+  <img src="https://img.shields.io/badge/Speedup%20vs%20cv2.cuda-2.65x-FF6D00?style=for-the-badge" alt="2.65x vs OpenCV CUDA"/>
   <img src="https://img.shields.io/badge/VRAM%20Leak-0.00%20MB%20(5%20min)-76B900?style=for-the-badge&logo=nvidia" alt="Zero VRAM Leak"/>
   <img src="https://img.shields.io/badge/CUDA-13.0%20%7C%20sm__89-76B900?style=for-the-badge&logo=nvidia" alt="CUDA 13.0"/>
 </p>
@@ -43,7 +44,9 @@ flowchart LR
 - **GPU:** NVIDIA GeForce RTX 4070 Laptop GPU (Ada Lovelace, `sm_89`)
 - **Derleyici & Araç Zinciri:** CUDA Toolkit 13.0 (`nvcc -O3`), MSVC 19.44 (`Release /O2`)
 - **Giriş Kaynağı:** 4K (`3840×2160`) HEVC 8-bit, 70 Mbps MP4
-- **Referans (Baseline):** Python 3.12 + OpenCV 4.13.0 (16 CPU Thread) + `cv2.cuda`
+- **Referanslar (Baseline):**
+    - **OpenCV CPU:** Python 3.12 + OpenCV 4.13.0 (16 CPU Thread)
+    - **OpenCV CUDA (`cv2.cuda`):** Ubuntu 22.04, OpenCV 4.10 / CUDA 12.6, 3000 iterasyon (video decode ve host→GPU upload hariç saf GPU pipeline)
 - **Metodoloji:** İlk 10 kare ısınma (`WARMUP_FRAMES = 10`) kapsamı dışındadır. GPU zamanlamaları `cudaEventElapsedTime`, 5 dakikalık termal kararlılık koşusu ise `std::chrono::steady_clock` ile ölçülmüştür.
 
 ---
@@ -54,27 +57,30 @@ flowchart LR
   <img src="mdSource/benchmark/charts/fps_comparison.png" alt="4K FPS Karşılaştırması" width="92%"/>
 </p>
 
-| Aşama / Metrik (4K, 290 Kare) | OpenCV CPU (16T) | OpenCV CUDA (`cv2.cuda`) | Kıvılcım CUDA (Release) | Hızlanma (vs. CPU) |
+| Aşama / Metrik (4K, 290 Kare) | OpenCV CPU (16T) | OpenCV CUDA (`cv2.cuda`)* | Kıvılcım CUDA (Release) | Hızlanma (vs. CPU) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Decode + RGB Dönüşümü** | 50.06 ms | *`generate_charts.py` çıktısı* | **0.93 ms** | **53.55x** |
-| **ColorOp (HSV + Maske)** | 206.30 ms | *`generate_charts.py` çıktısı* | **1.51 ms** | **137.05x** |
-| **Retinex (Log + Blur)** | 197.79 ms | *`generate_charts.py` çıktısı* | **3.82 ms** | **51.72x** |
-| **Convolution (5×5 + Sharpen)** | 76.04 ms | *`generate_charts.py` çıktısı* | **2.78 ms** | **27.35x** |
-| **Saf Pipeline Toplamı** | **480.13 ms** | *`generate_charts.py` çıktısı* | **8.11 ms** | **59.20x** |
-| **Uçtan Uca Toplam (E2E)** | **530.18 ms** | *`generate_charts.py` çıktısı* | **9.05 ms** | **58.62x** |
-| **Saf Pipeline FPS** | 2.10 FPS | *`generate_charts.py` çıktısı* | **123.50 FPS** | **58.94x** |
-| **Uçtan Uca FPS** | **1.90 FPS** | *`generate_charts.py` çıktısı* | **110.73 FPS** | **58.36x** |
-| **P95 / P99 Kuyruk Gecikmesi** | 593.39 / 629.68 ms | *`generate_charts.py` çıktısı* | **9.56 / 10.66 ms** | **62.08x / 59.09x** |
-| **Bellek Ayak İzi (Delta)** | 1,031.21 MB RAM | *`generate_charts.py` çıktısı* | **700.25 MB VRAM** | **-%32.1 bellek** |
+| **Decode + RGB Dönüşümü** | 50.06 ms | *Hariç* | **0.93 ms** | **53.55x** |
+| **ColorOp (HSV + Maske)** | 206.30 ms | — | **1.51 ms** | **137.05x** |
+| **Retinex (Log + Blur)** | 197.79 ms | — | **3.82 ms** | **51.72x** |
+| **Convolution (5×5 + Sharpen)** | 76.04 ms | — | **2.78 ms** | **27.35x** |
+| **Saf Pipeline Toplamı** | **480.13 ms** | **21.50 ms** | **8.11 ms** | **59.20x** *(2.65x vs. cv2.cuda)* |
+| **Uçtan Uca Toplam (E2E)** | **530.18 ms** | *Hariç* | **9.05 ms** | **58.62x** |
+| **Saf Pipeline FPS** | 2.10 FPS | **46.50 FPS** | **123.50 FPS** | **58.94x** *(2.66x vs. cv2.cuda)* |
+| **Uçtan Uca FPS** | **1.90 FPS** | *Hariç* | **110.73 FPS** | **58.36x** |
+| **P95 / P99 Kuyruk Gecikmesi** | 593.39 / 629.68 ms | — | **9.56 / 10.66 ms** | **62.08x / 59.09x** |
+| **Bellek Ayak İzi (Delta)** | 1,031.21 MB RAM | — | **700.25 MB VRAM** | **-%32.1 bellek** |
+
+> *\*OpenCV CUDA (`cv2.cuda`) ölçümü, aynı RTX 4070 Laptop GPU üzerinde (Ubuntu 22.04, OpenCV 4.10 / CUDA 12.6, 3000 iterasyon) video decode ve host→GPU upload adımları hariç tutularak saf GPU pipeline üzerinden alınmıştır. Kıvılcım E2E değerlerine donanımsal NVDEC decode dahildir.*
 
 <p align="center">
   <img src="mdSource/benchmark/charts/stage_breakdown.png" alt="Aşama Bazlı Gecikme Dağılımı" width="92%"/>
 </p>
 
 ### Öne Çıkan Mimari Kazanımlar
-- **Gerçek Zamanlı 4K Eşiği:** OpenCV CPU 4K'da **1.90 FPS** ile çevrimdışı hızda kalırken, Kıvılcım **110.73 FPS** (medyan **111.89 FPS**) ile 60 Hz ve 120 Hz gerçek zamanlı akış gereksinimlerini aşmaktadır.
-- **Çekirdek Kaynaşması (Kernel Fusion — 137.05x):** `ColorOp` aşamasında ayrı ara bellek kopyaları yerine VRAM üzerinde kaynaşık çekirdekler kullanılması süreyi `206.30 ms`'den `1.51 ms`'ye indirmiştir.
-- **PCIe Darboğazının Ortadan Kalkması (53.55x):** NVDEC donanımsal çözme + doğrudan VRAM üzerinde `NV12 → RGB` dönüşümü sayesinde CPU-GPU arası veri kopyalama maliyeti sıfırlanmıştır.
+- **Gerçek Zamanlı 4K Eşiği:** OpenCV CPU 4K'da **1.90 FPS**, `cv2.cuda` ise decode hariç **46.50 FPS** (60 FPS sınırının altında) verirken; Kıvılcım **123.50 FPS** saf pipeline ve **110.73 FPS** uçtan uca (NVDEC dahil) performansıyla 60 Hz / 120 Hz gerçek zamanlı akış gereksinimlerini rahatlıkla aşmaktadır.
+- **Hazır GPU Kütüphanesine Karşı 2.65x Avantaj (`cv2.cuda`):** `cv2.cuda` her aşamada ayrı `GpuMat` bellek okuma/yazma trafiği üretirken, Kıvılcım'ın özel kaynaşık (fused) CUDA çekirdekleri saf işlem süresini **21.50 ms**'den **8.11 ms**'ye düşürmektedir.
+- **Çekirdek Kaynaşması (Kernel Fusion — 137.05x vs. CPU):** `ColorOp` aşamasında ayrı ara bellek kopyaları yerine VRAM üzerinde kaynaşık çekirdekler kullanılması süreyi `206.30 ms`'den `1.51 ms`'ye indirmiştir.
+- **PCIe Darboğazının Ortadan Kalkması (53.55x vs. CPU):** NVDEC donanımsal çözme + doğrudan VRAM üzerinde `NV12 → RGB` dönüşümü sayesinde CPU-GPU arası veri kopyalama maliyeti sıfırlanmıştır.
 
 ---
 
