@@ -72,6 +72,7 @@ EngineFactory::EngineFactory(int w, int h, int c)
       previousFrameBuffer(totalElementCount),
       flowUBuffer(totalPixelCount),
       flowVBuffer(totalPixelCount),
+      vTempBuffer(totalPixelCount),
       byteScratchBuffer(totalElementCount),
       d_data(nullptr),
       d_temp_data(nullptr),
@@ -81,6 +82,7 @@ EngineFactory::EngineFactory(int w, int h, int c)
       d_prev_data(nullptr),
       d_flow_u(nullptr),
       d_flow_v(nullptr),
+      d_v_temp(nullptr),
       d_vertices(nullptr),
       d_indices(nullptr) {
     refreshNonOwningViews();
@@ -108,6 +110,7 @@ void EngineFactory::refreshNonOwningViews() noexcept {
     d_prev_data = previousFrameBuffer.data();
     d_flow_u = flowUBuffer.data();
     d_flow_v = flowVBuffer.data();
+    d_v_temp = vTempBuffer.data();
     d_vertices = vertexBuffer.data();
     d_indices = indexBuffer.data();
 }

@@ -27,6 +27,7 @@ private:
     Kivilcim::Core::Cuda::CudaBuffer<float> previousFrameBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<float> flowUBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<float> flowVBuffer;
+    Kivilcim::Core::Cuda::CudaBuffer<float> vTempBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<unsigned char> byteScratchBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<float3> vertexBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<int3> indexBuffer;
@@ -41,6 +42,7 @@ private:
     float* d_prev_data;
     float* d_flow_u;
     float* d_flow_v;
+    float* d_v_temp;
     float3* d_vertices;
     int3* d_indices;
 
@@ -145,6 +147,7 @@ public:
     );
 
     EngineFactory& applyRetinex();
+    EngineFactory& applyRetinexFast(float alpha = 1.0f);
 
     EngineFactory& blendTexture(
         cudaTextureObject_t texture,

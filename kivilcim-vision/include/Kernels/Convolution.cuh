@@ -8,6 +8,14 @@ namespace Convolution {
     void launchConvolution(const float* input, float* output, int width, int height, int channels, int kernelSize, const float* h_kernel, dim3 blocks, dim3 threads);
     void launchConvolutionVChannel(const float* input, float* output, int width, int height, int channels, int kernelSize, const float* h_kernel, dim3 blocks, dim3 threads);
 
+    void launchSeparableGaussianVChannel(
+        const float* input,
+        float* tempV,
+        float* output,
+        int width, int height, int channels,
+        int kernelSize, const float* h_kernel1D
+    );
+
 }
 
 
