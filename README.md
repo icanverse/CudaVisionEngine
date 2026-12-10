@@ -2,8 +2,7 @@
 
 > [!TIP]
 > **⚡ 4K Performans Raporu:** Kıvılcım, RTX 4070 Laptop GPU üzerinde 4K (3840×2160) HEVC akışta uçtan uca **110.73 FPS** (`9.05 ms`), OpenCV CPU'ya göre **58.62×**, OpenCV CUDA'ya (`cv2.cuda`) göre **2.65×** hızlanma ve 5 dakikalık yük altında **0.00 MB VRAM sızıntısı** sunar.
-> Tüm benchmark grafikleri, termal kararlılık testleri ve metodoloji için 👉 **[Performans Raporu (PERFORMANCE.md)](PERFORMANCE.md)** sayfasına göz atın.
-> 
+> Tüm benchmark grafikleri, termal kararlılık testleri ve metodoloji için 👉 **[Performans Raporu (PERFORMANCE.md)](mdSource/PERFORMANCE.md)** sayfasına göz atın.
 Yüksek performanslı, donanım hızlandırmalı görüntü işleme, video işleme ve
 grafik motoru. Piksel verilerini ve matematiksel operasyonları doğrudan GPU
 belleğinde işlemek için CUDA C++ ile geliştirilmektedir.
