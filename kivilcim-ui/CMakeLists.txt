@@ -58,6 +58,7 @@ target_include_directories(CudaVisionEngine PRIVATE
 target_link_libraries(CudaVisionEngine PRIVATE
         kivilcim-core
         kivilcim-utility
+        kivilcim-depth
         kivilcim-io
         kivilcim-graphics
         kivilcim-vision

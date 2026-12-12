@@ -147,6 +147,8 @@ void MainUI::openProject(int projectId) {
 
     leftPanel.markProjectOpened(projectId);
 
+    depthLayerEditor.close();
+    layerStack.release();
     adjustmentPipeline.release();
 
     appState.resetState();
@@ -158,12 +160,20 @@ void MainUI::openProject(int projectId) {
     if (!appState.project.imagePath.empty()) {
         std::cout << "[Sirca UI] Proxy yukleniyor : " << appState.project.imagePath << "\n";
 
-        if (adjustmentPipeline.loadSource(appState.project.imagePath)) {
-            adjustmentPipeline.render(appState.tools.adjustmentCtx);
-            appState.project.proxyID = adjustmentPipeline.getTextureId();
-        } else {
+        if (!adjustmentPipeline.loadSource(appState.project.imagePath)) {
             std::cout << "[Sirca UI - HATA] Proxy yuklenemedi, thumbnail gosteriliyor.\n";
         }
+    } else {
+        // Gorselsiz proje: secilen arka plan rengiyle duz tuval
+        adjustmentPipeline.loadSolidColor(appState.project.projectWidth, appState.project.projectHeight,
+                                          appState.project.bgColor);
+    }
+
+    if (adjustmentPipeline.isReady()) {
+        layerStack.initialize(appState.layers, adjustmentPipeline.getProxyWidth(),
+                              adjustmentPipeline.getProxyHeight(), appState.project.textureID);
+        adjustmentPipeline.render(appState.tools.adjustmentCtx, appState.layers, layerStack);
+        appState.project.proxyID = adjustmentPipeline.getTextureId();
     }
 
     // Motoru "Çalışma (Editör)" moduna geçir!
@@ -181,6 +191,8 @@ void MainUI::toggleTheme() {
 }
 
 void MainUI::closeWorkspace() {
+    depthLayerEditor.close();
+    layerStack.release();
     adjustmentPipeline.release();
 
     appState.project.proxyID = 0;
@@ -283,11 +295,15 @@ void MainUI::renderPanels() {
 
     // EĞER ÇALIŞMA ALANINDAYSAK, ONU DA ÇİZ
     if (currentMode == AppMode::WORKSPACE) {
-        // Ayarlar degistiyse proxy yeniden islenir (degismediyse hicbir sey yapmaz).
-        adjustmentPipeline.render(appState.tools.adjustmentCtx);
+        // Menu ve panelden gelen katman islemleri, ardindan ayar + birlestirme
+        // (hicbir sey degismediyse render bir sey yapmaz).
+        layerStack.handleAction(appState, adjustmentPipeline);
+        adjustmentPipeline.render(appState.tools.adjustmentCtx, appState.layers, layerStack);
 
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
         workspaceUI.render(&appState, io.DisplaySize.x, io.DisplaySize.y);
+
+        depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
 
         if (appState.themeToggleRequested) {
             appState.themeToggleRequested = false;

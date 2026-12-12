@@ -29,6 +29,7 @@ Modüllerin ayrıntılı kullanım belgeleri için [README](README.md) ve
 | 0½ | `kivilcim-utility` | Alan yardımcıları: ROI tipleri (dikdörtgen, çokgen), seçimden maske üretimi, koordinat dönüşümleri. Vision, UI ve ileride yapay zekâ modülleri ortak kullanır. |
 | 1 | `kivilcim-io` | Dış dünya ile motor arasındaki sınır: STB, FFmpeg demux, NVDEC decode, `.obj` / `.kvlcm` parse, network stream. |
 | 2 | `kivilcim-vision` | Görüntü/video CUDA kernel'ları ve zincirlenebilir işlem arayüzü (`EngineFactory`). |
+| 2½ | `kivilcim-depth` | Eklenti: Fiziksel Katman motoru — tek görüntüden derinlik tahmini, izohips çıkarma, izohips/alanlardan derinlik üretme. UI içermez. |
 | 2 | `kivilcim-graphics` | Sahne, ray tracer/renderer, shader, parçacık sistemi, CUDA–OpenGL texture köprüsü. |
 | 3 | `kivilcim-ui` | ImGui tabanlı **Sırça** arayüzü ve ana uygulama (`CudaVisionEngine`). Opsiyoneldir. |
 | — | `kivilcim-test` | Arayüzden bağımsız benchmark ve test hedefleri. |
@@ -82,6 +83,11 @@ CudaVisionEngine/
 │   ├── include/Roi/            # RoiRect.h, RoiPolygon.h
 │   └── src/Roi/
 │
+├── kivilcim-depth/             # Kdepth: Fiziksel Katman motoru (eklenti)
+│   ├── include/Depth/          # DepthMap, DepthEstimator, HeuristicDepthEstimator, ContourExtractor,
+│   │                           # DepthSynthesizer, DepthLayerDocument, DepthShapes, DepthPalette
+│   └── src/Depth/
+│
 ├── kivilcim-io/
 │   ├── include/
 │   │   ├── IDataSource.h, IRenderTarget.h          # Soyut kaynak/hedef arayüzleri
@@ -122,10 +128,10 @@ CudaVisionEngine/
 │   │   ├── Workspace.h, WorkspaceTopPanel.h, CanvasPanel.h   # Düzenleme (çalışma alanı) modu
 │   │   ├── PreferencesPanel.h
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h
-│   │   ├── Tools/              # Gelişmiş editörler (IsoDepthEditor.h)
+│   │   ├── Tools/              # Gelişmiş editörler (DepthLayerEditor.h: Fiziksel Katman oluşturucu)
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
 │   │   ├── Persistence/        # KvlcmSerializer.h (proje / tercih kaydı), AppPaths.h (kullanıcı klasörleri), ThumbnailCache.h
-│   │   ├── Processing/         # AdjustmentPipeline.h: proxy + tahribatsız ayar zinciri (Vision'a köprü)
+│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h
 │   │   ├── Theme/              # SircaTheme.h: fontlar, açık/koyu palet, stil profilleri
 │   │   ├── AssetsManager/      # IconManager.h, IconAtlasLayout.h (üretilmiş)
 │   │   └── ImGUI/              # Dear ImGui kaynakları ve backends/ (dokunulmaz)
@@ -145,9 +151,10 @@ CudaVisionEngine/
 | `kivilcim-core` (`Kivilcim::Core`) | STATIC | `CUDA::cudart` (public), `glfw` (private) |
 | `kivilcim-utility` | STATIC | `kivilcim-core` |
 | `kivilcim-vision` | STATIC | `kivilcim-core`, `CUDA::cudart` |
+| `kivilcim-depth` | STATIC | `kivilcim-core`, `kivilcim-utility`, `kivilcim-vision`, `CUDA::cudart` |
 | `kivilcim-io` | STATIC | `kivilcim-core`, `glfw`, `OpenGL::GL`, `CUDA::cuda_driver`, `nvcuvid`, FFmpeg |
 | `kivilcim-graphics` | STATIC | `kivilcim-vision`, `kivilcim-io`, `OpenGL::GL`, `glfw` |
-| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
+| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, depth, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
 | `kivilcim-benchmark` | EXE (`kivilcim-test/`) | `kivilcim-vision`, `kivilcim-io`, `CUDA::cudart` |
 
 ```text
@@ -155,9 +162,10 @@ kivilcim-core
 ├── kivilcim-utility
 ├── kivilcim-vision    (ROI gerektiğinde → utility)
 ├── kivilcim-io
-└── kivilcim-graphics  (→ vision, io)
+├── kivilcim-graphics  (→ vision, io)
+└── kivilcim-depth     (→ utility, vision)
 
-kivilcim-ui   → core + utility + vision + io + graphics
+kivilcim-ui   → core + utility + depth + vision + io + graphics
 kivilcim-test → ihtiyaç duyduğu alt modüller (UI'a bağlanmaz)
 ```
 
@@ -384,6 +392,46 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   Tam çözünürlük ekrana yüklenmez; dışa aktarma ve "uygula" adımı aynı zinciri
   tam çözünürlükte çalıştıracaktır.
 
+### Katman sistemi
+
+- `Kdata::LayerData` katmanların tanımını tutar (indeks 0 en alt). İçerik
+  `Kui::LayerStack`'tedir: piksel katmanı proxy boyutunda RGBA8 tampon,
+  fiziksel katman `Kdepth::DepthLayerDocument`; arka planın içeriği
+  `AdjustmentPipeline`'daki ayarlanmış görüntüdür.
+- Yapısal işlemler (ekle, çoğalt, sil, yukarı/aşağı) menü ve panelden
+  `LAYER_*` eylemi olarak ateşlenir; `LayerStack::handleAction` her karede
+  işler ve eylemi `NONE`'a çeker. Görünürlük, kilit, ad, opaklık ve karışım modu
+  doğrudan katman verisinde değişir.
+- Kurallar: arka plan her zaman en alttadır, silinemez ve taşınamaz; kilitli
+  katman silinmez ve taşınmaz; fiziksel katman şimdilik çoğaltılamaz.
+- Birleştirme: `AdjustmentPipeline` ayarlanmış arka planı RGBA tampona alır,
+  görünür piksel katmanlarını alttan üste opaklık ve karışım moduyla
+  (`Kernels/LayerComposite.cu`) bindirir ve dokuya yazar. Ayarlar değişirse zincir,
+  yalnızca katmanlar değişirse yalnızca birleştirme yeniden çalışır.
+- Fiziksel (DEPTH) katmanlar birleştirmeye girmez ve tuvalde görünmez.
+
+### Fiziksel Katman (kivilcim-depth)
+
+- Amaç: sahnenin derinliğini sanal ışıklandırma ve grafik araçlarına vermek.
+  Işıklandırmanın kendisi ayrı bir araçtır.
+- Veri: çalışma çözünürlüğünde (uzun kenar ≤ 1024 px) tek kanallı derinlik
+  haritası; 1 = yakın, 0 = uzak; satır 0 alt kenar (proxy ile aynı düzen).
+- Otomatik mod: `DepthEstimator` arayüzü taban derinliği üretir. Bugün
+  `HeuristicDepthEstimator` (Vision `Kernels/DepthAnalysis.cu`: odak, pus,
+  dikey konum) kullanılır; yapay zekâ modeli aynı arayüzü uygulayıp
+  `DepthLayerDocument::setEstimator` ile takılır.
+- İzohipsler `ContourExtractor` ile haritadan çıkarılır (marching squares +
+  Douglas-Peucker). Kullanıcı nokta sürükler, seviye değiştirir, yeni hat veya
+  alan (tek derinlik / gradyan) çizer.
+- `DepthSynthesizer`: sonuç = taban + Δ. Hat ve alan pikselleri kısıttır,
+  aradaki Δ Laplace ile (kaba-ince Jacobi, GPU) doldurulur. Düzenlenmeyen
+  hatlarda Δ ≈ 0 olduğu için değişiklik yereldir. Elle modda taban sabittir.
+- Editör UI'dadır (`Tools/DepthLayerEditor`); "Katmanlara ekle" belgeyi
+  `LayerStack`'e "Fiziksel Katman" adıyla taşır. Katmana çift tık editörü açar.
+- Vision'daki birleştirme ve derinlik ipucu kernelleri zincirlenebilir görüntü
+  işlemi olmadığı için yalnızca `OperationWrapper` katmanına kadar çıkar
+  (`EngineFactory` metodu yoktur).
+
 ### Kullanıcı dosyaları
 
 Kullanıcıya ait dosyalar kaynak koda yazılmış mutlak yollarla değil,
@@ -438,6 +486,7 @@ Yeni kod modülünün kısa namespace'i içinde yazılır:
 | --- | --- |
 | core | `Kcore` |
 | utility | `Kutil` |
+| depth | `Kdepth` |
 | vision | `Kvision` |
 | io | `Kio` |
 | graphics | `Kgraphics` |

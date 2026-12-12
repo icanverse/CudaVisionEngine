@@ -7,6 +7,9 @@
 #include <vector>
 
 // Katmanlar paneli: sağda, özellikler panelinin altında durur.
+// Yapısal işlemler (ekle, çoğalt, sil, taşı) LAYER_* eylemi olarak ateşlenir ve
+// Kui::LayerStack tarafından işlenir; görünürlük, kilit, ad, opaklık ve karışım
+// modu doğrudan katman verisinde değişir.
 class QuickLayersToolbox {
 public:
     QuickLayersToolbox();
@@ -27,8 +30,14 @@ private:
     };
 
     void renderToolbar(Kdata::WorkspaceStateData* state, float iconSide);
-    void renderLayerList(Kdata::WorkspaceStateData* state);
-    void renderLayerRow(Kdata::WorkspaceStateData* state, Kdata::Layer& layer); // Kdata::Layer referansı kullanılıyor
+    void renderLayerList(Kdata::WorkspaceStateData* state, float listHeight);
+    void renderLayerRow(Kdata::WorkspaceStateData* state, int layerIndex);
+    void renderLayerProperties(Kdata::WorkspaceStateData* state);
+    void beginRename(const Kdata::Layer& layer);
 
     std::vector<Tool> availableTools;
+
+    int renamingLayerId = -1;
+    bool focusRenameField = false;
+    char renameBuffer[128] = {};
 };

@@ -123,20 +123,6 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         return;
     }
 
-    // ==========================================
-    // ÖZEL EDİTÖRLER (Örn: Derinlik Haritası)
-    // ==========================================
-    // Tuval artık WorkspaceToolboxes içinde, çalışma alanı penceresinde çizilir.
-    const unsigned int activeWorkspaceTexture =
-        (state->project.proxyID != 0)
-            ? state->project.proxyID
-            : state->project.textureID;
-
-    if (state->editors.isEditorActive() && state->editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH) {
-        isoEditor.render(
-            activeWorkspaceTexture,
-            static_cast<float>(state->project.projectWidth),
-            static_cast<float>(state->project.projectHeight)
-        );
-    }
+    // Özel editörler (ör. Fiziksel Katman editörü) GPU kaynaklarına eriştikleri için
+    // MainUI tarafından çizilir.
 }

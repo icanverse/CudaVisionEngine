@@ -43,6 +43,7 @@ namespace Kdata {
 
         LAYER_ADD, LAYER_DOWN,
         LAYER_LOCK, LAYER_VIS,
+        LAYER_UP, LAYER_DELETE, LAYER_DUPLICATE,
 
         ACCEPT_ACTION, CANCEL_ACTION,
 

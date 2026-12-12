@@ -66,6 +66,20 @@ public:
     static void contrastAdjustmentRgb(float* d_rgb, int width, int height, int channels, float contrastFactor, float midpoint);
     static void shadowsHighlightsAdjustmentRgb(float* d_rgb, int width, int height, int channels, float shadowAmount, float highlightAmount);
     static void gammaCorrectionAdjustmentRgb(float* d_rgb, int width, int height, int channels, float gamma);
+
+    // Katman birleştirme (Kernels/LayerComposite.cu)
+    static void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha);
+    static void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode);
+    static void convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels);
+
+    // Derinlik ipuçları (Kernels/DepthAnalysis.cu); kivilcim-depth kullanır
+    static void depthFocusMeasure(const float* d_rgb, float* d_focus, int width, int height, int channels);
+    static void depthHazeMeasure(const float* d_rgb, float* d_haze, int width, int height, int channels);
+    static void depthCombineCues(const float* d_focus, const float* d_haze, float* d_depth,
+                                 int width, int height,
+                                 float focusWeight, float hazeWeight, float verticalWeight,
+                                 bool bottomRowFirst);
+    static void depthNormalizeRange(float* d_values, int count, float lowValue, float highValue);
     static void applyGaussianBlur5x5(const float* input, float* output, int width, int height, int channels);
     static void applySobelX(const float* input, float* output, int width, int height, int channels);
     static void applySobelY(const float* input, float* output, int width, int height, int channels);

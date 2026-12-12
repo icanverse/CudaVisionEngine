@@ -12,6 +12,8 @@
 #include "Workspace.h"
 #include "PreferencesPanel.h"
 #include "Processing/AdjustmentPipeline.h"
+#include "Processing/LayerStack.h"
+#include "Tools/DepthLayerEditor.h"
 #include "Shaders/LiquidShader.cuh"
 
 // YENİ: Motorun ve arayüzün tek gerçek veri kaynağı
@@ -44,6 +46,10 @@ private:
     // Calisma alanindaki gorselin proxy'si ve tahribatsiz ayar hatti.
     // Proje acilinca yuklenir, calisma alani kapaninca serbest birakilir.
     Kui::AdjustmentPipeline adjustmentPipeline;
+
+    // Katmanların GPU içeriği ve yapısal işlemleri; Fiziksel Katman editörü.
+    Kui::LayerStack layerStack;
+    Kui::DepthLayerEditor depthLayerEditor;
 
     // --- Surukle-birak (GLFW drop callback) ---
     struct PendingDrop {

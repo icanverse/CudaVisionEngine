@@ -159,8 +159,33 @@ bool WorkspaceTopPanel::render(
     ImGui::SameLine(0.0f, 2.0f);
     menuButton("Katmanlar", "WorkspaceLayersMenu");
     if (ImGui::BeginPopup("WorkspaceLayersMenu")) {
-        if (ImGui::MenuItem("Yeni katman ekle")) {
+        const Kdata::LayerData& layerData = state->layers;
+        const bool hasActive = layerData.hasActiveLayer();
+        const Kdata::Layer* active = hasActive ? &layerData.layers[layerData.activeLayerIndex] : nullptr;
+        const bool activeMovable = active != nullptr && !active->isBackground && !active->isLocked;
+
+        if (ImGui::MenuItem("Yeni katman")) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD;
+        }
+        if (ImGui::MenuItem("Katmanı çoğalt", nullptr, false,
+                            active != nullptr && active->type != Kdata::LayerType::DEPTH)) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
+        }
+        if (ImGui::MenuItem("Katmanı sil", nullptr, false, activeMovable)) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DELETE;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Yukarı taşı", nullptr, false,
+                            activeMovable && layerData.activeLayerIndex + 1 < static_cast<int>(layerData.layers.size()))) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_UP;
+        }
+        if (ImGui::MenuItem("Aşağı taşı", nullptr, false, activeMovable && layerData.activeLayerIndex > 1)) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DOWN;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Fiziksel katman oluştur...")) {
+            state->editors.isoDepthCtx.editingLayerId = -1;
+            state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
         }
 
         ImGui::Separator();
@@ -169,7 +194,8 @@ bool WorkspaceTopPanel::render(
         if (state->layers.layers.empty()) {
             ImGui::TextDisabled("Gösterilecek katman yok");
         } else {
-            for (auto& layer : state->layers.layers) {
+            for (auto it = state->layers.layers.rbegin(); it != state->layers.layers.rend(); ++it) {
+                auto& layer = *it;
                 const std::string itemId = layer.name + "##WorkspaceLayer" + std::to_string(layer.id);
                 // boolean değeri doğrudan layer.isVisible'a bağlandı
                 ImGui::MenuItem(itemId.c_str(), nullptr, &layer.isVisible);
@@ -195,6 +221,7 @@ bool WorkspaceTopPanel::render(
     if (ImGui::BeginPopup("WorkspaceToolsMenu")) {
         if (ImGui::BeginMenu("Oluştur")) {
             if (ImGui::MenuItem("Fiziksel derinlik katmanı")) {
+                state->editors.isoDepthCtx.editingLayerId = -1;
                 state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
             }
             // if (ImGui::MenuItem("Sanal Işık")) { ... } (Gelecekte eklenecek)

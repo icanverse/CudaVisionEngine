@@ -41,7 +41,8 @@ namespace Kdata {
             // Varsayılan bir arkaplan katmanı oluştur
             Layer bgLayer;
             bgLayer.id = 0;
-            bgLayer.name = "Background";
+            bgLayer.name = "Arka plan";
+            bgLayer.isBackground = true;
             layers.layers.push_back(bgLayer);
             layers.activeLayerIndex = 0;
         }

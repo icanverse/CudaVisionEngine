@@ -26,6 +26,9 @@ namespace Kdata {
     struct IsoDepthContext {
         // İleride std::vector<IsoLine> isoLines; gibi veriler buraya gelecek
         float currentDepthValue = 0.5f;
+
+        // Düzenlenen fiziksel katmanın kimliği; -1 ise yeni katman oluşturulur.
+        int editingLayerId = -1;
     };
 
     // Çıktı ayarlarının verileri

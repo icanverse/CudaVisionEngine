@@ -8,7 +8,6 @@
 #include "Layers/QuickLeftToolbox.h"
 #include "Layers/WorkspaceToolboxes.h"
 #include "WorkspaceTopPanel.h"
-#include "Tools/IsoDepthEditor.h"
 
 class Workspace {
 public:
@@ -31,7 +30,4 @@ private:
     QuickLeftToolbox quickToolbar;
     QuickBaseToolbox baseToolbox;               // sol üst: Baz Bar
     QuickContextToolbox contextToolbox;         // Baz Bar'ın sağı: aktif araca göre bar
-
-    // --- Araçlar ---
-    Kivilcim::Tools::IsoDepthEditor isoEditor;
 };
