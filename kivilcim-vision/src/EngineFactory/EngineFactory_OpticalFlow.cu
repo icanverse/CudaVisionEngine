@@ -2,6 +2,7 @@
 #include "OperationWrapper.cuh"
 
 EngineFactory& EngineFactory::applyOpticalFlowLucasKanade(float strength) {
+    ensureMotionBuffers();
 
     OperationWrapper::opticalFlowLucasKanade(
         d_data,

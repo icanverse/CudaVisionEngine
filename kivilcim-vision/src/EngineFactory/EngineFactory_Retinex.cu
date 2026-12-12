@@ -10,6 +10,8 @@
 #include "Kernels/MaskOperation.cuh"
 
 EngineFactory &EngineFactory::applyRetinex() {
+    ensureMaskBuffer();
+    ensureVTempBuffer();
     int total_pixels = width * height;
     int threads1D = 256;
 
@@ -90,6 +92,8 @@ static const std::vector<float>& getGaussianKernel1D(int kernelSize, float sigma
 }
 
 EngineFactory &EngineFactory::applyRetinexFast(float alpha) {
+    ensureMaskBuffer();
+    ensureVTempBuffer();
     int total_pixels = width * height;
     int threads1D = 256;
     int blocks1D = (total_pixels + threads1D - 1) / threads1D;

@@ -10,9 +10,9 @@ void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayW
     const float layersWidth = QuickLayersToolbox::getPanelWidth();
     const float rightToolboxWidth = QuickRightToolbox::getPanelWidth(iconSide);
 
-    // Tam çözünürlüklü doku yüklenemediyse proxy gösterilir.
+    // Ayar hattının proxy dokusu; yoksa (boş tuval, okunamayan görsel) kütüphane dokusu.
     const unsigned int compositeTexture =
-        state->project.textureID != 0 ? state->project.textureID : state->project.proxyID;
+        state->project.proxyID != 0 ? state->project.proxyID : state->project.textureID;
 
     // Tuval en önce çizilir; araç kutuları üstünde kalır.
     canvasPanel.render(

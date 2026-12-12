@@ -61,7 +61,8 @@ namespace Kivilcim {
         } // namespace
 
         PreferencesPanel::PreferencesPanel() {
-            bgShaderTexture = new CudaDynamicTexture(512, 288);
+            // Shader dokusu pencere ilk açıldığında oluşturulur.
+            bgShaderTexture = nullptr;
             flowTime = 0.0f;
         }
 
@@ -74,6 +75,10 @@ namespace Kivilcim {
 
         void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs) {
             if (!isOpen) return;
+
+            if (bgShaderTexture == nullptr) {
+                bgShaderTexture = new CudaDynamicTexture(512, 288);
+            }
 
             const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
             const ImGuiStyle& style = ImGui::GetStyle();

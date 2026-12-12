@@ -58,6 +58,14 @@ public:
     static void shadowsHighlightsAdjustment(float* d_hsv, int width, int height, int channels, float shadowAmount, float highlightAmount);
     static void temperatureAdjustment(float* d_rgb, int width, int height, int channels, float temperature);
     static void gammaCorrectionAdjustment(float* d_hsv, int width, int height, int channels, float gamma);
+    static void tintAdjustment(float* d_rgb, int width, int height, int channels, float tint);
+    static void exposureAdjustment(float* d_rgb, int width, int height, int channels, float ev);
+    static void hueShiftAdjustment(float* d_hsv, int width, int height, int channels, float degrees);
+    static void lightnessAdjustment(float* d_hsv, int width, int height, int channels, float lightness);
+    static void brightnessAdjustmentRgb(float* d_rgb, int width, int height, int channels, float value);
+    static void contrastAdjustmentRgb(float* d_rgb, int width, int height, int channels, float contrastFactor, float midpoint);
+    static void shadowsHighlightsAdjustmentRgb(float* d_rgb, int width, int height, int channels, float shadowAmount, float highlightAmount);
+    static void gammaCorrectionAdjustmentRgb(float* d_rgb, int width, int height, int channels, float gamma);
     static void applyGaussianBlur5x5(const float* input, float* output, int width, int height, int channels);
     static void applySobelX(const float* input, float* output, int width, int height, int channels);
     static void applySobelY(const float* input, float* output, int width, int height, int channels);

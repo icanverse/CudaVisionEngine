@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <iostream>
@@ -15,6 +16,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
+#include "Persistence/ThumbnailCache.h"
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/SircaTheme.h"
 
@@ -32,6 +34,8 @@
 namespace {
 
 constexpr float PANEL_MARGIN = 15.0f;
+constexpr int THUMBNAIL_WIDTH = 256;      // kart küçük resmi (RightPanel ile aynı)
+constexpr int THUMBNAIL_HEIGHT = 144;
 constexpr float FOOTER_SPACE = 22.0f;
 constexpr float HERO_HEIGHT = 132.0f;
 constexpr float MIN_TILE_WIDTH = 200.0f;
@@ -789,9 +793,23 @@ void LeftPanel::loadWorkspace() {
             int originalWidth = 0;
             int originalHeight = 0;
 
-            project.textureID = TextureUtility::loadThumbnailFromFile(
-                project.imagePath, 256, 144, originalWidth, originalHeight
-            );
+            // Önce disk önbelleği: orijinal görsel yalnızca önbellek yoksa çözülür.
+            std::vector<unsigned char> cachedPixels;
+            if (Kui::ThumbnailCache::load(project.imagePath, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
+                                          cachedPixels, originalWidth, originalHeight)) {
+                project.textureID = TextureUtility::createTextureFromPixels(
+                    cachedPixels.data(), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT
+                );
+            } else if (unsigned char* pixels = TextureUtility::loadResizedPixels(
+                           project.imagePath, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
+                           originalWidth, originalHeight)) {
+                project.textureID = TextureUtility::createTextureFromPixels(
+                    pixels, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT
+                );
+                Kui::ThumbnailCache::store(project.imagePath, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
+                                           pixels, originalWidth, originalHeight);
+                std::free(pixels);
+            }
 
             if (project.textureID > 0) {
                 project.size = { originalWidth, originalHeight };

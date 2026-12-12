@@ -66,14 +66,8 @@ EngineFactory::EngineFactory(int w, int h, int c)
       totalPixelCount(checkedPixelCount(w, h)),
       dataBuffer(totalElementCount),
       tempDataBuffer(totalElementCount),
-      maskDataBuffer(totalElementCount),
       globalMinBuffer(1),
       globalMaxBuffer(1),
-      previousFrameBuffer(totalElementCount),
-      flowUBuffer(totalPixelCount),
-      flowVBuffer(totalPixelCount),
-      vTempBuffer(totalPixelCount),
-      byteScratchBuffer(totalElementCount),
       d_data(nullptr),
       d_temp_data(nullptr),
       d_mask_data(nullptr),
@@ -85,11 +79,9 @@ EngineFactory::EngineFactory(int w, int h, int c)
       d_v_temp(nullptr),
       d_vertices(nullptr),
       d_indices(nullptr) {
+    d_data = dataBuffer.data();
+    d_temp_data = tempDataBuffer.data();
     refreshNonOwningViews();
-
-    previousFrameBuffer.zero();
-    flowUBuffer.zero();
-    flowVBuffer.zero();
 
     std::cout
         << "[EngineFactory] Core bellek kaynaklari hazir: "
@@ -101,9 +93,8 @@ EngineFactory::~EngineFactory() {
     releaseTextureResources();
 }
 
+// d_data / d_temp_data burada yenilenmez: yer degistirmis olabilirler.
 void EngineFactory::refreshNonOwningViews() noexcept {
-    d_data = dataBuffer.data();
-    d_temp_data = tempDataBuffer.data();
     d_mask_data = maskDataBuffer.data();
     d_global_min = globalMinBuffer.data();
     d_global_max = globalMaxBuffer.data();
@@ -137,13 +128,46 @@ void EngineFactory::releaseTextureResources() noexcept {
     }
 }
 
+void EngineFactory::ensureMaskBuffer() {
+    if (!maskDataBuffer.empty()) return;
+    maskDataBuffer.resizeDiscard(totalElementCount);
+    maskDataBuffer.zero();
+    refreshNonOwningViews();
+}
+
+void EngineFactory::ensureMotionBuffers() {
+    if (!previousFrameBuffer.empty()) return;
+    previousFrameBuffer.resizeDiscard(totalElementCount);
+    flowUBuffer.resizeDiscard(totalPixelCount);
+    flowVBuffer.resizeDiscard(totalPixelCount);
+    previousFrameBuffer.zero();
+    flowUBuffer.zero();
+    flowVBuffer.zero();
+    refreshNonOwningViews();
+}
+
+void EngineFactory::ensureVTempBuffer() {
+    if (!vTempBuffer.empty()) return;
+    vTempBuffer.resizeDiscard(totalPixelCount);
+    refreshNonOwningViews();
+}
+
+void EngineFactory::ensureByteScratchBuffer() {
+    if (!byteScratchBuffer.empty()) return;
+    byteScratchBuffer.resizeDiscard(totalElementCount);
+}
+
 void EngineFactory::updateDeviceData(const float* newData) {
-    dataBuffer.copyFromDevice(newData, totalElementCount);
+    Kivilcim::Core::Cuda::throwIfFailed(
+        cudaMemcpy(d_data, newData, totalElementCount * sizeof(float), cudaMemcpyDeviceToDevice),
+        "updateDeviceData"
+    );
 }
 
 EngineFactory& EngineFactory::uploadFrame(
     const unsigned char* cpuData
 ) {
+    ensureByteScratchBuffer();
     byteScratchBuffer.copyFromHost(cpuData, totalElementCount);
 
     constexpr int threadsPerBlock = 256;
@@ -152,7 +176,7 @@ EngineFactory& EngineFactory::uploadFrame(
 
     k_normalizeImage<<<blocksPerGrid, threadsPerBlock>>>(
         byteScratchBuffer.data(),
-        dataBuffer.data(),
+        d_data,
         totalElementCount
     );
 
@@ -175,12 +199,14 @@ void EngineFactory::downloadFrame(unsigned char* cpuData) {
         );
     }
 
+    ensureByteScratchBuffer();
+
     constexpr int threadsPerBlock = 256;
     const int blocksPerGrid =
         blockCount(totalElementCount, threadsPerBlock);
 
     k_denormalizeImage<<<blocksPerGrid, threadsPerBlock>>>(
-        dataBuffer.data(),
+        d_data,
         byteScratchBuffer.data(),
         totalElementCount
     );
@@ -212,7 +238,7 @@ EngineFactory& EngineFactory::loadFromVRAM(
 
     k_normalizeImage<<<blocksPerGrid, threadsPerBlock>>>(
         sourceDeviceData,
-        dataBuffer.data(),
+        d_data,
         totalElementCount
     );
 
@@ -238,6 +264,8 @@ EngineFactory& EngineFactory::loadNV12DevicePointer(
         );
     }
 
+    ensureByteScratchBuffer();
+
     OperationWrapper::kernelNV12toRGB(
         reinterpret_cast<const unsigned char*>(nv12DeviceData),
         byteScratchBuffer.data(),
@@ -252,7 +280,7 @@ EngineFactory& EngineFactory::loadNV12DevicePointer(
 
     k_normalizeImage<<<blocksPerGrid, threadsPerBlock>>>(
         byteScratchBuffer.data(),
-        dataBuffer.data(),
+        d_data,
         totalElementCount
     );
 
@@ -282,7 +310,7 @@ void EngineFactory::copyToDeviceUchar(
         blockCount(totalElementCount, threadsPerBlock);
 
     k_denormalizeImage<<<blocksPerGrid, threadsPerBlock>>>(
-        dataBuffer.data(),
+        d_data,
         destinationDeviceData,
         totalElementCount
     );
@@ -298,7 +326,8 @@ void EngineFactory::copyToDeviceUchar(
 }
 
 void EngineFactory::saveCurrentFrameAsPrevious() {
-    previousFrameBuffer.copyFromDevice(dataBuffer);
+    ensureMotionBuffers();
+    previousFrameBuffer.copyFromDevice(d_data, totalElementCount);
 }
 
 EngineFactory& EngineFactory::loadMesh(

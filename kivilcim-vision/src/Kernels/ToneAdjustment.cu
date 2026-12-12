@@ -108,3 +108,137 @@ __global__ void gammaCorrectionAdjustment(float* d_hsv, int width, int height, i
 
 }
 
+__global__ void tintAdjustment(float* d_rgb, int width, int height, int channels, float tint) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        float green = d_rgb[index + 1];
+        d_rgb[index + 1] = fminf(1.0f, fmaxf(0.0f, green - tint));
+    }
+}
+
+__global__ void exposureAdjustment(float* d_rgb, int width, int height, int channels, float ev) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        float gain = exp2f(ev);
+
+        d_rgb[index]     = fminf(1.0f, fmaxf(0.0f, d_rgb[index]     * gain));
+        d_rgb[index + 1] = fminf(1.0f, fmaxf(0.0f, d_rgb[index + 1] * gain));
+        d_rgb[index + 2] = fminf(1.0f, fmaxf(0.0f, d_rgb[index + 2] * gain));
+    }
+}
+
+__global__ void hueShiftAdjustment(float* d_hsv, int width, int height, int channels, float degrees) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        float hue = fmodf(d_hsv[index] + degrees, 360.0f);
+        if (hue < 0.0f) {
+            hue += 360.0f;
+        }
+
+        d_hsv[index] = hue;
+    }
+}
+
+__global__ void lightnessAdjustment(float* d_hsv, int width, int height, int channels, float lightness) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        float saturation = d_hsv[index + 1];
+        float value = d_hsv[index + 2];
+
+        if (lightness < 1.0f) {
+            // Siyaha doğru: parlaklık ölçeklenir, ton ve doygunluk korunur.
+            value *= fmaxf(0.0f, lightness);
+        } else {
+            // Beyaza doğru: parlaklık 1'e, doygunluk 0'a yaklaşır.
+            float amount = fminf(1.0f, lightness - 1.0f);
+            value = value + (1.0f - value) * amount;
+            saturation = saturation * (1.0f - amount);
+        }
+
+        d_hsv[index + 1] = fminf(1.0f, fmaxf(0.0f, saturation));
+        d_hsv[index + 2] = fminf(1.0f, fmaxf(0.0f, value));
+    }
+}
+
+// --- RGB ton ayarları ---
+
+__device__ __forceinline__ float clamp01(float value) {
+    return fminf(1.0f, fmaxf(0.0f, value));
+}
+
+__global__ void brightnessAdjustmentRgb(float* d_rgb, int width, int height, int channels, float value) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        d_rgb[index]     = clamp01(d_rgb[index]     + value);
+        d_rgb[index + 1] = clamp01(d_rgb[index + 1] + value);
+        d_rgb[index + 2] = clamp01(d_rgb[index + 2] + value);
+    }
+}
+
+__global__ void contrastAdjustmentRgb(float* d_rgb, int width, int height, int channels, float contrastFactor, float midpoint) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        d_rgb[index]     = clamp01((d_rgb[index]     - midpoint) * contrastFactor + midpoint);
+        d_rgb[index + 1] = clamp01((d_rgb[index + 1] - midpoint) * contrastFactor + midpoint);
+        d_rgb[index + 2] = clamp01((d_rgb[index + 2] - midpoint) * contrastFactor + midpoint);
+    }
+}
+
+__global__ void shadowsHighlightsAdjustmentRgb(float* d_rgb, int width, int height, int channels, float shadowAmount, float highlightAmount) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        float red = d_rgb[index];
+        float green = d_rgb[index + 1];
+        float blue = d_rgb[index + 2];
+
+        float luminance = 0.2126f * red + 0.7152f * green + 0.0722f * blue;
+        float shadow_weight = 1.0f - fminf(1.0f, luminance * 2.0f);
+        float highlight_weight = fmaxf(0.0f, (luminance - 0.5f) * 2.0f);
+        float offset = (shadowAmount * shadow_weight) + (highlightAmount * highlight_weight);
+
+        d_rgb[index]     = clamp01(red + offset);
+        d_rgb[index + 1] = clamp01(green + offset);
+        d_rgb[index + 2] = clamp01(blue + offset);
+    }
+}
+
+__global__ void gammaCorrectionAdjustmentRgb(float* d_rgb, int width, int height, int channels, float gamma) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * channels;
+
+        d_rgb[index]     = clamp01(powf(d_rgb[index],     gamma));
+        d_rgb[index + 1] = clamp01(powf(d_rgb[index + 1], gamma));
+        d_rgb[index + 2] = clamp01(powf(d_rgb[index + 2], gamma));
+    }
+}

@@ -71,6 +71,7 @@ endif()
 # MODÜLLERİN (SUBDIRECTORIES) EKLENMESİ
 # =========================================================================
 add_subdirectory(kivilcim-core)
+add_subdirectory(kivilcim-utility)
 add_subdirectory(kivilcim-vision)
 add_subdirectory(kivilcim-io)
 add_subdirectory(kivilcim-graphics)

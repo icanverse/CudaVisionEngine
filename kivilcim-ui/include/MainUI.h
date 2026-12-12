@@ -11,12 +11,11 @@
 #include "w_LeftPanel.h"
 #include "Workspace.h"
 #include "PreferencesPanel.h"
+#include "Processing/AdjustmentPipeline.h"
 #include "Shaders/LiquidShader.cuh"
 
 // YENİ: Motorun ve arayüzün tek gerçek veri kaynağı
 #include "Data/WorkspaceStateData.h"
-
-class CudaDynamicTexture;
 
 enum class AppMode {
     START_SCREEN,
@@ -42,11 +41,9 @@ private:
     unsigned int logoTextureId;
     ImFont* logFont;
 
-    CudaDynamicTexture* liquidCanvas;
-
-    // Calisma alaninda gosterilen tam cozunurluklu gorsel; kutuphane
-    // thumbnail'indan ayri tutulur ve calisma alani kapaninca serbest birakilir.
-    unsigned int fullResTextureId = 0;
+    // Calisma alanindaki gorselin proxy'si ve tahribatsiz ayar hatti.
+    // Proje acilinca yuklenir, calisma alani kapaninca serbest birakilir.
+    Kui::AdjustmentPipeline adjustmentPipeline;
 
     // --- Surukle-birak (GLFW drop callback) ---
     struct PendingDrop {

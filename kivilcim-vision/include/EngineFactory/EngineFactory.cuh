@@ -19,6 +19,10 @@ private:
     std::size_t totalPixelCount;
 
     // Sahiplik Core CudaBuffer siniflarindadir.
+    // dataBuffer, tempDataBuffer ve min/max kurulumda ayrilir. Digerleri
+    // (maske, onceki kare, optik akis, V gecici, bayt tamponu) yalnizca onlari
+    // kullanan islem ilk kez cagrildiginda ensure*() ile ayrilir; boylece
+    // yalnizca ton ayari yapan bir motor tam boy 2 float tampon tutar.
     Kivilcim::Core::Cuda::CudaBuffer<float> dataBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<float> tempDataBuffer;
     Kivilcim::Core::Cuda::CudaBuffer<float> maskDataBuffer;
@@ -34,6 +38,8 @@ private:
 
     // Gecis uyumlulugu: diger EngineFactory_*.cu dosyalari bu isimleri
     // kullanmaya devam eder. Bu pointerlar sahip degildir.
+    // d_data / d_temp_data islemler sirasinda yer degistirir (std::swap);
+    // guncel goruntu her zaman d_data'dadir.
     float* d_data;
     float* d_temp_data;
     float* d_mask_data;
@@ -53,6 +59,11 @@ private:
     void releaseTextureResources() noexcept;
     void refreshNonOwningViews() noexcept;
     void saveCurrentFrameAsPrevious();
+
+    void ensureMaskBuffer();
+    void ensureMotionBuffers();     // onceki kare + akis U/V
+    void ensureVTempBuffer();
+    void ensureByteScratchBuffer();
 
 public:
     cudaArray_t d_lutArray = nullptr;
@@ -99,12 +110,13 @@ public:
         return totalElementCount;
     }
 
+    // Guncel goruntu (islem zincirinin sonucu).
     [[nodiscard]] float* getDeviceData() noexcept {
-        return dataBuffer.data();
+        return d_data;
     }
 
     [[nodiscard]] const float* getDeviceData() const noexcept {
-        return dataBuffer.data();
+        return d_data;
     }
 
     void updateDeviceData(const float* newData);
@@ -128,10 +140,29 @@ public:
         float highlightAmount
     );
     EngineFactory& applyGamma(float gamma);
+
+    // HSV verisinde (rgbToHsv sonrasi) calisan ton ayarlari
+    EngineFactory& applyBrightness(float value);                        // V'ye eklenir, 0 etkisiz
+    EngineFactory& applyContrast(float factor, float midpoint = 0.5F);  // 1 etkisiz
+    EngineFactory& applySaturation(float factor);                       // 1 etkisiz
+    EngineFactory& applyHueShift(float degrees);                        // 0 etkisiz
+    EngineFactory& applyLightness(float lightness);                     // 1 etkisiz
+
+    // RGB verisinde calisan ton ayarlari
+    EngineFactory& applyTint(float tint);                               // 0 etkisiz
+    EngineFactory& applyExposure(float ev);                             // 0 etkisiz
+    // Fotograf ayarlari icin onerilen surumler: kanallar birlikte degisir,
+    // karanlik bolgelerdeki gurultu renkli lekeye donusmez.
+    EngineFactory& applyBrightnessRgb(float value);                       // 0 etkisiz
+    EngineFactory& applyContrastRgb(float factor, float midpoint = 0.5F); // 1 etkisiz
+    EngineFactory& applyShadowsHighlightsRgb(float shadowAmount, float highlightAmount);
+    EngineFactory& applyGammaRgb(float gamma);                            // 1 etkisiz
     EngineFactory& logTransformation();
 
     EngineFactory& applyBoxBlur();
     EngineFactory& applySharpen();
+    EngineFactory& applyBoxBlur(int radius);        // kenarda gecerli komsu sayisiyla ortalar; 0 etkisiz
+    EngineFactory& applySharpen(float amount);      // 3x3 keskinlestirme gucu; 0 etkisiz
     EngineFactory& applyEdgeDetection();
     EngineFactory& applyGaussianBlur5x5();
     EngineFactory& applySobelX();

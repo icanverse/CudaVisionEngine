@@ -28,7 +28,6 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
     IconManager::initialize();
 
     logoTextureId = TextureUtility::loadTextureFromFile("lib-assets/logo.png");
-    liquidCanvas = new CudaDynamicTexture(512, 288);
 
     // ==========================================
     // AKILLI DONANIM TESPİTİ VE AYAR YÜKLEME
@@ -126,10 +125,6 @@ MainUI::~MainUI() {
     leftPanel.saveWorkspace();
     closeWorkspace();
 
-    if (liquidCanvas) {
-        delete liquidCanvas;
-    }
-
     if (logoTextureId != 0) {
         glDeleteTextures(1, &logoTextureId);
     }
@@ -152,26 +147,22 @@ void MainUI::openProject(int projectId) {
 
     leftPanel.markProjectOpened(projectId);
 
-    if (fullResTextureId != 0) {
-        TextureUtility::deleteTexture(fullResTextureId);
-        fullResTextureId = 0;
-    }
+    adjustmentPipeline.release();
 
     appState.resetState();
+    appState.tools.adjustmentCtx = Kdata::AdjustmentContext{};   // ayarlar henuz projeye kaydedilmiyor
     appState.project = *project;
 
-    // Kutuphanedeki texture 256x144'luk thumbnail'dir; calisma alani icin
-    // tam cozunurluklu gorsel ayrica yuklenir.
+    // Kutuphanedeki texture 256x144'luk thumbnail'dir. Calisma alaninda gorselin
+    // en fazla 2048 px'lik proxy'si gosterilir; tam cozunurluk ekrana yuklenmez.
     if (!appState.project.imagePath.empty()) {
-        std::cout << "[Sirca UI] Full Resolution Texture Yukleniyor : "
-                  << appState.project.imagePath << "\n";
+        std::cout << "[Sirca UI] Proxy yukleniyor : " << appState.project.imagePath << "\n";
 
-        fullResTextureId = TextureUtility::loadTextureFromFile(appState.project.imagePath.c_str());
-
-        if (fullResTextureId != 0) {
-            appState.project.textureID = fullResTextureId;
+        if (adjustmentPipeline.loadSource(appState.project.imagePath)) {
+            adjustmentPipeline.render(appState.tools.adjustmentCtx);
+            appState.project.proxyID = adjustmentPipeline.getTextureId();
         } else {
-            std::cout << "[Sirca UI - HATA] Full Resolution Texture Yuklenemedi, thumbnail gosteriliyor.\n";
+            std::cout << "[Sirca UI - HATA] Proxy yuklenemedi, thumbnail gosteriliyor.\n";
         }
     }
 
@@ -190,11 +181,9 @@ void MainUI::toggleTheme() {
 }
 
 void MainUI::closeWorkspace() {
-    if (fullResTextureId != 0) {
-        TextureUtility::deleteTexture(fullResTextureId);
-        fullResTextureId = 0;
-    }
+    adjustmentPipeline.release();
 
+    appState.project.proxyID = 0;
     appState.project.textureID = 0;
     appState.resetState(); // Ana ekrana dönerken güvenli sıfırlama
     currentMode = AppMode::START_SCREEN;
@@ -294,6 +283,9 @@ void MainUI::renderPanels() {
 
     // EĞER ÇALIŞMA ALANINDAYSAK, ONU DA ÇİZ
     if (currentMode == AppMode::WORKSPACE) {
+        // Ayarlar degistiyse proxy yeniden islenir (degismediyse hicbir sey yapmaz).
+        adjustmentPipeline.render(appState.tools.adjustmentCtx);
+
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
         workspaceUI.render(&appState, io.DisplaySize.x, io.DisplaySize.y);
 

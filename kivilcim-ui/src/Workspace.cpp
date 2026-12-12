@@ -128,9 +128,9 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
     // ==========================================
     // Tuval artık WorkspaceToolboxes içinde, çalışma alanı penceresinde çizilir.
     const unsigned int activeWorkspaceTexture =
-        (state->project.textureID != 0)
-            ? state->project.textureID
-            : state->project.proxyID;
+        (state->project.proxyID != 0)
+            ? state->project.proxyID
+            : state->project.textureID;
 
     if (state->editors.isEditorActive() && state->editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH) {
         isoEditor.render(

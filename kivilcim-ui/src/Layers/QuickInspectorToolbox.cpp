@@ -122,7 +122,7 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
             break;
 
         case Kdata::AdjustmentTool::BLUR_SHARPEN:
-            propertySlider("Bulanıklık", "##AdjBlur", &adjustment.blur, 0.0f, 50.0f, "%.1f px");
+            propertySlider("Bulanıklık", "##AdjBlur", &adjustment.blur, 0.0f, 20.0f, "%.0f px");
             propertySlider("Netlik", "##AdjSharpen", &adjustment.sharpen, 0.0f, 2.0f, "%.2f");
             break;
 

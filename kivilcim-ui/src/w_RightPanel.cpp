@@ -23,6 +23,7 @@
 #endif
 
 #include "Layers/ToolboxIconButton.h"
+#include "Persistence/ThumbnailCache.h"
 #include "Shaders/LiquidShader.cuh"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "TextureUtility/TextureUtility.h"
@@ -251,6 +252,9 @@ void RightPanel::startImageProcessing(const std::string& path) {
             this->imageLoadFailed = true;
             return;
         }
+
+        // Kütüphane bir sonraki açılışta görseli yeniden çözmesin.
+        Kui::ThumbnailCache::store(pathCopy, 256, 144, resizedPixels, originalWidth, originalHeight);
 
         this->loadedOrigW = originalWidth;
         this->loadedOrigH = originalHeight;

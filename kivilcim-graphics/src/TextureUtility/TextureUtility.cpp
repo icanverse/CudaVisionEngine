@@ -326,6 +326,82 @@ unsigned char* TextureUtility::loadResizedPixels(
     return resizedPixels;
 }
 
+unsigned char* TextureUtility::loadFittedPixels(
+    const std::string& path,
+    int maxSide,
+    int channels,
+    int& outWidth,
+    int& outHeight,
+    int& outOriginalWidth,
+    int& outOriginalHeight
+) {
+    outWidth = 0;
+    outHeight = 0;
+    outOriginalWidth = 0;
+    outOriginalHeight = 0;
+
+    if (maxSide <= 0 || (channels != 3 && channels != 4)) {
+        std::cerr << "[TextureUtility] Gecersiz proxy istegi: " << path << std::endl;
+        return nullptr;
+    }
+
+    int width = 0;
+    int height = 0;
+    int fileChannels = 0;
+
+    stbi_set_flip_vertically_on_load(true);
+    unsigned char* sourcePixels = stbi_load(path.c_str(), &width, &height, &fileChannels, channels);
+
+    if (!sourcePixels) {
+        std::cerr << "[TextureUtility] Gorsel yuklenemedi: " << path << std::endl;
+        return nullptr;
+    }
+
+    outOriginalWidth = width;
+    outOriginalHeight = height;
+
+    const int longSide = std::max(width, height);
+    if (longSide <= maxSide) {
+        // Kucultme gerekmiyor. stb varsayilan malloc/free kullandigi icin
+        // tampon dogrudan dondurulur (ek kopya ve bellek tepesi olmaz).
+        outWidth = width;
+        outHeight = height;
+        return sourcePixels;
+    }
+
+    const double scale = static_cast<double>(maxSide) / static_cast<double>(longSide);
+    const int targetWidth = std::max(1, static_cast<int>(width * scale + 0.5));
+    const int targetHeight = std::max(1, static_cast<int>(height * scale + 0.5));
+
+    auto* fittedPixels = static_cast<unsigned char*>(std::malloc(
+        static_cast<std::size_t>(targetWidth) * static_cast<std::size_t>(targetHeight) *
+        static_cast<std::size_t>(channels)
+    ));
+
+    if (!fittedPixels) {
+        std::cerr << "[TextureUtility] Proxy bellegi ayrilamadi: " << path << std::endl;
+        stbi_image_free(sourcePixels);
+        return nullptr;
+    }
+
+    const int resizeSucceeded = stbir_resize_uint8(
+        sourcePixels, width, height, 0,
+        fittedPixels, targetWidth, targetHeight, 0,
+        channels
+    );
+    stbi_image_free(sourcePixels);
+
+    if (!resizeSucceeded) {
+        std::cerr << "[TextureUtility] Proxy kucultme basarisiz: " << path << std::endl;
+        std::free(fittedPixels);
+        return nullptr;
+    }
+
+    outWidth = targetWidth;
+    outHeight = targetHeight;
+    return fittedPixels;
+}
+
 unsigned int TextureUtility::createTextureFromPixels(
     const unsigned char* pixels,
     int width,

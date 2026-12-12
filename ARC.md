@@ -26,6 +26,7 @@ Modüllerin ayrıntılı kullanım belgeleri için [README](README.md) ve
 | Katman | Modül | Görev |
 | --- | --- | --- |
 | 0 | `kivilcim-core` | Donanım tespiti ve seçimi, CUDA bellek sahipliği, kaynak ömrü, ortak veri tipleri, hata yönetimi. Her zaman derlenir. |
+| 0½ | `kivilcim-utility` | Alan yardımcıları: ROI tipleri (dikdörtgen, çokgen), seçimden maske üretimi, koordinat dönüşümleri. Vision, UI ve ileride yapay zekâ modülleri ortak kullanır. |
 | 1 | `kivilcim-io` | Dış dünya ile motor arasındaki sınır: STB, FFmpeg demux, NVDEC decode, `.obj` / `.kvlcm` parse, network stream. |
 | 2 | `kivilcim-vision` | Görüntü/video CUDA kernel'ları ve zincirlenebilir işlem arayüzü (`EngineFactory`). |
 | 2 | `kivilcim-graphics` | Sahne, ray tracer/renderer, shader, parçacık sistemi, CUDA–OpenGL texture köprüsü. |
@@ -77,6 +78,10 @@ CudaVisionEngine/
 │   │   └── SceneDescription.h  # IO ve Graphics arasında ortak sahne planı
 │   └── src/Cuda/
 │
+├── kivilcim-utility/           # Kutil: ROI ve seçim yardımcıları
+│   ├── include/Roi/            # RoiRect.h, RoiPolygon.h
+│   └── src/Roi/
+│
 ├── kivilcim-io/
 │   ├── include/
 │   │   ├── IDataSource.h, IRenderTarget.h          # Soyut kaynak/hedef arayüzleri
@@ -119,7 +124,8 @@ CudaVisionEngine/
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h
 │   │   ├── Tools/              # Gelişmiş editörler (IsoDepthEditor.h)
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
-│   │   ├── Persistence/        # KvlcmSerializer.h (proje / tercih kaydı), AppPaths.h (kullanıcı klasörleri)
+│   │   ├── Persistence/        # KvlcmSerializer.h (proje / tercih kaydı), AppPaths.h (kullanıcı klasörleri), ThumbnailCache.h
+│   │   ├── Processing/         # AdjustmentPipeline.h: proxy + tahribatsız ayar zinciri (Vision'a köprü)
 │   │   ├── Theme/              # SircaTheme.h: fontlar, açık/koyu palet, stil profilleri
 │   │   ├── AssetsManager/      # IconManager.h, IconAtlasLayout.h (üretilmiş)
 │   │   └── ImGUI/              # Dear ImGui kaynakları ve backends/ (dokunulmaz)
@@ -137,19 +143,21 @@ CudaVisionEngine/
 | Hedef | Tür | Bağlandığı hedefler |
 | --- | --- | --- |
 | `kivilcim-core` (`Kivilcim::Core`) | STATIC | `CUDA::cudart` (public), `glfw` (private) |
+| `kivilcim-utility` | STATIC | `kivilcim-core` |
 | `kivilcim-vision` | STATIC | `kivilcim-core`, `CUDA::cudart` |
 | `kivilcim-io` | STATIC | `kivilcim-core`, `glfw`, `OpenGL::GL`, `CUDA::cuda_driver`, `nvcuvid`, FFmpeg |
 | `kivilcim-graphics` | STATIC | `kivilcim-vision`, `kivilcim-io`, `OpenGL::GL`, `glfw` |
-| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
+| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
 | `kivilcim-benchmark` | EXE (`kivilcim-test/`) | `kivilcim-vision`, `kivilcim-io`, `CUDA::cudart` |
 
 ```text
 kivilcim-core
-├── kivilcim-vision
+├── kivilcim-utility
+├── kivilcim-vision    (ROI gerektiğinde → utility)
 ├── kivilcim-io
 └── kivilcim-graphics  (→ vision, io)
 
-kivilcim-ui   → core + vision + io + graphics
+kivilcim-ui   → core + utility + vision + io + graphics
 kivilcim-test → ihtiyaç duyduğu alt modüller (UI'a bağlanmaz)
 ```
 
@@ -228,8 +236,13 @@ EngineFactory& EngineFactory::applySharpen() {
   (`temperatureAdjustment` kernel'ı ↔ `OperationWrapper::temperatureAdjustment`
   ↔ `EngineFactory::applyTemperature`). Kernel ile aynı adı taşıyan wrapper
   içinde global kernel `::kernelAdı<<<...>>>` ile çağrılır.
-- Yeni `EngineFactory` çalışma buffer'ı gerekiyorsa `CudaBuffer<T>` üyesi olarak
-  eklenir ve kurucuda bir kez tahsis edilir.
+- `EngineFactory` kurucuda yalnızca `dataBuffer`, `tempDataBuffer` ve min/max
+  tamponlarını ayırır. Yalnızca bazı işlemlerin kullandığı çalışma buffer'ları
+  (`CudaBuffer<T>` üyesi) ilk kullanımda özel bir `ensure<Ad>Buffer()` ile
+  ayrılır ve sonra yeniden kullanılır; işlem metodu ilk satırında bunu çağırır.
+- Güncel görüntü her zaman `d_data`'dadır (takaslar sonrası da).
+  `dataBuffer.data()` doğrudan okunmaz; `getDeviceData()`, `downloadFrame()`,
+  `copyToDeviceUchar()` `d_data` üzerinden çalışır.
 - Renk uzayına bağlı işlemlerden önce beklenen uzaya geçilir (`rgbToHsv()`),
   görüntülenecek çıktıda zincir sonunda RGB'ye dönülür.
 
@@ -352,6 +365,25 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   (`shaderScrim`) çizilir; shader hareketi hissedilir ama metin kontrastını
   yutmaz.
 
+### Çalışma alanında görüntü işleme
+
+- `Kui::AdjustmentPipeline` (`Processing/`) proje açılınca görseli bir kez
+  okur, uzun kenarı ≤ 2048 px'lik proxy'ye küçültür
+  (`TextureUtility::loadFittedPixels`) ve RGB bayt halini VRAM'de saklar.
+- `AdjustmentContext` değiştiği karede zincir bu değişmeyen proxy'den yeniden
+  çalışır ve sonucu `CudaDynamicTexture::updateFromDeviceData` ile doğrudan
+  GL dokusuna yazar (CPU kopyası yok). Değişmediyse hiçbir şey yapmaz.
+- Zincir sırası: RGB (pozlama → sıcaklık → ton → parlaklık → kontrast →
+  gölge/ışık → gama) → HSV (ton açısı → doygunluk → açıklık) → RGB
+  (bulanıklık → netlik). Etkisiz değerdeki adımlar atlanır.
+- Işık ayarları (parlaklık, kontrast, gölge/ışık, gama) `*Rgb` sürümleriyle
+  yapılır. HSV sürümleri yalnızca V'yi değiştirdiği için siyaha yakın
+  piksellerde kararsız S/H değerlerini renkli gürültüye çevirir; HSV yalnızca
+  ton ve doygunluk gibi renk işlemleri için kullanılır.
+- Tuval `ProjectData::proxyID` dokusunu, yoksa kütüphane dokusunu gösterir.
+  Tam çözünürlük ekrana yüklenmez; dışa aktarma ve "uygula" adımı aynı zinciri
+  tam çözünürlükte çalıştıracaktır.
+
 ### Kullanıcı dosyaları
 
 Kullanıcıya ait dosyalar kaynak koda yazılmış mutlak yollarla değil,
@@ -361,6 +393,7 @@ Kullanıcıya ait dosyalar kaynak koda yazılmış mutlak yollarla değil,
 | --- | --- |
 | Proje kütüphanesi | `%APPDATA%/Sirca/sirca_workspace.kvlcm-project-library` |
 | Tercihler | `%APPDATA%/Sirca/user_prefs.kvlcm-user-pref` |
+| Kart küçük resim önbelleği | `%APPDATA%/Sirca/thumbs/*.kthumb` (`ThumbnailCache`) |
 | Yeni proje varsayılan klasörü | `Belgeler/KivilcimProjects` |
 
 Eski sürümlerin Masaüstü'ne yazdığı dosyalar ilk açılışta bir kez yeni konuma
@@ -404,6 +437,7 @@ Yeni kod modülünün kısa namespace'i içinde yazılır:
 | Modül | Namespace |
 | --- | --- |
 | core | `Kcore` |
+| utility | `Kutil` |
 | vision | `Kvision` |
 | io | `Kio` |
 | graphics | `Kgraphics` |
@@ -563,6 +597,10 @@ Aşağıdakiler mevcut kodda bu yönergeyle çelişen noktalardır. Yeni kod bun
 - `GlfwWindowTarget` / `GlfwInteropTarget` IO içindedir; işlevleri itibarıyla
   ileride Graphics veya ayrı bir Platform alanına taşınmaları planlanır.
 - `Wrapper/OW__Convolution.cu` dosya adında çift alt çizgi vardır.
+- `Kdata::MaskData::d_maskData` adı cihaz işaretçisi gibi görünse de
+  `KvlcmSerializer` onu CPU'da `new[]` ile doldurur ve kimse silmez. Katman
+  maskeleri bağlanırken sahiplik `CudaBuffer` (veya `h_` + `std::vector`) ile
+  netleştirilmelidir.
 - `Kdata::CanvasTool` içindeki `SHAPE_CIRCLE`, `SHAPE_LINE`, `SHAPE_SQUARE`,
   `VECTOR_PATH`, `ERASER`, `TEXT_SIZE`, `TEXT_COLOR` değerleri eski orta
   panelden kalmadır ve artık kullanılmaz; şekil türü `shapeCtx`, silgi

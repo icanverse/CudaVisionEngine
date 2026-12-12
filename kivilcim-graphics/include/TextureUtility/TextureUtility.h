@@ -37,6 +37,21 @@ public:
         int& outOriginalHeight
     );
 
+    // Gorseli CPU tarafinda okur; uzun kenari maxSide'i asiyorsa oranini koruyarak
+    // kucultur. channels 3 (RGB) veya 4 (RGBA) olabilir. Gorsel dikey cevrilir
+    // (satir 0 alt kenardir, OpenGL duzeni). outWidth / outHeight donen verinin,
+    // outOriginalWidth / outOriginalHeight kaynak gorselin boyutudur.
+    // Donen bellek std::free ile serbest birakilmalidir.
+    static unsigned char* loadFittedPixels(
+        const std::string& path,
+        int maxSide,
+        int channels,
+        int& outWidth,
+        int& outHeight,
+        int& outOriginalWidth,
+        int& outOriginalHeight
+    );
+
     // Hazir RGBA piksel verisini OpenGL texture'a yukler.
     // OpenGL context'inin aktif oldugu render thread'inde cagrilmalidir.
     static unsigned int createTextureFromPixels(
