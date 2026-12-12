@@ -1,6 +1,8 @@
 #include "w_TopPanel.h"
 #include "WorkspaceTopPanel.h"
 #include "imgui.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Theme/SircaTheme.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -14,7 +16,38 @@
 // translation unit'e ozel.
 static float panelHeight = 60.0f;
 
-void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoTextureId) {
+namespace {
+
+constexpr float WINDOW_BUTTON_WIDTH = 52.0f;
+constexpr float SETTINGS_BUTTON_WIDTH = 48.0f;
+constexpr float ICON_SIZE = 18.0f;
+
+// Ust bar yuksekliginin tamamini kaplayan, ikonu ortalanmis buton.
+bool barButton(const char* id, Icon icon, float width, const ImVec4& tint = Kui::SircaTheme::palette().topBarIcon) {
+    ImGui::PushStyleVar(
+        ImGuiStyleVar_FramePadding,
+        ImVec2((width - ICON_SIZE) * 0.5f, (panelHeight - ICON_SIZE) * 0.5f)
+    );
+    ImGui::SetCursorPosY(0.0f);
+    const bool pressed = ToolboxUI::iconButton(id, icon, ImVec2(ICON_SIZE, ICON_SIZE), tint);
+    ImGui::PopStyleVar();
+    return pressed;
+}
+
+} // namespace
+
+void TopPanel::toggleMaximize(GLFWwindow* window) {
+    if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0) {
+        glfwRestoreWindow(window);
+    } else {
+        glfwMaximizeWindow(window);
+    }
+}
+
+void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoTextureId,
+                      bool& showPreferences, bool& themeToggleRequested) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
     // Yalnizca texture kimligini paylasir; ana TopPanel'in gorunumu ve
     // pencere davranisi degismez.
     if (logoTextureId != 0) {
@@ -29,7 +62,7 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
     ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, panelHeight), ImGuiCond_Always);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.05f, 0.06f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.topBarBottom);
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
@@ -40,10 +73,10 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
     ImVec2 minPos = ImGui::GetWindowPos();
     ImVec2 maxPos = ImVec2(minPos.x + ImGui::GetWindowWidth(), minPos.y + ImGui::GetWindowHeight());
 
-    ImU32 colorTopLeft  = IM_COL32(55, 30, 10, 255);
-    ImU32 colorTopRight = IM_COL32(55, 30, 10, 255);
-    ImU32 colorBotLeft  = IM_COL32(0, 0, 0, 255);
-    ImU32 colorBotRight = IM_COL32(0, 0, 0, 255);
+    ImU32 colorTopLeft  = Kui::SircaTheme::u32(palette.topBarTop);
+    ImU32 colorTopRight = colorTopLeft;
+    ImU32 colorBotLeft  = Kui::SircaTheme::u32(palette.topBarBottom);
+    ImU32 colorBotRight = colorBotLeft;
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->AddRectFilledMultiColor(minPos, maxPos, colorTopLeft, colorTopRight, colorBotRight, colorBotLeft);
@@ -69,15 +102,19 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
 
     ImGui::SetCursorPosY(0.0f);
 
-    float buttonWidth = panelHeight;
-    float buttonHeight = panelHeight;
+    const bool isMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0;
+    const float controlsWidth = SETTINGS_BUTTON_WIDTH * 2.0f + 1.0f + WINDOW_BUTTON_WIDTH * 3.0f;
 
-    float dragAreaWidth = displayWidth - ImGui::GetCursorPosX() - (buttonWidth * 2.0f);
+    float dragAreaWidth = displayWidth - ImGui::GetCursorPosX() - controlsWidth;
     if (dragAreaWidth < 10.0f) dragAreaWidth = 10.0f;
 
     ImGui::InvisibleButton("DragArea", ImVec2(dragAreaWidth, panelHeight));
 
-    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0)) {
+    // Bos bar alanina cift tiklamak pencereyi buyutur / eski boyutuna getirir.
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+        toggleMaximize(window);
+        isDragging = false;
+    } else if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0) && !isMaximized) {
         isDragging = true;
         double mX, mY;
         glfwGetCursorPos(window, &mX, &mY);
@@ -95,28 +132,63 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
         isDragging = false;
     }
 
-    ImGui::SameLine(0, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
-
-    ImGui::SetCursorPosY(0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.1f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.2f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.topBarHover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, Kui::SircaTheme::withAlpha(palette.topBarHover, palette.topBarHover.w * 2.0f));
 
-    if (ImGui::Button("-", ImVec2(buttonWidth, buttonHeight))) glfwIconifyWindow(window);
-
-    ImGui::PopStyleColor(3);
+    // --- Acik / koyu tema ---
     ImGui::SameLine(0, 0);
+    const bool isLight = Kui::SircaTheme::mode() == Kdata::UITheme::LIGHT;
+    if (barButton("##TopTheme", Icon::Contrast, SETTINGS_BUTTON_WIDTH)) {
+        themeToggleRequested = true;
+    }
+    ImGui::SetItemTooltip(isLight ? "Koyu moda geç" : "Açık moda geç");
 
-    ImGui::SetCursorPosY(0.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    // --- Ayarlar ---
+    ImGui::SameLine(0, 0);
+    const ImVec4 settingsTint = showPreferences ? palette.accent : palette.topBarIcon;
+    if (barButton("##TopSettings", Icon::Settings, SETTINGS_BUTTON_WIDTH, settingsTint)) {
+        showPreferences = !showPreferences;
+    }
+    ImGui::SetItemTooltip("Ayarlar");
+
+    // Ayarlar ile pencere butonlari arasindaki ince ayrac
+    ImGui::SameLine(0, 0);
+    const ImVec2 separatorPos = ImGui::GetCursorScreenPos();
+    drawList->AddLine(
+        ImVec2(separatorPos.x, minPos.y + 14.0f),
+        ImVec2(separatorPos.x, minPos.y + panelHeight - 14.0f),
+        Kui::SircaTheme::u32(palette.border)
+    );
+    ImGui::Dummy(ImVec2(1.0f, panelHeight));
+
+    // --- Kucult / Buyut / Kapat ---
+    ImGui::SameLine(0, 0);
+    if (barButton("##TopMinimize", Icon::Window_Minimize, WINDOW_BUTTON_WIDTH)) {
+        glfwIconifyWindow(window);
+    }
+    ImGui::SetItemTooltip("Küçült");
+
+    ImGui::SameLine(0, 0);
+    if (barButton("##TopMaximize", isMaximized ? Icon::Window_Restore : Icon::Window_Maximize, WINDOW_BUTTON_WIDTH)) {
+        toggleMaximize(window);
+    }
+    ImGui::SetItemTooltip(isMaximized ? "Eski boyut" : "Büyüt");
+
+    ImGui::PopStyleColor(2);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.1f, 0.15f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.7f, 0.1f, 0.1f, 1.0f));
 
-    if (ImGui::Button("X", ImVec2(buttonWidth, buttonHeight))) glfwSetWindowShouldClose(window, 1);
+    ImGui::SameLine(0, 0);
+    if (barButton("##TopClose", Icon::Window_Close, WINDOW_BUTTON_WIDTH)) {
+        glfwSetWindowShouldClose(window, 1);
+    }
+    ImGui::SetItemTooltip("Kapat");
 
     ImGui::PopStyleColor(3);
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
 
     ImGui::End();
     ImGui::PopStyleColor();

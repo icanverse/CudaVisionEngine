@@ -2,59 +2,86 @@
 
 namespace UIRegistry {
 
-    const std::vector<ToolUI_Info>& ToolRegistry::GetCanvasTools() {
+    // Sol Araç Paneli. Şekil ve çizim araçlarının alt seçimleri (daire, silgi...)
+    // sol üstteki bağlam barında yapılır.
+    const std::vector<ToolUI_Info>& ToolRegistry::getCanvasTools() {
         // static anahtar kelimesi sayesinde bu liste bellekte sadece 1 kez oluşturulur.
         static const std::vector<ToolUI_Info> canvasTools = {
-            { Kdata::CanvasTool::MOVE,              "Kaydir",       "Tuvali Kaydir (El Araci)",         Icon::Move,                    "Calisma alaninda gezinmeyi saglar" },
-            { Kdata::CanvasTool::SELECT_RECTANGLE,  "Kare Secim",   "Dikdortgen Secim Araci (ROI)",     Icon::Select_Region_Rectangle, "Dikdortgen seklinde alan secer" },
-            { Kdata::CanvasTool::SELECT_FREE,       "Serbest Secim","Serbest Alan Secimi (Lasso)",      Icon::Select_Region_Free,      "Tuvalde serbest sekilde alan secer" },
-            { Kdata::CanvasTool::BRUSH,             "Firca",        "Serbest Boyama Araci",             Icon::Brush,                   "Pikselleri serbestce boyar" },
-            { Kdata::CanvasTool::COLOR_PICKER,      "Renk",         "Renk Secici",                      Icon::Color,                   "Firca ve metin rengini belirler" },
-            { Kdata::CanvasTool::TEXT,              "Metin",        "Metin Araci",                      Icon::Text,                    "Tuvale yazi katmani ekler" }
+            { Kdata::CanvasTool::MOVE,             "Kaydir##Left",       "Kaydır (El aracı)",            Icon::Move,                    "Çalışma alanında gezinmeyi sağlar." },
+            { Kdata::CanvasTool::SELECT_RECTANGLE, "KareSecim##Left",    "Dikdörtgen seçim",             Icon::Select_Region_Rectangle, "Dikdörtgen şeklinde alan seçer." },
+            { Kdata::CanvasTool::SELECT_FREE,      "SerbestSecim##Left", "Serbest seçim (Kement)",       Icon::Select_Region_Free,      "Tuvalde serbest biçimli alan seçer." },
+            { Kdata::CanvasTool::CROP,             "Kirp##Left",         "Kırp",                         Icon::Crop,                    "Tuvali seçilen alana göre kırpar." },
+            { Kdata::CanvasTool::BRUSH,            "Firca##Left",        "Fırça ve silgi",               Icon::Brush,                   "Pikselleri serbestçe boyar veya siler." },
+            { Kdata::CanvasTool::SHAPES,           "Sekil##Left",        "Şekiller",                     Icon::Square,                  "Daire, çizgi, dikdörtgen ve vektör yolu çizer." },
+            { Kdata::CanvasTool::COLOR_PICKER,     "Renk##Left",         "Renk seçici",                  Icon::Color,                   "Fırça ve şekil rengini belirler." },
+            { Kdata::CanvasTool::TEXT,             "Metin##Left",        "Metin",                        Icon::Text,                    "Tuvale yazı katmanı ekler." }
         };
-        
+
         return canvasTools;
     }
 
-    // ToolRegistry.cpp içerisine eklenecek kısım:
-    const std::vector<AdjustmentUI_Info>& ToolRegistry::GetAdjustmentTools() {
+    // Sağ Araç Paneli
+    const std::vector<AdjustmentUI_Info>& ToolRegistry::getAdjustmentTools() {
         static const std::vector<AdjustmentUI_Info> adjustmentTools = {
-            { Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST, "Kontrast##QuickRight", "Kontrast ayarlarini acar", Icon::Contrast, "Renk kontrastını ayarlar" },
-            { Kdata::AdjustmentTool::COLOR_BALANCE,       "Sicaklik##QuickRight", "Renk sicakligi ayarlarini acar", Icon::Temperature, "Sıcaklık ve ton ayarları" }
-            // İleride buraya HUE_SATURATION, BLUR_SHARPEN vs. eklenebilir
+            { Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST, "Kontrast##QuickRight",   "Parlaklık / Kontrast", Icon::Contrast,           "Görüntünün parlaklığını ve kontrastını ayarlar." },
+            { Kdata::AdjustmentTool::COLOR_BALANCE,       "Sicaklik##QuickRight",   "Sıcaklık / Ton",       Icon::Temperature,        "Renk sıcaklığını ve yeşil-macenta tonunu ayarlar." },
+            { Kdata::AdjustmentTool::HUE_SATURATION,      "TonDoygun##QuickRight",  "Ton / Doygunluk",      Icon::Hue_Saturation,     "Renk tonunu, doygunluğu ve açıklığı ayarlar." },
+            { Kdata::AdjustmentTool::EXPOSURE_GAMMA,      "Pozlama##QuickRight",    "Pozlama / Gama",       Icon::Exposure,           "Pozlamayı ve gama eğrisini ayarlar." },
+            { Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS,  "GolgeIsik##QuickRight",  "Gölgeler / Işıklar",   Icon::Shadows_Highlights, "Koyu ve açık bölgeleri ayrı ayrı ayarlar." },
+            { Kdata::AdjustmentTool::BLUR_SHARPEN,        "Bulaniklik##QuickRight", "Bulanıklık / Netlik",  Icon::Blur,               "Görüntüyü yumuşatır veya keskinleştirir." }
         };
         return adjustmentTools;
     }
 
-
-    const std::vector<ToolUI_Info>& ToolRegistry::GetCenterTools() {
-        static const std::vector<ToolUI_Info> centerTools = {
-            { Kdata::CanvasTool::SHAPE_CIRCLE, "Daire##TopCenter",      "Daire ekler",             Icon::Circle,     "" },
-            { Kdata::CanvasTool::SHAPE_LINE,   "Cizgi##TopCenter",      "Cizgi ekler",             Icon::Line,       "" },
-            { Kdata::CanvasTool::SHAPE_SQUARE, "Dikdortgen##TopCenter", "Dikdortgen ekler",        Icon::Square,     "" },
-            { Kdata::CanvasTool::VECTOR_PATH,  "Vektor##TopCenter",     "Vektor yolu ekler",       Icon::Vector,     "" },
-            { Kdata::CanvasTool::BRUSH,        "Firca##TopCenter",      "Firca aracini secer",     Icon::Brush,      "" },
-            { Kdata::CanvasTool::ERASER,       "Silgi##TopCenter",      "Silgi aracini secer",     Icon::Erase,      "" },
-            { Kdata::CanvasTool::COLOR_PICKER, "Renk##TopCenter",       "Cizim rengini secer",     Icon::Color,      "" },
-            { Kdata::CanvasTool::TEXT,         "Metin##TopCenter",      "Metin ekler",             Icon::Text,       "" },
-            { Kdata::CanvasTool::TEXT_SIZE,    "MetinBoyutu##TopCenter","Metin boyutunu ayarlar",  Icon::Text_Size,  "" },
-            { Kdata::CanvasTool::TEXT_COLOR,   "MetinRengi##TopCenter", "Metin rengini ayarlar",   Icon::Text_Color, "" }
+    // Üst Araç Paneli - Baz Bar
+    const std::vector<InstantActionUI_Info>& ToolRegistry::getBaseTools() {
+        static const std::vector<InstantActionUI_Info> baseTools = {
+            { Kdata::InstantAction::UNDO,              "GeriAl##Base",      "Geri al (Ctrl+Z)",     Icon::Undo,              "İşlem geçmişinde bir adım geriye gider." },
+            { Kdata::InstantAction::REDO,              "Yinele##Base",      "Yinele (Ctrl+Y)",      Icon::Redo,              "İşlem geçmişinde bir adım ileri gider." },
+            { Kdata::InstantAction::CANVAS_TURN_LEFT,  "SolaDondur##Base",  "90° sola döndür",      Icon::Turn_Left,         "Tuvali saat yönünün tersine çevirir." },
+            { Kdata::InstantAction::CANVAS_TURN_RIGHT, "SagaDondur##Base",  "90° sağa döndür",      Icon::Turn_Right,        "Tuvali saat yönünde çevirir." },
+            { Kdata::InstantAction::CANVAS_ZOOM_IN,    "Yakinlas##Base",    "Yakınlaştır (+)",      Icon::Zoom_In,           "Çalışma alanına yaklaşır." },
+            { Kdata::InstantAction::CANVAS_ZOOM_OUT,   "Uzaklas##Base",     "Uzaklaştır (-)",       Icon::Zoom_Out,          "Çalışma alanından uzaklaşır." },
+            { Kdata::InstantAction::MIRROR_HORIZONTAL, "YatayAyna##Base",   "Yatay aynala",         Icon::Mirror_Horizontal, "Görüntüyü yatay eksende çevirir." },
+            { Kdata::InstantAction::MIRROR_VERTICAL,   "DikeyAyna##Base",   "Dikey aynala",         Icon::Mirror_Vertical,   "Görüntüyü dikey eksende çevirir." }
         };
-        return centerTools;
+        return baseTools;
     }
 
-    const std::vector<InstantActionUI_Info>& ToolRegistry::GetTopRightTools() {
-        static const std::vector<InstantActionUI_Info> topRightTools = {
-            {Kdata::InstantAction::UNDO,              "Geri Al",      "Son islemi geri alir",      Icon::Undo,              "Islem gecmisinde bir adim geriye gider"},
-            {Kdata::InstantAction::REDO,              "Yinele",       "Geri alinan islemi yineler",Icon::Redo,              "Islem gecmisinde bir adim ileri gider"},
-            {Kdata::InstantAction::CANVAS_TURN_LEFT,  "Sola Dondur",  "90 Derece Sola Dondur",     Icon::Turn_Left,         "Tuvali saat yonunun tersine cevirir"},
-            {Kdata::InstantAction::CANVAS_TURN_RIGHT, "Saga Dondur",  "90 Derece Saga Dondur",     Icon::Turn_Right,        "Tuvali saat yonunde cevirir"},
-            {Kdata::InstantAction::CANVAS_ZOOM_IN,    "Yakinlastir",  "Tuvali Yakinlastir (+)",    Icon::Zoom_In,           "Calisma alanina yaklasir"},
-            {Kdata::InstantAction::CANVAS_ZOOM_OUT,   "Uzaklastir",   "Tuvali Uzaklastir (-)",     Icon::Zoom_Out,          "Calisma alanindan uzaklasir"},
-            {Kdata::InstantAction::MIRROR_HORIZONTAL, "Yatay Aynala", "Yatay Eksende Aynala",      Icon::Mirror_Horizontal, "Goruntuyu yatay eksende cevirir"},
-            {Kdata::InstantAction::MIRROR_VERTICAL,   "Dikey Aynala", "Dikey Eksende Aynala",      Icon::Mirror_Vertical,   "Goruntuyu dikey eksende cevirir"}
+    // Üst Araç Paneli - Şekil Bar
+    const std::vector<ShapeUI_Info>& ToolRegistry::getShapeTools() {
+        static const std::vector<ShapeUI_Info> shapeTools = {
+            { Kdata::ShapeType::CIRCLE, "Daire##Shape",      "Daire",       Icon::Circle },
+            { Kdata::ShapeType::LINE,   "Cizgi##Shape",      "Çizgi",       Icon::Line },
+            { Kdata::ShapeType::SQUARE, "Dikdortgen##Shape", "Dikdörtgen",  Icon::Square },
+            { Kdata::ShapeType::VECTOR, "Vektor##Shape",     "Vektör yolu", Icon::Vector }
         };
-        return topRightTools;
+        return shapeTools;
+    }
+
+    // Üst Araç Paneli - Seçim Bar
+    const std::vector<SelectionModeUI_Info>& ToolRegistry::getSelectionModes() {
+        static const std::vector<SelectionModeUI_Info> selectionModes = {
+            { Kdata::SelectionMode::NEW,       "SecimYeni##Selection",     "Yeni seçim",          Icon::Select_New },
+            { Kdata::SelectionMode::ADD,       "SecimEkle##Selection",     "Seçime ekle",         Icon::Select_Add },
+            { Kdata::SelectionMode::SUBTRACT,  "SecimCikar##Selection",    "Seçimden çıkar",      Icon::Select_Subtract },
+            { Kdata::SelectionMode::INTERSECT, "SecimKesisim##Selection",  "Seçimle kesiştir",    Icon::Select_Intersect }
+        };
+        return selectionModes;
+    }
+
+    const ToolUI_Info* ToolRegistry::findCanvasTool(Kdata::CanvasTool id) {
+        for (const ToolUI_Info& tool : getCanvasTools()) {
+            if (tool.id == id) return &tool;
+        }
+        return nullptr;
+    }
+
+    const AdjustmentUI_Info* ToolRegistry::findAdjustmentTool(Kdata::AdjustmentTool id) {
+        for (const AdjustmentUI_Info& tool : getAdjustmentTools()) {
+            if (tool.id == id) return &tool;
+        }
+        return nullptr;
     }
 
 }

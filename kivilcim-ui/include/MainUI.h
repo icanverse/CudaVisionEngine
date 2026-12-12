@@ -1,12 +1,16 @@
 #pragma once
 #include <GLFW/glfw3.h>
 
+#include <string>
+#include <vector>
+
 #include "imgui.h"
 #include "w_RightPanel.h"
 #include "w_TopPanel.h"
 #include "w_BackgroundPanel.h"
 #include "w_LeftPanel.h"
 #include "Workspace.h"
+#include "PreferencesPanel.h"
 #include "Shaders/LiquidShader.cuh"
 
 // YENİ: Motorun ve arayüzün tek gerçek veri kaynağı
@@ -39,6 +43,28 @@ private:
     ImFont* logFont;
 
     CudaDynamicTexture* liquidCanvas;
+
+    // Calisma alaninda gosterilen tam cozunurluklu gorsel; kutuphane
+    // thumbnail'indan ayri tutulur ve calisma alani kapaninca serbest birakilir.
+    unsigned int fullResTextureId = 0;
+
+    // --- Surukle-birak (GLFW drop callback) ---
+    struct PendingDrop {
+        std::vector<std::string> paths;
+        float screenX = 0.0f;   // isletim sistemi ekran koordinati
+        float screenY = 0.0f;
+        float localX = 0.0f;    // pencere ici koordinat
+        float localY = 0.0f;
+    };
+    static PendingDrop pendingDrop;
+    static bool hasPendingDrop;
+    static void onFilesDropped(GLFWwindow* window, int count, const char** paths);
+
+    void openProject(int projectId);
+    void toggleTheme();
+    void savePreferences();
+    void closeWorkspace();
+    void processStartScreenInput();
 
 public:
     MainUI(GLFWwindow* window);

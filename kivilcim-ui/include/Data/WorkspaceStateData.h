@@ -32,6 +32,7 @@ namespace Kdata {
 
 
         bool showPreferences = false;
+        bool themeToggleRequested = false;   // çalışma alanı üst barındaki tema butonu
 
         // Proje ayağa kalktığında ilk verilerle başlatılır
         WorkspaceStateData()

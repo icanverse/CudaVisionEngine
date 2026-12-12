@@ -7,6 +7,8 @@
 
 #include "AssetsManager/IconManager.h"
 #include "Cuda/HardwareDetector.h"
+#include "Persistence/AppPaths.h"
+#include "Theme/SircaTheme.h"
 #include "Persistence/KvlcmSerializer.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
@@ -16,59 +18,23 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     ImGuiIO& io = ImGui::GetIO(); (void)io;
 
-    static const ImWchar turkishRanges[] = {
-        0x0020, 0x00FF,
-        0x0100, 0x017F,
-        0,
-    };
-
-    ImFont* mainFont = io.Fonts->AddFontFromFileTTF(
-        "C:/Users/Can/CLionProjects/CudVisionEngineX/lib-assets/font/Inter/static/Inter_24pt-Black.ttf",
-        16.0f, nullptr, turkishRanges
-    );
-
-    if (mainFont == nullptr) {
-        std::cout << "[Sirca UI - UYARI] Inter fontu bulunamadi!\n";
-    }
-
-    logFont = io.Fonts->AddFontFromFileTTF(
-        "C:/Users/Can/CLionProjects/CudVisionEngineX/lib-assets/font/Inter/static/Inter_24pt-Black.ttf",
-        14.0f, nullptr, turkishRanges
-    );
-
-    if (logFont != nullptr) {
-        std::cout << "[Sirca UI] Inter ve JetBrains Mono fontlari basariyla yuklendi.\n";
-    }
-
-    ImGui::StyleColorsDark();
-    ImGuiStyle& style = ImGui::GetStyle();
-
-    style.Colors[ImGuiCol_TitleBg] = ImVec4(0.08f, 0.08f, 0.09f, 1.0f);
-    style.Colors[ImGuiCol_TitleBgActive] = ImVec4(0.12f, 0.12f, 0.13f, 1.0f);
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.05f, 0.06f, 1.0f);
-
-    style.Colors[ImGuiCol_Button] = ImVec4(0.2f, 0.2f, 0.25f, 1.0f);
-    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.7f, 0.35f, 0.05f, 1.0f);
-    style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.8f, 0.45f, 0.10f, 1.0f);
-
-    style.WindowRounding = 2.0f;
-    style.FrameRounding = 2.0f;
-    style.PopupRounding = 2.0f;
-    style.WindowBorderSize = 0.0f;
-    style.FrameBorderSize = 0.0f;
+    // Fontlar ve stil SircaTheme'de toplanir (Inter 18pt Regular / Medium / SemiBold).
+    Kui::SircaTheme::loadFonts();
+    logFont = Kui::SircaTheme::font(Kui::FontRole::SMALL);
 
     ImGui_ImplGlfw_InitForOpenGL(windowHandle, true);
     ImGui_ImplOpenGL3_Init("#version 130");
 
-    IconManager::Initialize();
+    IconManager::initialize();
 
-    logoTextureId = TextureUtility::LoadTextureFromFile("C:/Users/Can/CLionProjects/CudaVisionEngine/lib-assets/logo.png");
+    logoTextureId = TextureUtility::loadTextureFromFile("lib-assets/logo.png");
     liquidCanvas = new CudaDynamicTexture(512, 288);
 
     // ==========================================
     // AKILLI DONANIM TESPİTİ VE AYAR YÜKLEME
     // ==========================================
-    const std::string prefPath = "C:/Users/Can/Desktop/user_prefs.kvlcm-user-pref";
+    const std::string prefPath = Kui::AppPaths::preferencesFile();
+    Kui::AppPaths::migrateLegacyFile(Kui::AppPaths::legacyDesktopFile("user_prefs.kvlcm-user-pref"), prefPath);
 
     // Önce diskten ayarları okumayı deniyoruz[cite: 17]
     if (!Kivilcim::KvlcmSerializer::loadPreferences(prefPath, userPrefs)) {
@@ -115,63 +81,50 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
         std::cout << "[Sirca UI] Ayarlar diskten basariyla yuklendi.\n";
     }
 
+    // Kayitli tema tercihi baslangic ekranina uygulanir.
+    Kui::SircaTheme::apply(userPrefs.theme, Kui::ThemeSurface::WELCOME);
+
     // ==========================================
     // SİNYAL KÖPRÜLERİ (CALLBACKS)
     // ==========================================
 
-    // SAĞ PANELDEN SOL PANELE OLUŞTURMA SİNYALİ
-    // NOT: Kivilcim namespace'i Kdata olarak güncellendi.
+    // Yeni proje: kutuphaneye eklenir ve ayrica cift tiklamaya gerek kalmadan hemen acilir.
     rightPanel.setOnProjectCreatedCallback([this](const Kdata::ProjectData& newProjectData) {
-        std::cout << "[Kivilcim DEBUG 4] Sinyal alindi! Sola ekleniyor..." << std::endl;
-        leftPanel.addProjectToStack(newProjectData);
+        const int projectId = leftPanel.addProjectToStack(newProjectData);
         leftPanel.saveWorkspace();
+        openProject(projectId);
     });
 
-    // SOL PANELDEN GELEN ÇİFT TIKLAMA (DÜZENLE) SİNYALİ
-    leftPanel.setOnProjectDoubleClickedCallback([this](const int& projectID) {
-        Kdata::ProjectData* p = leftPanel.getProjectByID(projectID);
-        if (p) {
-            appState.resetState();
-
-            // Verileri State'e kopyala
-            appState.project = *p;
-
-            // ==========================================
-            // YÜKSEK ÇÖZÜNÜRLÜKLÜ GÖRSELİ YÜKLE
-            // ==========================================
-            if (!appState.project.imagePath.empty() &&
-                appState.project.textureID == 0)
-            {
-                std::cout << "[Sirca UI] Full Resolution Texture Yukleniyor : "
-                          << appState.project.imagePath << "\n";
-
-                appState.project.textureID =
-                    TextureUtility::LoadTextureFromFile(
-                        appState.project.imagePath.c_str());
-
-                if (appState.project.textureID == 0)
-                {
-                    std::cout << "[Sirca UI - HATA] Full Resolution Texture Yuklenemedi.\n";
-                }
-            }
-
-            // Motoru "Çalışma (Editör)" moduna geçir!
-            currentMode = AppMode::WORKSPACE;
-        }
+    // Kart, "Ac" butonu veya Enter ile acma istegi
+    leftPanel.setOnProjectOpenRequestedCallback([this](int projectId) {
+        openProject(projectId);
     });
 
+    // "Görsel aç": form doldurmadan gorselden proje
+    leftPanel.setOnQuickOpenRequestedCallback([this]() {
+        rightPanel.openImageDialogAndCreate();
+    });
 
     // ÇALIŞMA ALANINDAN "ANA EKRANA DÖN" SİNYALİ
     workspaceUI.setOnCloseCallback([this]() {
-        currentMode = AppMode::START_SCREEN;
-        appState.resetState(); // Ana ekrana dönerken güvenli sıfırlama
+        closeWorkspace();
     });
 
+    rightPanel.setDefaultSaveDirectory(Kui::AppPaths::defaultProjectsDirectory());
+
+    Kui::AppPaths::migrateLegacyFile(
+        Kui::AppPaths::legacyDesktopFile("sirca_workspace.kvlcm-project-library"),
+        Kui::AppPaths::libraryFile()
+    );
     leftPanel.loadWorkspace();
+
+    // Ekrana birakilan dosyalar (ImGui GLFW backend'i drop callback'i kullanmaz)
+    glfwSetDropCallback(windowHandle, &MainUI::onFilesDropped);
 }
 
 MainUI::~MainUI() {
     leftPanel.saveWorkspace();
+    closeWorkspace();
 
     if (liquidCanvas) {
         delete liquidCanvas;
@@ -181,11 +134,128 @@ MainUI::~MainUI() {
         glDeleteTextures(1, &logoTextureId);
     }
 
-    IconManager::Shutdown();
+    IconManager::shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 }
+
+// =====================================================================
+// PROJE ACMA / KAPATMA
+// =====================================================================
+
+void MainUI::openProject(int projectId) {
+    Kdata::ProjectData* project = leftPanel.getProjectByID(projectId);
+    if (project == nullptr || project->isTrashed) {
+        return;
+    }
+
+    leftPanel.markProjectOpened(projectId);
+
+    if (fullResTextureId != 0) {
+        TextureUtility::deleteTexture(fullResTextureId);
+        fullResTextureId = 0;
+    }
+
+    appState.resetState();
+    appState.project = *project;
+
+    // Kutuphanedeki texture 256x144'luk thumbnail'dir; calisma alani icin
+    // tam cozunurluklu gorsel ayrica yuklenir.
+    if (!appState.project.imagePath.empty()) {
+        std::cout << "[Sirca UI] Full Resolution Texture Yukleniyor : "
+                  << appState.project.imagePath << "\n";
+
+        fullResTextureId = TextureUtility::loadTextureFromFile(appState.project.imagePath.c_str());
+
+        if (fullResTextureId != 0) {
+            appState.project.textureID = fullResTextureId;
+        } else {
+            std::cout << "[Sirca UI - HATA] Full Resolution Texture Yuklenemedi, thumbnail gosteriliyor.\n";
+        }
+    }
+
+    // Motoru "Çalışma (Editör)" moduna geçir!
+    currentMode = AppMode::WORKSPACE;
+}
+
+void MainUI::savePreferences() {
+    std::vector<Kdata::PreferenceData> prefsToSave = { userPrefs };
+    Kivilcim::KvlcmSerializer::savePreferences(".kvlcm-user-pref", Kui::AppPaths::preferencesFile(), prefsToSave);
+}
+
+void MainUI::toggleTheme() {
+    userPrefs.theme = (userPrefs.theme == Kdata::UITheme::LIGHT) ? Kdata::UITheme::DARK : Kdata::UITheme::LIGHT;
+    savePreferences();
+}
+
+void MainUI::closeWorkspace() {
+    if (fullResTextureId != 0) {
+        TextureUtility::deleteTexture(fullResTextureId);
+        fullResTextureId = 0;
+    }
+
+    appState.project.textureID = 0;
+    appState.resetState(); // Ana ekrana dönerken güvenli sıfırlama
+    currentMode = AppMode::START_SCREEN;
+}
+
+// =====================================================================
+// SURUKLE-BIRAK VE KISAYOLLAR
+// =====================================================================
+
+MainUI::PendingDrop MainUI::pendingDrop;
+bool MainUI::hasPendingDrop = false;
+
+void MainUI::onFilesDropped(GLFWwindow* window, int count, const char** paths) {
+    pendingDrop.paths.assign(paths, paths + count);
+
+    double cursorX = 0.0;
+    double cursorY = 0.0;
+    int windowX = 0;
+    int windowY = 0;
+    glfwGetCursorPos(window, &cursorX, &cursorY);
+    glfwGetWindowPos(window, &windowX, &windowY);
+
+    pendingDrop.localX = static_cast<float>(cursorX);
+    pendingDrop.localY = static_cast<float>(cursorY);
+    pendingDrop.screenX = static_cast<float>(windowX + cursorX);
+    pendingDrop.screenY = static_cast<float>(windowY + cursorY);
+    hasPendingDrop = true;
+}
+
+void MainUI::processStartScreenInput() {
+    ImGuiIO& io = ImGui::GetIO();
+
+    if (hasPendingDrop) {
+        // Viewport'lar acikken ImGui koordinatlari isletim sistemi ekran koordinatidir.
+        const bool screenSpace = (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
+        rightPanel.handleDroppedFiles(
+            pendingDrop.paths,
+            screenSpace ? pendingDrop.screenX : pendingDrop.localX,
+            screenSpace ? pendingDrop.screenY : pendingDrop.localY
+        );
+        hasPendingDrop = false;
+        pendingDrop.paths.clear();
+    }
+
+    if (io.WantTextInput || appState.showPreferences ||
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        return;
+    }
+
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) {
+        rightPanel.openImageDialogAndCreate();
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N)) {
+        rightPanel.focusNameField();
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+        leftPanel.openMostRecent();
+    }
+}
+
+// =====================================================================
+// KARE DONGUSU
+// =====================================================================
 
 void MainUI::newFrame() {
     ImGui_ImplOpenGL3_NewFrame();
@@ -196,15 +266,41 @@ void MainUI::newFrame() {
 void MainUI::renderPanels() {
     ImGuiIO& io = ImGui::GetIO();
 
+    // Iki yuzey de kullanicinin sectigi temayi izler; calisma alani daha siki olculer kullanir.
+    if (currentMode == AppMode::WORKSPACE) {
+        Kui::SircaTheme::apply(userPrefs.theme, Kui::ThemeSurface::WORKSPACE);
+    } else {
+        Kui::SircaTheme::apply(userPrefs.theme, Kui::ThemeSurface::WELCOME);
+    }
+
+    if (currentMode == AppMode::START_SCREEN) {
+        processStartScreenInput();
+    } else if (hasPendingDrop) {
+        // Calisma alaninda surukle-birak henuz desteklenmiyor.
+        hasPendingDrop = false;
+        pendingDrop.paths.clear();
+    }
+
     backgroundPanel.render(io.DisplaySize.x, io.DisplaySize.y);
-    topPanel.render(windowHandle, io.DisplaySize.x, logoTextureId);
-    leftPanel.render(io.DisplaySize.x, logoTextureId);
+    bool themeToggleRequested = false;
+    topPanel.render(windowHandle, io.DisplaySize.x, logoTextureId, appState.showPreferences, themeToggleRequested);
+    if (themeToggleRequested) {
+        toggleTheme();
+    }
+    leftPanel.render(io.DisplaySize.x, io.DisplaySize.y);
+
+    rightPanel.setUntitledName(leftPanel.getNextUntitledName());
     rightPanel.render(io.DisplaySize.x, io.DisplaySize.y);
 
     // EĞER ÇALIŞMA ALANINDAYSAK, ONU DA ÇİZ
     if (currentMode == AppMode::WORKSPACE) {
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
         workspaceUI.render(&appState, io.DisplaySize.x, io.DisplaySize.y);
+
+        if (appState.themeToggleRequested) {
+            appState.themeToggleRequested = false;
+            toggleTheme();
+        }
     }
 
     preferencesPanel.render(appState.showPreferences, userPrefs);

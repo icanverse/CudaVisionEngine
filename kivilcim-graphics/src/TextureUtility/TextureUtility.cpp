@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
 #ifdef _WIN32
     #ifndef NOMINMAX
@@ -52,7 +54,7 @@ void configureLinearTexture() {
 
 } // namespace
 
-unsigned int TextureUtility::LoadTextureFromFile(
+unsigned int TextureUtility::loadTextureFromFile(
     const char* filename
 ) {
     int width = 0;
@@ -98,14 +100,121 @@ unsigned int TextureUtility::LoadTextureFromFile(
     return textureID;
 }
 
-unsigned int TextureUtility::LoadThumbnailFromFile(
+unsigned int TextureUtility::loadMipmappedTextureFromFile(
+    const char* filename,
+    int& outWidth,
+    int& outHeight
+) {
+    outWidth = 0;
+    outHeight = 0;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+
+    // UV'ler ust-sol orijinli hesaplandigi icin gorsel cevrilmez.
+    stbi_set_flip_vertically_on_load(false);
+
+    unsigned char* basePixels = stbi_load(
+        filename,
+        &width,
+        &height,
+        &channels,
+        4
+    );
+
+    if (!basePixels) {
+        std::cerr
+            << "[TextureUtility] Gorsel yuklenemedi: "
+            << filename
+            << std::endl;
+        return 0;
+    }
+
+    GLuint textureID = 0;
+    glGenTextures(1, &textureID);
+    glBindTexture(GL_TEXTURE_2D, textureID);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA,
+        width,
+        height,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        basePixels
+    );
+
+    // glGenerateMipmap OpenGL 3.0 ister; GLFW'nin sundugu gl.h 1.1 seviyesinde
+    // oldugu icin mipmap zinciri CPU'da uretilip her seviye ayri yuklenir.
+    std::vector<unsigned char> previousLevel(
+        basePixels,
+        basePixels + static_cast<std::size_t>(width) * height * 4
+    );
+    stbi_image_free(basePixels);
+
+    int levelWidth = width;
+    int levelHeight = height;
+    int level = 0;
+
+    while (levelWidth > 1 || levelHeight > 1) {
+        const int nextWidth = std::max(1, levelWidth / 2);
+        const int nextHeight = std::max(1, levelHeight / 2);
+
+        std::vector<unsigned char> nextLevel(
+            static_cast<std::size_t>(nextWidth) * nextHeight * 4
+        );
+
+        stbir_resize_uint8(
+            previousLevel.data(),
+            levelWidth,
+            levelHeight,
+            0,
+            nextLevel.data(),
+            nextWidth,
+            nextHeight,
+            0,
+            4
+        );
+
+        ++level;
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            level,
+            GL_RGBA,
+            nextWidth,
+            nextHeight,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            nextLevel.data()
+        );
+
+        previousLevel.swap(nextLevel);
+        levelWidth = nextWidth;
+        levelHeight = nextHeight;
+    }
+
+    outWidth = width;
+    outHeight = height;
+    return textureID;
+}
+
+unsigned int TextureUtility::loadThumbnailFromFile(
     const std::string& path,
     int targetWidth,
     int targetHeight,
     int& outOriginalWidth,
     int& outOriginalHeight
 ) {
-    unsigned char* resizedPixels = LoadResizedPixels(
+    unsigned char* resizedPixels = loadResizedPixels(
         path,
         targetWidth,
         targetHeight,
@@ -117,7 +226,7 @@ unsigned int TextureUtility::LoadThumbnailFromFile(
         return 0;
     }
 
-    const unsigned int textureID = CreateTextureFromPixels(
+    const unsigned int textureID = createTextureFromPixels(
         resizedPixels,
         targetWidth,
         targetHeight
@@ -127,7 +236,7 @@ unsigned int TextureUtility::LoadThumbnailFromFile(
     return textureID;
 }
 
-unsigned char* TextureUtility::LoadResizedPixels(
+unsigned char* TextureUtility::loadResizedPixels(
     const std::string& path,
     int targetWidth,
     int targetHeight,
@@ -217,7 +326,7 @@ unsigned char* TextureUtility::LoadResizedPixels(
     return resizedPixels;
 }
 
-unsigned int TextureUtility::CreateTextureFromPixels(
+unsigned int TextureUtility::createTextureFromPixels(
     const unsigned char* pixels,
     int width,
     int height
@@ -249,7 +358,7 @@ unsigned int TextureUtility::CreateTextureFromPixels(
     return textureID;
 }
 
-unsigned int TextureUtility::CreateSolidColor(
+unsigned int TextureUtility::createSolidColor(
     float red,
     float green,
     float blue
@@ -289,4 +398,13 @@ unsigned int TextureUtility::CreateSolidColor(
     );
 
     return textureID;
+}
+
+void TextureUtility::deleteTexture(unsigned int textureId) {
+    if (textureId == 0) {
+        return;
+    }
+
+    const GLuint id = textureId;
+    glDeleteTextures(1, &id);
 }

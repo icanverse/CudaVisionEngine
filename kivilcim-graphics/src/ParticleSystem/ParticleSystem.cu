@@ -58,10 +58,11 @@ void ParticleSystem::update(float deltaTime, float timeTracker) {
     pKinematicLayer<<<blocksPerGrid, threadsPerBlock>>>(d_particles, numParticles, deltaTime, timeTracker, true, true);
 }
 
-void ParticleSystem::draw(unsigned char* vram, int width, int height) {
+void ParticleSystem::draw(unsigned char* vram, int width, int height, Kgraphics::ParticleBlendMode blendMode) {
     int threadsPerBlock = 256;
     int blocksPerGrid = (numParticles + threadsPerBlock - 1) / threadsPerBlock;
 
     // 3. Çizim Katmanı (Güncellenmiş pRenderLayer)
-    pRenderLayer<<<blocksPerGrid, threadsPerBlock>>>(d_particles, numParticles, vram, width, height, 0, 0);
+    pRenderLayer<<<blocksPerGrid, threadsPerBlock>>>(d_particles, numParticles, vram, width, height,
+                                                     static_cast<int>(blendMode), 0);
 }

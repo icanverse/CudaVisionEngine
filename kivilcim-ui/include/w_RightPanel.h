@@ -5,9 +5,13 @@
 #include <functional>
 #include <atomic>
 #include <thread>
+#include <vector>
 
 class CudaDynamicTexture;
 
+// Baslangic ekraninin sag tarafi: "Yeni proje" paneli.
+// Gorsel birakilinca / secilince proje aninda olusur ve acilir; bos tuval
+// icin hazir boyutlar, arka plan secimi ve "Olustur ve ac" butonu sunar.
 class RightPanel {
 public:
     RightPanel();
@@ -15,39 +19,78 @@ public:
 
     void render(float displayWidth, float displayHeight);
 
-    // MainUI'den gelen callback'i kaydeder
+    static float getPanelWidth();
+
+    // MainUI'den gelen callback'i kaydeder. Yeni proje olusturuldugunda tetiklenir.
     void setOnProjectCreatedCallback(std::function<void(const Kdata::ProjectData&)> callback) {
         onProjectCreated = callback;
     }
 
+    // Ad alani bos birakilirsa kullanilacak ad (ornegin "İsimsiz proje 7").
+    void setUntitledName(const std::string& name) { untitledName = name; }
+    void setDefaultSaveDirectory(const std::string& directory) { projectSavePath = directory; }
+
+    // Gorselden projeyi olusturur; gorsel arka planda okunur, hazir olunca callback tetiklenir.
+    void createFromImage(const std::string& path);
+    void openImageDialogAndCreate();
+
+    // Pencereye birakilan dosyalar. Yalnizca birakma alaninin uzerine dusenler kabul edilir.
+    // dropX/dropY ImGui koordinat sistemindedir.
+    void handleDroppedFiles(const std::vector<std::string>& paths, float dropX, float dropY);
+
+    // Ctrl+N: bir sonraki karede ad alanina odaklanir.
+    void focusNameField() { focusNameRequested = true; }
+
 private:
     std::function<void(const Kdata::ProjectData&)> onProjectCreated;
 
-    // --- UI ve Kdata Hazırlık Durumları ---
+    // --- Bos tuval formu ---
     char projectNameBuf[128];
     int docWidth, docHeight;
     int dimMetric, orientation, resolution, resMetric;
     int bgContentMode;
     float bgColor[3];
-    bool keepOriginalSize;
+    int selectedPreset;
 
-    std::string selectedImagePath;
+    std::string untitledName;
     std::string projectSavePath;
+    bool focusNameRequested = false;
 
     // --- Görsel Öğeler ---
     CudaDynamicTexture* shaderPreviewTexture;
     float flowTime;
 
-    // --- THREAD GÜVENLİĞİ (YENİ MİMARİ) ---
+    // Birakma alaninin son karedeki ekran dikdortgeni (min x, min y, max x, max y)
+    float dropZoneRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    // Kisa sureli bilgi mesaji (desteklenmeyen dosya vb.)
+    std::string statusMessage;
+    double statusUntil = 0.0;
+
+    // --- THREAD GÜVENLİĞİ ---
     std::atomic<bool> isProcessingImage{false};
     std::atomic<bool> isImageReadyForGPU{false};
+    std::atomic<bool> imageLoadFailed{false};
     std::thread workerThread;
+    std::string pendingImagePath;
 
     // Thread tarafından yazılıp ana döngü tarafından okunacak ham veriler
     unsigned char* rawResizedData = nullptr;
     int loadedOrigW = 0;
     int loadedOrigH = 0;
 
-    // Arka plan işlemini başlatan yardımcı fonksiyon
     void startImageProcessing(const std::string& path);
+    void finishPendingImage();
+    void createBlankProject();
+    Kdata::ProjectData buildProjectData(const std::string& name, const std::string& imagePath) const;
+    std::string resolveName(const std::string& fallback) const;
+    void showStatus(const std::string& message);
+
+    void renderDropZone();
+    void renderPresets();
+    void renderSizeFields();
+    void renderBackground();
+    void renderAdvanced();
+    void applyPreset(int presetIndex);
+    void updatePresetFromSize();
 };

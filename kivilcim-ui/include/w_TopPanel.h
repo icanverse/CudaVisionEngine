@@ -7,8 +7,12 @@ private:
     int dragOffsetX = 0;
     int dragOffsetY = 0;
 
-public:
-    void render(GLFWwindow* window, float displayWidth, unsigned int logoTextureId);
-    float static getPanelHeight();
+    static void toggleMaximize(GLFWwindow* window);
 
+public:
+    // showPreferences: ayarlar butonu bu bayragi acip kapatir.
+    // themeToggleRequested: acik/koyu tema butonuna basildiginda true yapilir.
+    void render(GLFWwindow* window, float displayWidth, unsigned int logoTextureId,
+                bool& showPreferences, bool& themeToggleRequested);
+    float static getPanelHeight();
 };

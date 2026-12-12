@@ -2,6 +2,16 @@
 #include <cuda_runtime.h>
 #include <vector>
 
+namespace Kgraphics {
+
+    // Parcaciklarin tuvale nasil karistirilacagi.
+    enum class ParticleBlendMode {
+        ADDITIVE = 0,   // Koyu zemin: isik eklenir, kivilcim parlar
+        MULTIPLY = 1    // Acik zemin: zemin parcacik rengiyle carpilir, turuncu murekkep gibi koyulasir
+    };
+
+} // namespace Kgraphics
+
 struct Particle {
     float3 size;
     float3 initialPosition;
@@ -24,7 +34,8 @@ public:
     ~ParticleSystem();
 
     void update(float deltaTime, float timeTracker);
-    void draw(unsigned char* vram, int width, int height);
+    void draw(unsigned char* vram, int width, int height,
+              Kgraphics::ParticleBlendMode blendMode = Kgraphics::ParticleBlendMode::ADDITIVE);
 
     // Çizim için veriyi dışarıya (veya OpenGL'e) açan getter
     Particle* getDevicePointer() { return d_particles; }

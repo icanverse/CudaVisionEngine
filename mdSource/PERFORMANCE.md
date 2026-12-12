@@ -120,13 +120,13 @@ Dizüstü GPU güç ve termal limitleri altında uzun süreli kararlılığı do
 
 ```powershell
 # 1. Kıvılcım CUDA standart 4K profiling
-.\cmake-build-release\kivilcim-ui\CudaVisionEngine.exe --mode profiling --csv mdSource/benchmark/kivilcim_4k_benchmark.csv
+.\cmake-build-release\kivilcim-test\kivilcim-benchmark.exe --mode profiling --csv mdSource/benchmark/kivilcim_4k_benchmark.csv
 
 # 2. Kıvılcım CUDA PBO çıkış dönüşümü dahil profiling
-.\cmake-build-release\kivilcim-ui\CudaVisionEngine.exe --mode profiling --with-output --csv mdSource/benchmark/with_output.csv
+.\cmake-build-release\kivilcim-test\kivilcim-benchmark.exe --mode profiling --with-output --csv mdSource/benchmark/with_output.csv
 
 # 3. Kıvılcım CUDA 5 dakikalık (300 sn) termal kararlılık testi
-.\cmake-build-release\kivilcim-ui\CudaVisionEngine.exe --mode profiling --duration 300 --no-verify --csv mdSource/benchmark/thermal.csv
+.\cmake-build-release\kivilcim-test\kivilcim-benchmark.exe --mode profiling --duration 300 --no-verify --csv mdSource/benchmark/thermal.csv
 
 # 4. OpenCV CPU & CUDA baseline testleri
 python opencv_baseline.py --mode profiling --csv mdSource/benchmark/opencv_cpu_4k_benchmark.csv

@@ -4,7 +4,7 @@
 
 namespace Kdata {
 
-    enum class UITheme { DARK };
+    enum class UITheme { DARK, LIGHT };
     enum class HARDWARE { CUDA, OPENCL, CPU };
 
     struct PreferenceData {

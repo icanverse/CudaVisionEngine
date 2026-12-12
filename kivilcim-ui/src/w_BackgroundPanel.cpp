@@ -1,5 +1,6 @@
 #include "w_BackgroundPanel.h"
 #include "imgui.h"
+#include "Theme/SircaTheme.h"
 
 void BackgroundPanel::render(float displayWidth, float displayHeight) {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -34,7 +35,7 @@ void BackgroundPanel::render(float displayWidth, float displayHeight) {
     float paddingY = 15.0f;
 
     ImGui::SetCursorPos(ImVec2(paddingX, viewport->Size.y - textSize.y - paddingY));
-    ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), "%s", altMetin);
+    ImGui::TextColored(Kui::SircaTheme::palette().footerText, "%s", altMetin);
 
     ImGui::End();
 

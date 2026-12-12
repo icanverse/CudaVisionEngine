@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+// Katmanlar paneli: sağda, özellikler panelinin altında durur.
 class QuickLayersToolbox {
 public:
     QuickLayersToolbox();
@@ -15,7 +16,7 @@ public:
     void render(Kdata::WorkspaceStateData* state, float displayWidth, float displayHeight);
 
     static float getPanelWidth() { return 400.0f; }
-    static float getPanelTop() { return 200.0f; }
+    static float getPanelTop();
 
 private:
     struct Tool {
@@ -25,7 +26,7 @@ private:
         std::string tooltip;
     };
 
-    void renderToolbar(Kdata::WorkspaceStateData* state, float iconSide, float spacing);
+    void renderToolbar(Kdata::WorkspaceStateData* state, float iconSide);
     void renderLayerList(Kdata::WorkspaceStateData* state);
     void renderLayerRow(Kdata::WorkspaceStateData* state, Kdata::Layer& layer); // Kdata::Layer referansı kullanılıyor
 

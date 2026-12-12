@@ -1,6 +1,7 @@
-#pragma once
+#ifndef KIVILCIM_UI_ASSETSMANAGER_ICONMANAGER_H
+#define KIVILCIM_UI_ASSETSMANAGER_ICONMANAGER_H
+
 #include <unordered_map>
-#include <string>
 
 enum class Icon {
     /// Baz İkonlar
@@ -67,17 +68,217 @@ enum class Icon {
     Lock,
     Union,
     Visible,
+    Hidden,
+    Unlock,
 
+    /// Onay / Iptal
+    Accept,
+    Cancel,
 
+    /// Ayar Araclari
+    Adjustment,
+    Hue_Saturation,
+    Exposure,
+    Shadows_Highlights,
+    Blur,
+    Sharpen,
+
+    /// Secim Modlari
+    Select_New,
+    Select_Add,
+    Select_Subtract,
+    Select_Intersect,
+
+    /// Metin Bicimi
+    Align_Left,
+    Align_Center,
+    Align_Right,
+    Bold,
+    Italic,
+
+    /// Sekil Modu
+    Shape_Stroke,
+    Shape_Fill,
+
+    /// Diger Araclar
+    Magic_Wand,
+    Scale,
+
+    /// Pencere / Uygulama
+    Window_Close,
+    Window_Minimize,
+    Window_Maximize,
+    Window_Restore,
+    Settings,
+    Menu,
+    Home,
+    Search,
+    Info,
+    Help,
+    Warning,
+    Error,
+    Notification,
+    User,
+    Fullscreen,
+    Fullscreen_Exit,
+    Pin,
+    Panel_Left,
+    Panel_Right,
+    Keyboard,
+    Globe,
+
+    /// Genel Arayuz
+    Add,
+    Remove,
+    Chevron_Up,
+    Chevron_Down,
+    Chevron_Left,
+    Chevron_Right,
+    Arrow_Up,
+    Arrow_Down,
+    Arrow_Left,
+    Arrow_Right,
+    Refresh,
+    Filter,
+    Sort,
+    Link,
+    Unlink,
+
+    /// Dosya / Pano
+    New_File,
+    Open,
+    Print,
+    Duplicate,
+    Rename,
+    Image_File,
+    Video_File,
+    Scene_File,
+    Project,
+    Cut,
+    Paste,
+
+    /// Secim / Duzen
+    Select_All,
+    Deselect,
+    Invert_Selection,
+    Lasso_Polygon,
+    Quick_Select,
+    Transform,
+    Rotate_Free,
+    Group,
+    Ungroup,
+    Bring_Front,
+    Send_Back,
+    Align_Top,
+    Align_Middle,
+    Align_Bottom,
+
+    /// Gorunum
+    Grid,
+    Ruler,
+    Guides,
+    Snap,
+    Zoom_Fit,
+    Zoom_Actual,
+    Hand,
+    Compare,
+    Histogram,
+    Navigator,
+    Crosshair,
+
+    /// Araclar
+    Pencil,
+    Pen,
+    Swatches,
+    Paint_Bucket,
+    Gradient,
+    Clone_Stamp,
+    Healing,
+    Smudge,
+    Dodge,
+    Burn,
+    Sponge,
+    Liquify,
+    Perspective,
+    Measure,
+    Straighten,
+    Red_Eye,
+
+    /// Ayarlar / Filtreler
+    Brightness,
+    Saturation,
+    Vibrance,
+    Levels,
+    Curves,
+    Color_Balance,
+    Gamma,
+    Invert,
+    Grayscale,
+    Threshold,
+    Posterize,
+    Vignette,
+    Noise,
+    Denoise,
+    Edge_Detect,
+    Emboss,
+    Retinex,
+    Lut_3D,
+    Color_Space,
+    Color_Isolate,
+    Color_Replace,
+    Lens_Flare,
+
+    /// Katman Islemleri
+    Layer_Up,
+    Layer_Delete,
+    Layer_Duplicate,
+    Layer_Merge,
+    Mask,
+    Blend_Mode,
+    Opacity,
+    Adjustment_Layer,
+
+    /// Motor / 3B / Medya
+    Optical_Flow,
+    Depth_Map,
+    Scene_3D,
+    Material,
+    Light,
+    Camera,
+    Particles,
+    Node_Graph,
+    Shader,
+    Play,
+    Pause,
+    Stop,
+    Record,
+    Gpu,
 };
 
+// Ikonun atlas icindeki UV dikdortgeni. Orijin texture'in ust-sol kosesidir.
+struct IconUV {
+    float u0 = 0.0f;
+    float v0 = 0.0f;
+    float u1 = 1.0f;
+    float v1 = 1.0f;
+};
+
+// Tum arayuz ikonlari tek bir mipmap'li atlas texture'indan cizilir.
+// Atlas ve yerlesimi lib-assets/icons/build_icons.py ile uretilir.
 class IconManager {
 public:
-    static void Initialize();
-    static void Shutdown();
-    static unsigned int Get(Icon id);
+    static void initialize();
+    static void shutdown();
+
+    // Atlas texture kimligi; atlas yuklenemediyse 0.
+    static unsigned int getAtlasTexture();
+
+    // Ikon atlasta varsa UV dikdortgenini yazar ve true dondurur.
+    static bool getUV(Icon id, IconUV& outUV);
 
 private:
-    static std::unordered_map<Icon, unsigned int> iconCache;
-    static void RegisterIcon(Icon id, const std::string& filepath);
+    static unsigned int atlasTexture;
+    static std::unordered_map<Icon, IconUV> uvCache;
 };
+
+#endif // KIVILCIM_UI_ASSETSMANAGER_ICONMANAGER_H

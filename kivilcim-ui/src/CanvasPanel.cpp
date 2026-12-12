@@ -1,8 +1,10 @@
 #include "CanvasPanel.h"
 #include "Data/WorkspaceStateData.h" // Kdata namespace'i ve struct'ları için
+#include "Theme/SircaTheme.h"
 
 #include <cstdint>
 #include <cmath>
+#include <string>
 
 CanvasPanel::CanvasPanel() = default;
 CanvasPanel::~CanvasPanel() = default;
@@ -12,71 +14,74 @@ void CanvasPanel::render(
     unsigned int compositeTextureId,
     float displayWidth,
     float displayHeight,
-    float leftInset, // Bu parametreler dışarıdan (Workspace.cpp) gelse de,
-    float rightInset, // içeride bunları ezeceğiz ki tam otursun.
+    float leftInset,    // Kenar boşlukları çevredeki araç kutularına göre
+    float rightInset,   // WorkspaceToolboxes tarafından hesaplanır.
     float topInset,
     float bottomInset
 ) {
     if (!state) return;
 
-    // ==========================================
-    // 1. KUSURSUZ HİZALAMA VE INSET DEĞERLERİ
-    // ==========================================
-    // WorkspaceTopPanel'in tam yüksekliği kWorkspacePanelHeight=48.0f'dir.
-    // Canvas'ı tam olarak onun bittiği çizgiye yapıştırmak için topInset'i 48.0f olarak sabitliyoruz.
-    const float actualTopInset = 48.0f;
-
-    // Sağdaki panellerin toplamı 400px genişlikte. Sağ kenardan (window padding) 25px boşluk var.
-    // Canvas'ın onlara bindirme yapmaması için 400 + 25 + 10(ara boşluk) = 435px boşluk bırakıyoruz.
-    const float actualRightInset = 435.0f;
-
-    // Soldaki Toolbar genelde 60-70px civarındadır.
-    const float actualLeftInset = 65.0f;
-
-    // Ekranın altı için çok ufak bir boşluk yeterli.
-    const float actualBottomInset = 15.0f;
-
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
 
     // ==========================================
-    // 2. PANEL BOYUTU HESAPLAMA
+    // 1. PANEL BOYUTU HESAPLAMA
     // ==========================================
-    const float requestedWidth = displayWidth - actualLeftInset - actualRightInset;
-    const float requestedHeight = displayHeight - actualTopInset - actualBottomInset;
+    const float requestedWidth = displayWidth - leftInset - rightInset;
+    const float requestedHeight = displayHeight - topInset - bottomInset;
 
     // Minimum boyut korumaları (Çok küçük ekranlarda çökmemesi için)
     const float panelWidth = requestedWidth > 240.0f ? requestedWidth : 240.0f;
     const float panelHeight = requestedHeight > 180.0f ? requestedHeight : 180.0f;
 
-    // İŞTE BURASI ÇOK KRİTİK: Canvas'ı tam olarak sol boşluk ve üst panel çizgisinden başlatıyoruz
-    ImGui::SetCursorPos(ImVec2(actualLeftInset, actualTopInset));
+    ImGui::SetCursorPos(ImVec2(leftInset, topInset));
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.08f, 0.09f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.15f, 0.16f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.dockPanelBg);
+    ImGui::PushStyleColor(ImGuiCol_Border, palette.border);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 2.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 8.0f));
 
     ImGui::BeginChild(
         "CanvasPanel",
         ImVec2(panelWidth, panelHeight),
-        true,
+        ImGuiChildFlags_Borders,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
 
     // Başlığı doğrudan state üzerinden okuyoruz
-    std::string displayTitle = state->project.name.empty() ? "İsimsiz Proje" : state->project.name;
+    const std::string displayTitle = state->project.name.empty() ? "İsimsiz Proje" : state->project.name;
 
-    ImGui::TextColored(ImVec4(0.90f, 0.50f, 0.15f, 1.0f), "%s", displayTitle.c_str());
+    Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
+    ImGui::TextColored(palette.accent, "%s", displayTitle.c_str());
+    Kui::SircaTheme::popFont();
+
     ImGui::SameLine();
     // Zoom bilgisini Viewport'tan okuyoruz
-    ImGui::TextDisabled("  %.0f%%", state->viewport.zoomLevel * 100.0f);
-    ImGui::SameLine();
-    ImGui::TextDisabled("  |  Orta tus: kaydir  |  Tekerlek: zoom  |  Cift tik: sifirla");
+    ImGui::TextDisabled("%.0f%%", state->viewport.zoomLevel * 100.0f);
 
-    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+    if (state->project.projectWidth > 0 && state->project.projectHeight > 0) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("·  %d × %d", state->project.projectWidth, state->project.projectHeight);
+    }
+
+    // Kısayol ipucu sağa yaslı
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    const char* hint = "Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla";
+    const float hintWidth = ImGui::CalcTextSize(hint).x;
+    ImGui::SameLine();
+    const float hintX = ImGui::GetContentRegionMax().x - hintWidth;
+    if (hintX > ImGui::GetCursorPosX() + 24.0f) {
+        ImGui::SetCursorPosX(hintX);
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+        ImGui::TextUnformatted(hint);
+        ImGui::PopStyleColor();
+    } else {
+        ImGui::NewLine();   // dar tuvalde ipucu gizlenir
+    }
+    Kui::SircaTheme::popFont();
+
     ImGui::Separator();
-    ImGui::PopStyleColor();
 
     ImVec2 canvasSize = ImGui::GetContentRegionAvail();
     if (canvasSize.x < 1.0f) canvasSize.x = 1.0f;
@@ -148,14 +153,14 @@ void CanvasPanel::render(
         );
 
     } else {
-        const char* emptyText = "Tuval Bos Veya Gorsel Yuklenmedi";
+        const char* emptyText = "Tuval boş veya görsel yüklenmedi";
         const ImVec2 textSize = ImGui::CalcTextSize(emptyText);
         drawList->AddText(
             ImVec2(
                 canvasMin.x + (canvasSize.x - textSize.x) * 0.5f,
                 canvasMin.y + (canvasSize.y - textSize.y) * 0.5f
             ),
-            IM_COL32(110, 110, 115, 255),
+            Kui::SircaTheme::u32(palette.textFaint),
             emptyText
         );
     }
@@ -174,10 +179,11 @@ void CanvasPanel::drawCheckerboard(
     float panX,
     float panY
 ) const {
-    drawList->AddRectFilled(min, max, IM_COL32(16, 16, 18, 255));
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    drawList->AddRectFilled(min, max, Kui::SircaTheme::u32(palette.canvasBg));
 
     constexpr float gridSize = 32.0f;
-    const ImU32 gridColor = IM_COL32(32, 32, 36, 255);
+    const ImU32 gridColor = Kui::SircaTheme::u32(palette.canvasGrid);
 
     float offsetX = std::fmod(panX, gridSize);
     float offsetY = std::fmod(panY, gridSize);

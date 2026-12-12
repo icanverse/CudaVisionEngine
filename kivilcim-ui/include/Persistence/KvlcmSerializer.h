@@ -56,6 +56,7 @@ namespace Kivilcim {
                 file << "USER_ID: " << user.userID << "\n";
                 file << "USER_NAME: " << user.userName << "\n";
                 file << "LANG: " << user.language << "\n";
+                file << "THEME: " << static_cast<int>(user.theme) << "\n";
 
                 file << "HW_ACCEL: " << user.enableHardwareAcceleration << "\n";
                 file << "HW_CUDA: " << user.enableHardwareCuda << "\n";
@@ -104,6 +105,7 @@ namespace Kivilcim {
                     if (line.find("USER_ID: ") == 0) outPref.userID = std::stoi(line.substr(9));
                     else if (line.find("USER_NAME: ") == 0) outPref.userName = line.substr(11);
                     else if (line.find("LANG: ") == 0) outPref.language = line.substr(6);
+                    else if (line.find("THEME: ") == 0) outPref.theme = (line.substr(7) == "1") ? Kdata::UITheme::LIGHT : Kdata::UITheme::DARK;
 
                     else if (line.find("HW_ACCEL: ") == 0) outPref.enableHardwareAcceleration = (line.substr(10) == "1");
                     else if (line.find("HW_CUDA: ") == 0) outPref.enableHardwareCuda = (line.substr(9) == "1");
@@ -144,6 +146,10 @@ namespace Kivilcim {
                 file << "NAME: " << project.name << "\n";
                 file << "DATE: " << project.date << "\n";
                 file << "IS_FAV: " << project.isFavorite << "\n";
+                file << "IS_TRASHED: " << project.isTrashed << "\n";
+                file << "TRASHED_AT: " << project.trashedAt << "\n";
+                file << "CREATED_AT: " << project.createdAt << "\n";
+                file << "LAST_OPENED_AT: " << project.lastOpenedAt << "\n";
 
                 file << "ORIGINAL_IMAGE_SIZE: \n" << "o_w: " << project.size.x << "\no_h: " << project.size.y << "\n";
                 file << "ORIGINAL_CHANELS: " << project.channels << "\n";
@@ -155,7 +161,7 @@ namespace Kivilcim {
                 file << "RESOLUTION: \n" << "res: " << project.resolution << "\nres_metric: " << project.resMetric
                      << "\noriginal_size: " << project.keepOriginalSize << "\n";
 
-                file << "BACKGROUND \n" << "res: " << project.bgContentMode << "\n"
+                file << "BACKGROUND \n" << "bg_mode: " << project.bgContentMode << "\n"
                      << "[R]: " << project.bgColor[0] << "\n"
                      << "[G]: " << project.bgColor[1] << "\n"
                      << "[B]: " << project.bgColor[2] << "\n";
@@ -175,6 +181,9 @@ namespace Kivilcim {
 
             std::string line;
             bool inProject = false;
+            // Eski kayitlarda arka plan modu da "res: " anahtariyla yaziliyordu;
+            // BACKGROUND blogunun icindeki "res: " arka plan modu olarak okunur.
+            bool inBackground = false;
             Kdata::ProjectData temp(0, "", "");
 
             while (std::getline(file, line)) {
@@ -183,6 +192,7 @@ namespace Kivilcim {
 
                 if (line == "PROJECT_BEGIN") {
                     inProject = true;
+                    inBackground = false;
                     temp = Kdata::ProjectData(0, "", "");
                     continue;
                 }
@@ -193,7 +203,12 @@ namespace Kivilcim {
                 }
 
                 if (inProject) {
-                    if (line.find("ID: ") == 0) temp.id = std::stoi(line.substr(4));
+                    if (line.find("BACKGROUND") == 0) inBackground = true;
+                    else if (line.find("ID: ") == 0) temp.id = std::stoi(line.substr(4));
+                    else if (line.find("IS_TRASHED: ") == 0) temp.isTrashed = (line.substr(12) == "1");
+                    else if (line.find("TRASHED_AT: ") == 0) temp.trashedAt = std::stoll(line.substr(12));
+                    else if (line.find("CREATED_AT: ") == 0) temp.createdAt = std::stoll(line.substr(12));
+                    else if (line.find("LAST_OPENED_AT: ") == 0) temp.lastOpenedAt = std::stoll(line.substr(16));
                     else if (line.find("NAME: ") == 0) temp.name = line.substr(6);
                     else if (line.find("DATE: ") == 0) temp.date = line.substr(6);
                     else if (line.find("IS_FAV: ") == 0) temp.isFavorite = (line.substr(8) == "1");
@@ -203,7 +218,13 @@ namespace Kivilcim {
                     else if (line.find("p_h: ") == 0) temp.projectHeight = std::stoi(line.substr(5));
                     else if (line.find("dim: ") == 0) temp.dimMetric = std::stoi(line.substr(5));
                     else if (line.find("ori: ") == 0) temp.orientation = std::stoi(line.substr(5));
-                    else if (line.find("res: ") == 0) temp.resolution = std::stoi(line.substr(5));
+                    else if (line.find("res: ") == 0) {
+                        if (inBackground) temp.bgContentMode = std::stoi(line.substr(5));
+                        else temp.resolution = std::stoi(line.substr(5));
+                    }
+                    else if (line.find("bg_mode: ") == 0) temp.bgContentMode = std::stoi(line.substr(9));
+                    else if (line.find("res_metric: ") == 0) temp.resMetric = std::stoi(line.substr(12));
+                    else if (line.find("original_size: ") == 0) temp.keepOriginalSize = (line.substr(15) == "1");
                     else if (line.find("[R]: ") == 0) temp.bgColor[0] = std::stof(line.substr(5));
                     else if (line.find("[G]: ") == 0) temp.bgColor[1] = std::stof(line.substr(5));
                     else if (line.find("[B]: ") == 0) temp.bgColor[2] = std::stof(line.substr(5));

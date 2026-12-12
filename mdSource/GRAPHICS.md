@@ -17,7 +17,7 @@ Graphics sahne üretimi, GPU texture'ları ve ekrana sunumdan sorumludur.
 `TextureUtility` dosyadan texture ve thumbnail üretir:
 
 ```cpp
-auto texture = TextureUtility::LoadThumbnailFromFile(
+auto texture = TextureUtility::loadThumbnailFromFile(
     path,
     256,
     256,
@@ -28,8 +28,8 @@ auto texture = TextureUtility::LoadThumbnailFromFile(
 
 Thread ayrımı önemlidir:
 
-- `LoadResizedPixels()` CPU/STB tarafında çalışabilir.
-- `CreateTextureFromPixels()` aktif OpenGL context bulunan render thread'inde
+- `loadResizedPixels()` CPU/STB tarafında çalışabilir.
+- `createTextureFromPixels()` aktif OpenGL context bulunan render thread'inde
   çağrılmalıdır.
 
 UI texture belleğinin sahibi olmamalı; Graphics tarafından verilen texture

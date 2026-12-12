@@ -1,5 +1,7 @@
 #include "WorkspaceTopPanel.h"
 #include "imgui.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Theme/SircaTheme.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -9,33 +11,51 @@
 #include <string>
 
 namespace {
-constexpr float kWorkspacePanelHeight = 48.0f;
-constexpr float kWindowButtonSize = 32.0f;
-constexpr float kButtonGap = 4.0f;
-constexpr float kRightPadding = 8.0f;
-constexpr float kMenuPopupOffsetX = 10.0f;
-constexpr float kMenuPopupOffsetY = 4.0f;
+constexpr float WORKSPACE_PANEL_HEIGHT = 48.0f;
+constexpr float WINDOW_BUTTON_WIDTH = 46.0f;
+constexpr float SETTINGS_BUTTON_WIDTH = 42.0f;
+constexpr float BAR_ICON_SIZE = 16.0f;
+constexpr float MENU_HEIGHT = 32.0f;
+constexpr float MENU_POPUP_OFFSET_Y = 4.0f;
 
-bool menuButton(const char* label, const char* popupId, float width) {
+// Menü başlığı: metne göre genişleyen, saydam zeminli buton.
+void menuButton(const char* label, const char* popupId) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.50f, 0.15f, 0.45f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.95f, 0.55f, 0.18f, 0.65f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.topBarHover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, Kui::SircaTheme::withAlpha(palette.accent, 0.35f));
 
-    const bool clicked = ImGui::Button(label, ImVec2(width, kWindowButtonSize));
+    const float width = ImGui::CalcTextSize(label, nullptr, true).x + 22.0f;
+    if (ImGui::Button(label, ImVec2(width, MENU_HEIGHT))) {
+        ImGui::OpenPopup(popupId);
+    }
     ImGui::PopStyleColor(3);
-
-    if (clicked) ImGui::OpenPopup(popupId);
 
     const ImVec2 buttonMin = ImGui::GetItemRectMin();
     const ImVec2 buttonMax = ImGui::GetItemRectMax();
-    ImGui::SetNextWindowPos(
-        ImVec2(buttonMin.x + kMenuPopupOffsetX, buttonMax.y + kMenuPopupOffsetY),
-        ImGuiCond_Appearing
-    );
+    ImGui::SetNextWindowPos(ImVec2(buttonMin.x, buttonMax.y + MENU_POPUP_OFFSET_Y), ImGuiCond_Appearing);
+}
 
-    return clicked;
+// Bar yüksekliğinin tamamını kaplayan, ikonu ortalanmış buton.
+bool barButton(const char* id, Icon icon, float width, const ImVec4& tint) {
+    ImGui::PushStyleVar(
+        ImGuiStyleVar_FramePadding,
+        ImVec2((width - BAR_ICON_SIZE) * 0.5f, (WORKSPACE_PANEL_HEIGHT - BAR_ICON_SIZE) * 0.5f)
+    );
+    ImGui::SetCursorPosY(0.0f);
+    const bool pressed = ToolboxUI::iconButton(id, icon, ImVec2(BAR_ICON_SIZE, BAR_ICON_SIZE), tint);
+    ImGui::PopStyleVar();
+    return pressed;
 }
+
+void toggleMaximize(GLFWwindow* window) {
+    if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0) {
+        glfwRestoreWindow(window);
+    } else {
+        glfwMaximizeWindow(window);
+    }
 }
+} // namespace
 
 bool WorkspaceTopPanel::render(
     Kdata::WorkspaceStateData* state,
@@ -46,35 +66,39 @@ bool WorkspaceTopPanel::render(
     // Güvenlik kontrolü
     if (window == nullptr || state == nullptr) return false;
 
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
     if (logoTextureId == 0) logoTextureId = sharedLogoTextureId;
 
     ImGui::SetCursorPos(ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.08f, 0.09f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.topBarBottom);
 
     const ImGuiWindowFlags panelFlags =
         ImGuiWindowFlags_NoScrollbar |
         ImGuiWindowFlags_NoScrollWithMouse;
 
-    ImGui::BeginChild("WorkspaceTopPanel", ImVec2(displayWidth, kWorkspacePanelHeight), false, panelFlags);
+    ImGui::BeginChild("WorkspaceTopPanel", ImVec2(displayWidth, WORKSPACE_PANEL_HEIGHT), ImGuiChildFlags_None, panelFlags);
 
     const ImVec2 minPos = ImGui::GetWindowPos();
     const ImVec2 maxPos(minPos.x + ImGui::GetWindowWidth(), minPos.y + ImGui::GetWindowHeight());
 
-    ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
-        minPos, maxPos,
-        IM_COL32(32, 32, 36, 255), IM_COL32(32, 32, 36, 255),
-        IM_COL32(18, 18, 20, 255), IM_COL32(18, 18, 20, 255)
-    );
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImU32 colorTop = Kui::SircaTheme::u32(palette.topBarTop);
+    const ImU32 colorBottom = Kui::SircaTheme::u32(palette.topBarBottom);
+    drawList->AddRectFilledMultiColor(minPos, maxPos, colorTop, colorTop, colorBottom, colorBottom);
+    drawList->AddLine(ImVec2(minPos.x, maxPos.y - 1.0f), ImVec2(maxPos.x, maxPos.y - 1.0f),
+                      Kui::SircaTheme::u32(palette.border));
 
-    float nextX = 10.0f;
+    float nextX = 12.0f;
 
     if (logoTextureId != 0) {
-        constexpr float logoPadding = 12.0f;
-        const float logoHeight = kWorkspacePanelHeight - logoPadding;
+        constexpr float logoPadding = 14.0f;
+        const float logoHeight = WORKSPACE_PANEL_HEIGHT - logoPadding;
         float logoWidth = logoHeight;
 
         glBindTexture(GL_TEXTURE_2D, logoTextureId);
@@ -87,51 +111,45 @@ bool WorkspaceTopPanel::render(
             logoWidth = logoHeight * (static_cast<float>(textureWidth) / static_cast<float>(textureHeight));
         }
 
-        ImGui::SetCursorPos(ImVec2(12.0f, logoPadding * 0.5f));
+        ImGui::SetCursorPos(ImVec2(14.0f, logoPadding * 0.5f));
         ImGui::Image(
             (ImTextureID)(intptr_t)logoTextureId,
             ImVec2(logoWidth, logoHeight),
             ImVec2(0.0f, 1.0f),
             ImVec2(1.0f, 0.0f)
         );
-        nextX = 12.0f + logoWidth + 12.0f;
+        nextX = 14.0f + logoWidth + 14.0f;
     }
 
-    const float buttonY = (kWorkspacePanelHeight - kWindowButtonSize) * 0.5f;
-
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.10f, 0.12f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.22f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.90f, 0.50f, 0.15f, 0.45f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.95f, 0.55f, 0.18f, 0.65f));
+    const float menuY = (WORKSPACE_PANEL_HEIGHT - MENU_HEIGHT) * 0.5f;
 
     bool closeWorkspace = false;
 
-    ImGui::SetCursorPos(ImVec2(nextX, buttonY));
-    menuButton("Dosya", "WorkspaceFileMenu", 58.0f);
+    Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
+
+    ImGui::SetCursorPos(ImVec2(nextX, menuY));
+    menuButton("Dosya", "WorkspaceFileMenu");
     if (ImGui::BeginPopup("WorkspaceFileMenu")) {
         // İleride dosya modallarını tetikleyeceğin yerler
-        if (ImGui::MenuItem("Ice Aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::IMPORT_DIALOG;
+        if (ImGui::MenuItem("İçe aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::IMPORT_DIALOG;
         ImGui::Separator();
-        if (ImGui::MenuItem("Farkli Kaydet...", "Ctrl+Shift+S")) state->editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
-        if (ImGui::MenuItem("Disa Aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S")) state->editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
+        if (ImGui::MenuItem("Dışa aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
         ImGui::Separator();
-        if (ImGui::MenuItem("Workspace'i Kapat")) closeWorkspace = true;
+        if (ImGui::MenuItem("Çalışma alanını kapat")) closeWorkspace = true;
         ImGui::EndPopup();
     }
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Duzen", "WorkspaceEditMenu", 58.0f); //[cite: 8]
+    menuButton("Düzen", "WorkspaceEditMenu");
     if (ImGui::BeginPopup("WorkspaceEditMenu")) {
-        if (ImGui::MenuItem("Geri Al", "Ctrl+Z")) state->tools.lastFiredAction = Kdata::InstantAction::UNDO; //[cite: 8]
-        if (ImGui::MenuItem("Yinele", "Ctrl+Y")) state->tools.lastFiredAction = Kdata::InstantAction::REDO; //[cite: 8]
+        if (ImGui::MenuItem("Geri al", "Ctrl+Z")) state->tools.lastFiredAction = Kdata::InstantAction::UNDO;
+        if (ImGui::MenuItem("Yinele", "Ctrl+Y")) state->tools.lastFiredAction = Kdata::InstantAction::REDO;
 
         ImGui::Separator();
 
-        // YENI EKLENEN KISIM: Ayarlar menusunu tetikler
-        // Eger WorkspaceStateData (state) icerisinde baska bir Editor yonetimin varsa onu kullanabilirsin.
-        // Ornek: state->editors.activeEditor = Kdata::ExclusiveEditor::PREFERENCES;
-        if (ImGui::MenuItem("Motor Tercihleri...")) {
-            // Main loop icinde PreferencesPanel::render() fonksiyonunu cagiracak bayragi kaldir.
+        // Ayarlar penceresini MainUI çizer; burada yalnızca bayrak kaldırılır.
+        if (ImGui::MenuItem("Motor tercihleri...")) {
             state->showPreferences = true;
         }
 
@@ -139,17 +157,17 @@ bool WorkspaceTopPanel::render(
     }
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Katmanlar", "WorkspaceLayersMenu", 76.0f);
+    menuButton("Katmanlar", "WorkspaceLayersMenu");
     if (ImGui::BeginPopup("WorkspaceLayersMenu")) {
-        if (ImGui::MenuItem("Yeni Katman Ekle")) {
+        if (ImGui::MenuItem("Yeni katman ekle")) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD;
         }
 
         ImGui::Separator();
 
-        // YENİ MİMARİ: Katmanları doğrudan merkez (state) yapıdan çekiyoruz
+        // Katmanları doğrudan merkez (state) yapıdan çekiyoruz
         if (state->layers.layers.empty()) {
-            ImGui::TextDisabled("Gosterilecek katman yok");
+            ImGui::TextDisabled("Gösterilecek katman yok");
         } else {
             for (auto& layer : state->layers.layers) {
                 const std::string itemId = layer.name + "##WorkspaceLayer" + std::to_string(layer.id);
@@ -161,22 +179,22 @@ bool WorkspaceTopPanel::render(
     }
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Filtreler", "WorkspaceFiltersMenu", 70.0f);
+    menuButton("Filtreler", "WorkspaceFiltersMenu");
     if (ImGui::BeginPopup("WorkspaceFiltersMenu")) {
         if (ImGui::MenuItem("Parlaklık / Kontrast")) state->tools.activeAdjustment = Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST;
-        if (ImGui::MenuItem("Renk Dengesi")) state->tools.activeAdjustment = Kdata::AdjustmentTool::COLOR_BALANCE;
+        if (ImGui::MenuItem("Renk dengesi")) state->tools.activeAdjustment = Kdata::AdjustmentTool::COLOR_BALANCE;
         if (ImGui::MenuItem("Ton / Doygunluk")) state->tools.activeAdjustment = Kdata::AdjustmentTool::HUE_SATURATION;
         ImGui::Separator();
-        if (ImGui::MenuItem("Bulaniklastir")) state->tools.activeAdjustment = Kdata::AdjustmentTool::BLUR_SHARPEN;
+        if (ImGui::MenuItem("Bulanıklaştır")) state->tools.activeAdjustment = Kdata::AdjustmentTool::BLUR_SHARPEN;
         if (ImGui::MenuItem("Pozlama / Gama")) state->tools.activeAdjustment = Kdata::AdjustmentTool::EXPOSURE_GAMMA;
         ImGui::EndPopup();
     }
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Araçlar", "WorkspaceToolsMenu", 68.0f);
+    menuButton("Araçlar", "WorkspaceToolsMenu");
     if (ImGui::BeginPopup("WorkspaceToolsMenu")) {
         if (ImGui::BeginMenu("Oluştur")) {
-            if (ImGui::MenuItem("Fiziksel Derinlik Katmanı")) {
+            if (ImGui::MenuItem("Fiziksel derinlik katmanı")) {
                 state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
             }
             // if (ImGui::MenuItem("Sanal Işık")) { ... } (Gelecekte eklenecek)
@@ -185,18 +203,27 @@ bool WorkspaceTopPanel::render(
         ImGui::EndPopup();
     }
 
-    ImGui::PopStyleColor(4);
+    ImGui::SameLine(0.0f, 8.0f);
+    const float dragAreaStartX = ImGui::GetCursorPosX();
 
-    const float minimizeX = displayWidth - kRightPadding - (kWindowButtonSize * 2.0f) - kButtonGap;
-    const float closeX = displayWidth - kRightPadding - kWindowButtonSize;
-    const float dragAreaStartX = nextX + 58.0f + 2.0f + 58.0f + 2.0f + 76.0f + 2.0f + 70.0f + 2.0f + 68.0f + 8.0f;
-    const float availableDragWidth = minimizeX - dragAreaStartX;
+    Kui::SircaTheme::popFont();
+
+    // ------------------------------------------------ sağdaki kontroller
+    const bool isMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0;
+    const float controlsWidth = SETTINGS_BUTTON_WIDTH * 2.0f + 1.0f + WINDOW_BUTTON_WIDTH * 3.0f;
+    const float controlsStartX = displayWidth - controlsWidth;
+
+    const float availableDragWidth = controlsStartX - dragAreaStartX;
     const float dragAreaWidth = availableDragWidth > 10.0f ? availableDragWidth : 10.0f;
 
     ImGui::SetCursorPos(ImVec2(dragAreaStartX, 0.0f));
-    ImGui::InvisibleButton("WorkspaceDragArea", ImVec2(dragAreaWidth, kWorkspacePanelHeight));
+    ImGui::InvisibleButton("WorkspaceDragArea", ImVec2(dragAreaWidth, WORKSPACE_PANEL_HEIGHT));
 
-    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0)) {
+    // Boş bar alanına çift tıklamak pencereyi büyütür / eski boyutuna getirir.
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+        toggleMaximize(window);
+        isDragging = false;
+    } else if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0) && !isMaximized) {
         isDragging = true;
         double mouseX = 0.0;
         double mouseY = 0.0;
@@ -215,29 +242,69 @@ bool WorkspaceTopPanel::render(
         isDragging = false;
     }
 
-    ImGui::SetCursorPos(ImVec2(minimizeX, buttonY));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.3f, 0.35f, 0.6f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.4f, 0.4f, 0.45f, 0.8f));
-    if (ImGui::Button("-##WorkspaceMinimize", ImVec2(kWindowButtonSize, kWindowButtonSize))) {
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.topBarHover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, Kui::SircaTheme::withAlpha(palette.topBarHover, palette.topBarHover.w * 2.0f));
+
+    // --- Açık / koyu tema ---
+    ImGui::SetCursorPos(ImVec2(controlsStartX, 0.0f));
+    const bool isLight = Kui::SircaTheme::mode() == Kdata::UITheme::LIGHT;
+    if (barButton("##WorkspaceTheme", Icon::Contrast, SETTINGS_BUTTON_WIDTH, palette.topBarIcon)) {
+        state->themeToggleRequested = true;
+    }
+    ImGui::SetItemTooltip(isLight ? "Koyu moda geç" : "Açık moda geç");
+
+    // --- Ayarlar ---
+    ImGui::SameLine(0.0f, 0.0f);
+    const ImVec4 settingsTint = state->showPreferences ? palette.accent : palette.topBarIcon;
+    if (barButton("##WorkspaceSettings", Icon::Settings, SETTINGS_BUTTON_WIDTH, settingsTint)) {
+        state->showPreferences = !state->showPreferences;
+    }
+    ImGui::SetItemTooltip("Ayarlar");
+
+    // Ayarlar ile pencere butonları arasındaki ince ayraç
+    ImGui::SameLine(0.0f, 0.0f);
+    const ImVec2 separatorPos = ImGui::GetCursorScreenPos();
+    drawList->AddLine(
+        ImVec2(separatorPos.x, minPos.y + 12.0f),
+        ImVec2(separatorPos.x, minPos.y + WORKSPACE_PANEL_HEIGHT - 12.0f),
+        Kui::SircaTheme::u32(palette.border)
+    );
+    ImGui::Dummy(ImVec2(1.0f, WORKSPACE_PANEL_HEIGHT));
+
+    // --- Küçült / Büyüt / Kapat ---
+    ImGui::SameLine(0.0f, 0.0f);
+    if (barButton("##WorkspaceMinimize", Icon::Window_Minimize, WINDOW_BUTTON_WIDTH, palette.topBarIcon)) {
         glfwIconifyWindow(window);
     }
-    ImGui::PopStyleColor(3);
+    ImGui::SetItemTooltip("Küçült");
 
-    ImGui::SetCursorPos(ImVec2(closeX, buttonY));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.2f, 0.2f, 0.8f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.8f, 0.15f, 0.15f, 1.0f));
-    const bool closeButtonClicked = ImGui::Button("X##WorkspaceClose", ImVec2(kWindowButtonSize, kWindowButtonSize));
+    ImGui::SameLine(0.0f, 0.0f);
+    if (barButton("##WorkspaceMaximize", isMaximized ? Icon::Window_Restore : Icon::Window_Maximize,
+                  WINDOW_BUTTON_WIDTH, palette.topBarIcon)) {
+        toggleMaximize(window);
+    }
+    ImGui::SetItemTooltip(isMaximized ? "Eski boyut" : "Büyüt");
+
+    ImGui::PopStyleColor(2);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.1f, 0.15f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.7f, 0.1f, 0.1f, 1.0f));
+
+    ImGui::SameLine(0.0f, 0.0f);
+    const bool closeButtonClicked = barButton("##WorkspaceClose", Icon::Window_Close, WINDOW_BUTTON_WIDTH, palette.topBarIcon);
+    ImGui::SetItemTooltip("Çalışma alanını kapat");
+
     ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar();
 
     ImGui::EndChild();
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar(4);
+    ImGui::PopStyleVar(5);
 
     return closeButtonClicked || closeWorkspace;
 }
 
 float WorkspaceTopPanel::getPanelHeight() {
-    return kWorkspacePanelHeight;
+    return WORKSPACE_PANEL_HEIGHT;
 }

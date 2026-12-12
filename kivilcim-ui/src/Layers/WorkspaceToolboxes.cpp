@@ -1,24 +1,31 @@
 #include "Layers/WorkspaceToolboxes.h"
+#include "Layers/QuickLeftToolbox.h"
+#include "Layers/ToolboxIconButton.h"
 
 void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayWidth, float displayHeight) {
     if (!state) return;
 
+    const float margin = ToolboxUI::PANEL_MARGIN;
+    const float iconSide = ToolboxUI::iconSide(displayHeight);
     const float layersWidth = QuickLayersToolbox::getPanelWidth();
+    const float rightToolboxWidth = QuickRightToolbox::getPanelWidth(iconSide);
 
-    // DÜZELTME: 8 parametreyi tamamlamak için state->project.textureID (veya ilgili texture ID) eklendi.
+    // Tam çözünürlüklü doku yüklenemediyse proxy gösterilir.
+    const unsigned int compositeTexture =
+        state->project.textureID != 0 ? state->project.textureID : state->project.proxyID;
+
+    // Tuval en önce çizilir; araç kutuları üstünde kalır.
     canvasPanel.render(
         state,
-        state->project.textureID, // Eksik olan 2. parametre burasıydı!
+        compositeTexture,
         displayWidth,
         displayHeight,
-        82.0f,
-        layersWidth + 32.0f,
-        112.0f,
-        22.0f
+        margin + QuickLeftToolbox::getPanelWidth(iconSide) + margin,        // sol araç paneli
+        margin + layersWidth + margin + rightToolboxWidth + margin,         // katmanlar + sağ araç paneli
+        margin + ToolboxUI::barHeight(iconSide) + margin,                   // Baz Bar + bağlam barı
+        margin
     );
 
-    topCenterToolbox.render(state, displayWidth, displayHeight);
-
-    rightToolbox.render(state, displayWidth - layersWidth - 16.0f, displayHeight);
+    rightToolbox.render(state, displayWidth - layersWidth - margin, displayHeight);
     layersToolbox.render(state, displayWidth, displayHeight);
 }

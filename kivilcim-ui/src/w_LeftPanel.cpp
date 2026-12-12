@@ -1,158 +1,764 @@
 #include "w_LeftPanel.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <iostream>
 
 #include "imgui.h"
+#include "w_RightPanel.h"
 #include "w_TopPanel.h"
 
-// YENİ MİMARİ: Namespace Kdata'ya dönüştürüldü
+#include "Layers/ToolboxIconButton.h"
+#include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
 #include "TextureUtility/TextureUtility.h"
+#include "Theme/SircaTheme.h"
 
-// DÜZELTME: Uzantı Serializer'ın beklediği ".kvlcm-project-library" ile değiştirildi.
-static const std::string kWorkspaceFilePath =
-    "C:/Users/Can/Desktop/sirca_workspace.kvlcm-project-library";
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
-void LeftPanel::render(
-    float displayWidth,
-    float displayHeight
-) {
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    float topPanelHeight = TopPanel::getPanelHeight();
-    float realScreenHeight = ImGui::GetIO().DisplaySize.y;
+namespace {
 
-    float panelWidth = 840.0f;
-    float xPos = viewport->Pos.x + 15.0f;
-    float yPos =
-        viewport->Pos.y
-        + 50.0f
-        + topPanelHeight * 0.3f;
-    float panelHeight =
-        realScreenHeight
-        - yPos
-        - 15.0f;
+constexpr float PANEL_MARGIN = 15.0f;
+constexpr float FOOTER_SPACE = 22.0f;
+constexpr float HERO_HEIGHT = 132.0f;
+constexpr float MIN_TILE_WIDTH = 200.0f;
+constexpr float TILE_GAP = 16.0f;
+constexpr float TILE_CAPTION_HEIGHT = 46.0f;
+constexpr float ACTION_STRIP_HEIGHT = 34.0f;
+constexpr float ACTION_ICON_SIZE = 18.0f;
 
-    if (panelHeight < 100.0f) {
-        panelHeight = 100.0f;
+using Kui::FontRole;
+using Kui::SircaTheme;
+
+const Kui::ThemePalette& pal() {
+    return SircaTheme::palette();
+}
+
+ImU32 col(const ImVec4& color) {
+    return SircaTheme::u32(color);
+}
+
+// Eylem seridi her temada koyu oldugu icin ikonlari beyaz kalir.
+const ImVec4 STRIP_ICON = ImVec4(1.0f, 1.0f, 1.0f, 0.95f);
+
+const char* SORT_LABELS[] = { "Son açılan", "Oluşturma tarihi", "Ad" };
+
+long long nowSeconds() {
+    return static_cast<long long>(std::time(nullptr));
+}
+
+long long activityTime(const Kdata::ProjectData& project) {
+    return std::max(project.lastOpenedAt, project.createdAt);
+}
+
+std::string formatRelativeTime(long long timestamp) {
+    if (timestamp <= 0) {
+        return "tarih yok";
     }
+
+    const long long diff = std::max(0LL, nowSeconds() - timestamp);
+    if (diff < 60) return "az önce";
+    if (diff < 3600) return std::to_string(diff / 60) + " dk önce";
+    if (diff < 86400) return std::to_string(diff / 3600) + " sa önce";
+    if (diff < 2 * 86400) return "dün";
+    if (diff < 7 * 86400) return std::to_string(diff / 86400) + " gün önce";
+    if (diff < 30 * 86400) return std::to_string(diff / (7 * 86400)) + " hf önce";
+    if (diff < 365 * 86400) return std::to_string(diff / (30 * 86400)) + " ay önce";
+    return std::to_string(diff / (365 * 86400)) + " yıl önce";
+}
+
+std::string sizeLabel(const Kdata::ProjectData& project) {
+    int width = project.projectWidth;
+    int height = project.projectHeight;
+
+    if (!project.imagePath.empty() && project.size.x > 0 && project.size.y > 0) {
+        width = project.size.x;
+        height = project.size.y;
+    }
+
+    return std::to_string(width) + "×" + std::to_string(height);
+}
+
+std::string toLowerAscii(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return text;
+}
+
+// Metin verilen genisligi asarsa sonunu "..." ile keser.
+std::string ellipsize(const std::string& text, float maxWidth) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= maxWidth) {
+        return text;
+    }
+
+    std::string result = text;
+    while (!result.empty() && ImGui::CalcTextSize((result + "...").c_str()).x > maxWidth) {
+        result.pop_back();
+        // UTF-8 cok baytli karakterin ortasinda kalmamak icin devam baytlarini da at
+        while (!result.empty() && (static_cast<unsigned char>(result.back()) & 0xC0) == 0x80) {
+            result.pop_back();
+        }
+        if (!result.empty() && (static_cast<unsigned char>(result.back()) & 0xC0) == 0xC0) {
+            result.pop_back();
+        }
+    }
+    return result + "...";
+}
+
+// Thumbnail texture'lari dikey cevrilmis yuklenir (uv 0,1 -> 1,0).
+// Gorsel projeleri en-boy oranini koruyarak kutuya sigdirilir, bos tuvaller kutuyu doldurur.
+void drawThumbnail(ImDrawList* drawList, const Kdata::ProjectData& project, ImVec2 min, ImVec2 max) {
+    drawList->AddRectFilled(min, max, col(pal().thumbnailBg), 6.0f);
+
+    if (project.textureID == 0) {
+        const char* label = "Görsel yok";
+        const ImVec2 textSize = ImGui::CalcTextSize(label);
+        drawList->AddText(
+            ImVec2((min.x + max.x - textSize.x) * 0.5f, (min.y + max.y - textSize.y) * 0.5f),
+            col(pal().textMuted),
+            label
+        );
+        return;
+    }
+
+    const ImTextureID textureId = (ImTextureID)(intptr_t)project.textureID;
+
+    if (project.imagePath.empty()) {
+        drawList->AddImageRounded(textureId, min, max, ImVec2(0, 1), ImVec2(1, 0), IM_COL32_WHITE, 6.0f);
+        return;
+    }
+
+    const float boxWidth = max.x - min.x;
+    const float boxHeight = max.y - min.y;
+    const float sourceWidth = project.size.x > 0 ? static_cast<float>(project.size.x) : boxWidth;
+    const float sourceHeight = project.size.y > 0 ? static_cast<float>(project.size.y) : boxHeight;
+    const float scale = std::min(boxWidth / sourceWidth, boxHeight / sourceHeight);
+    const float drawWidth = sourceWidth * scale;
+    const float drawHeight = sourceHeight * scale;
+    const ImVec2 drawMin(min.x + (boxWidth - drawWidth) * 0.5f, min.y + (boxHeight - drawHeight) * 0.5f);
+
+    drawList->AddImage(
+        textureId,
+        drawMin,
+        ImVec2(drawMin.x + drawWidth, drawMin.y + drawHeight),
+        ImVec2(0, 1),
+        ImVec2(1, 0)
+    );
+}
+
+// Solda ikon, yaninda yazi olan ikincil buton.
+bool iconTextButton(const char* id, Icon icon, const char* label, const ImVec2& size) {
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const std::string fullLabel = std::string("       ") + label + "##" + id;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+    const bool pressed = ImGui::Button(fullLabel.c_str(), size);
+    ImGui::PopStyleVar();
+
+    const float iconSize = 16.0f;
+    const ImVec2 iconMin(position.x + 10.0f, position.y + (size.y - iconSize) * 0.5f);
+    ToolboxUI::drawIcon(
+        ImGui::GetWindowDrawList(),
+        icon,
+        iconMin,
+        ImVec2(iconMin.x + iconSize, iconMin.y + iconSize),
+        col(pal().iconTint)
+    );
+    return pressed;
+}
+
+bool accentButton(const char* label, const ImVec2& size) {
+    ImGui::PushStyleColor(ImGuiCol_Button, pal().accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal().accentHover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal().accentActive);
+    ImGui::PushStyleColor(ImGuiCol_Text, pal().onAccent);
+    const bool pressed = ImGui::Button(label, size);
+    ImGui::PopStyleColor(4);
+    return pressed;
+}
+
+void centerNextPopup() {
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+}
+
+} // namespace
+
+// =====================================================================
+// CIZIM
+// =====================================================================
+
+void LeftPanel::render(float displayWidth, float displayHeight) {
+    (void)displayWidth;
+    (void)displayHeight;
+
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float top = TopPanel::getPanelHeight() + 12.0f;
+    const float panelWidth = std::max(
+        320.0f,
+        viewport->Size.x - RightPanel::getPanelWidth() - PANEL_MARGIN * 3.0f
+    );
+    const float panelHeight = std::max(200.0f, viewport->Size.y - top - PANEL_MARGIN - FOOTER_SPACE);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.02f, 0.02f, 0.03f, 0.6f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f, 14.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, pal().panelBg);
 
     ImGui::SetNextWindowViewport(viewport->ID);
+    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + PANEL_MARGIN, viewport->Pos.y + top), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(panelWidth, panelHeight), ImGuiCond_Always);
-    ImGui::SetNextWindowPos(ImVec2(xPos, yPos), ImGuiCond_Always);
 
-    ImGuiWindowFlags leftPanelFlags =
+    const ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoResize
         | ImGuiWindowFlags_NoCollapse
         | ImGuiWindowFlags_NoMove
         | ImGuiWindowFlags_NoTitleBar
-        | ImGuiWindowFlags_NoDocking;
+        | ImGuiWindowFlags_NoDocking
+        | ImGuiWindowFlags_NoScrollbar
+        | ImGuiWindowFlags_NoScrollWithMouse;
 
-    ImGui::Begin("Hadi Baslayalim!", nullptr, leftPanelFlags);
+    ImGui::Begin("##WelcomeLibrary", nullptr, flags);
 
-    ImGui::SetWindowFontScale(1.8f);
-    ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "Kütüphane");
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::Separator();
-    ImGui::Dummy(ImVec2(0.0f, 15.0f));
+    renderHero();
+    ImGui::Dummy(ImVec2(0.0f, 14.0f));
+    renderToolbar();
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
 
-    float windowVisibleX2 = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+    ImGui::BeginChild("##LibraryGrid", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    renderGrid();
+    ImGui::EndChild();
 
-    ImGuiStyle& style = ImGui::GetStyle();
-
-    float tileWidth = 256.0f;
-    float tileHeight = 144.0f;
-
-    for (std::size_t i = 0; i < projectStack.size(); ++i) {
-        ImGui::PushID(static_cast<int>(i));
-        ImGui::BeginGroup();
-
-        ImVec2 startPos = ImGui::GetCursorPos();
-
-        if (projectStack[i].textureID > 0) {
-            float originalWidth = static_cast<float>(projectStack[i].size.x);
-            float originalHeight = static_cast<float>(projectStack[i].size.y);
-
-            if (originalWidth <= 0.0f) originalWidth = tileWidth;
-            if (originalHeight <= 0.0f) originalHeight = tileHeight;
-
-            float scale = std::min(tileWidth / originalWidth, tileHeight / originalHeight);
-            float renderWidth = originalWidth * scale;
-            float renderHeight = originalHeight * scale;
-            float offsetX = (tileWidth - renderWidth) * 0.5f;
-            float offsetY = (tileHeight - renderHeight) * 0.5f;
-
-            ImGui::SetCursorPos(ImVec2(startPos.x + offsetX, startPos.y + offsetY));
-
-            const ImTextureID textureId = (ImTextureID)(intptr_t)projectStack[i].textureID;
-
-            if (ImGui::ImageButton(
-                    projectStack[i].name.c_str(),
-                    textureId,
-                    ImVec2(renderWidth, renderHeight),
-                    ImVec2(0, 1),
-                    ImVec2(1, 0)
-                )) {
-                std::cout << "[UI] Proje secildi: " << projectStack[i].name << std::endl;
-                projectStack[i].isSelected = true;
-            }
-
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                std::cout << "[UI] Projeye CIFT TIKLANDI: " << projectStack[i].name << std::endl;
-                if (onProjectDoubleClicked) {
-                    onProjectDoubleClicked(projectStack[i].id);
-                }
-            }
-        }
-        else {
-            if (ImGui::Button("Gorsel\nYok", ImVec2(tileWidth, tileHeight))) {
-                std::cout << "[UI] Proje secildi: " << projectStack[i].name << std::endl;
-            }
-
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                std::cout << "[UI] Projeye CIFT TIKLANDI: " << projectStack[i].name << std::endl;
-                if (onProjectDoubleClicked) {
-                    onProjectDoubleClicked(projectStack[i].id);
-                }
-            }
-        }
-
-        ImGui::SetCursorPos(ImVec2(startPos.x, startPos.y + tileHeight + 5.0f));
-
-        float textWidth = ImGui::CalcTextSize(projectStack[i].name.c_str()).x;
-        float textIndent = (tileWidth - textWidth) * 0.5f;
-
-        if (textIndent > 0.0f) {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + textIndent);
-        }
-
-        ImGui::TextColored(ImVec4(0.8f, 0.8f, 0.8f, 1.0f), "%s", projectStack[i].name.c_str());
-
-        ImGui::EndGroup();
-
-        float lastGroupX2 = startPos.x + tileWidth;
-        float nextGroupX2 = lastGroupX2 + style.ItemSpacing.x + tileWidth;
-
-        if (i + 1 < projectStack.size() && nextGroupX2 < windowVisibleX2) {
-            ImGui::SameLine();
-        } else {
-            ImGui::Dummy(ImVec2(0.0f, 20.0f));
-        }
-
-        ImGui::PopID();
-    }
+    renderPopups();
 
     ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(1);
+    ImGui::PopStyleVar(3);
 }
 
-void LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
+void LeftPanel::renderHero() {
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 heroMin = ImGui::GetCursorScreenPos();
+    const float heroWidth = ImGui::GetContentRegionAvail().x;
+    const ImVec2 heroMax(heroMin.x + heroWidth, heroMin.y + HERO_HEIGHT);
+
+    drawList->AddRectFilled(heroMin, heroMax, col(pal().surface), 10.0f);
+    drawList->AddRect(heroMin, heroMax, col(pal().border), 10.0f);
+
+    const Kdata::ProjectData* recent = findMostRecent();
+    const float inner = 14.0f;
+
+    if (recent == nullptr) {
+        ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, heroMin.y + 18.0f));
+        SircaTheme::pushFont(FontRole::TITLE);
+        ImGui::TextUnformatted("Hoş geldin");
+        SircaTheme::popFont();
+
+        ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, ImGui::GetCursorScreenPos().y + 2.0f));
+        ImGui::TextColored(
+            pal().textMuted,
+            "İlk projeni başlatmak için sağdaki alana bir görsel bırak ya da boş bir tuval seç."
+        );
+
+        ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, heroMax.y - inner - 30.0f));
+        if (iconTextButton("HeroQuickOpen", Icon::Open, "Görsel aç   Ctrl+O", ImVec2(180.0f, 30.0f)) && onQuickOpenRequested) {
+            onQuickOpenRequested();
+        }
+    } else {
+        const float thumbHeight = HERO_HEIGHT - inner * 2.0f;
+        const float thumbWidth = thumbHeight * 16.0f / 9.0f;
+        const ImVec2 thumbMin(heroMin.x + inner, heroMin.y + inner);
+        drawThumbnail(drawList, *recent, thumbMin, ImVec2(thumbMin.x + thumbWidth, thumbMin.y + thumbHeight));
+
+        const float textX = thumbMin.x + thumbWidth + 18.0f;
+        const float textWidth = heroMax.x - textX - inner;
+
+        ImGui::SetCursorScreenPos(ImVec2(textX, heroMin.y + 16.0f));
+        SircaTheme::pushFont(FontRole::SMALL);
+        ImGui::TextColored(pal().textMuted, "Kaldığın yerden devam et");
+        SircaTheme::popFont();
+
+        ImGui::SetCursorScreenPos(ImVec2(textX, ImGui::GetCursorScreenPos().y + 2.0f));
+        SircaTheme::pushFont(FontRole::TITLE);
+        ImGui::TextUnformatted(ellipsize(recent->name, textWidth).c_str());
+        SircaTheme::popFont();
+
+        ImGui::SetCursorScreenPos(ImVec2(textX, ImGui::GetCursorScreenPos().y + 2.0f));
+        const std::string meta = sizeLabel(*recent) + "  ·  " + formatRelativeTime(activityTime(*recent));
+        SircaTheme::pushFont(FontRole::SMALL);
+        ImGui::TextColored(pal().textMuted, "%s", meta.c_str());
+        SircaTheme::popFont();
+
+        ImGui::SetCursorScreenPos(ImVec2(textX, heroMax.y - inner - 30.0f));
+        const int recentId = recent->id;
+        if (accentButton("Aç   (Enter)##HeroOpen", ImVec2(130.0f, 30.0f))) {
+            requestOpen(recentId);
+        }
+        ImGui::SameLine(0.0f, 10.0f);
+        if (iconTextButton("HeroQuickOpen", Icon::Open, "Görsel aç   Ctrl+O", ImVec2(180.0f, 30.0f)) && onQuickOpenRequested) {
+            onQuickOpenRequested();
+        }
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2(heroMin.x, heroMax.y));
+    ImGui::Dummy(ImVec2(heroWidth, 0.0f));
+}
+
+void LeftPanel::renderToolbar() {
+    const int libraryCount = static_cast<int>(projectStack.size()) - trashCount();
+
+    SircaTheme::pushFont(FontRole::TITLE);
+    ImGui::TextUnformatted(showTrash ? "Çöp kutusu" : "Kütüphane");
+    SircaTheme::popFont();
+    ImGui::SameLine(0.0f, 12.0f);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
+    ImGui::TextColored(pal().textMuted, "%d proje", showTrash ? trashCount() : libraryCount);
+
+    // Sag tarafa yaslanan kontroller
+    const float searchWidth = 220.0f;
+    const float sortWidth = 140.0f;
+    const float iconButtonWidth = ACTION_ICON_SIZE + ImGui::GetStyle().FramePadding.x * 2.0f;
+    const float spacing = 8.0f;
+    const float controlsWidth = searchWidth + sortWidth + iconButtonWidth * 2.0f + spacing * 3.0f;
+
+    ImGui::SameLine();
+    const float available = ImGui::GetContentRegionAvail().x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, available - controlsWidth));
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f);
+
+    ImGui::SetNextItemWidth(searchWidth);
+    ImGui::InputTextWithHint("##LibrarySearch", "Projelerde ara", searchBuffer, IM_ARRAYSIZE(searchBuffer));
+
+    ImGui::SameLine(0.0f, spacing);
+    ImGui::SetNextItemWidth(sortWidth);
+    int sortIndex = static_cast<int>(sortMode);
+    if (ImGui::Combo("##LibrarySort", &sortIndex, SORT_LABELS, IM_ARRAYSIZE(SORT_LABELS))) {
+        sortMode = static_cast<SortMode>(sortIndex);
+    }
+
+    ImGui::SameLine(0.0f, spacing);
+    if (ToolboxUI::iconButton("##FavFilter", Icon::Star, ImVec2(ACTION_ICON_SIZE, ACTION_ICON_SIZE),
+                              showFavoritesOnly ? pal().accent : pal().iconTint)) {
+        showFavoritesOnly = !showFavoritesOnly;
+    }
+    ImGui::SetItemTooltip(showFavoritesOnly ? "Tüm projeleri göster" : "Yalnızca favoriler");
+
+    ImGui::SameLine(0.0f, spacing);
+    if (ToolboxUI::iconButton("##TrashToggle", Icon::Delete, ImVec2(ACTION_ICON_SIZE, ACTION_ICON_SIZE),
+                              showTrash ? pal().accent : pal().iconTint)) {
+        showTrash = !showTrash;
+    }
+    ImGui::SetItemTooltip(showTrash ? "Kütüphaneye dön" : "Çöp kutusu (%d)", trashCount());
+
+    if (showTrash && trashCount() > 0) {
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        if (iconTextButton("EmptyTrash", Icon::Delete, "Çöp kutusunu boşalt", ImVec2(190.0f, 28.0f))) {
+            deleteRequested = true;
+            deleteTargetId = -1;
+        }
+        ImGui::SameLine(0.0f, 12.0f);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
+        ImGui::TextColored(pal().textMuted, "Kalıcı silme yalnızca kütüphaneden kaldırır; diskteki dosyalara dokunulmaz.");
+    }
+}
+
+void LeftPanel::renderGrid() {
+    const std::vector<int> indices = visibleProjectIndices();
+
+    if (indices.empty()) {
+        const char* message = showTrash
+            ? "Çöp kutusu boş."
+            : (searchBuffer[0] != '\0' || showFavoritesOnly)
+                ? "Filtreyle eşleşen proje yok."
+                : "Kütüphane boş. Sağdaki alandan ilk projeni oluştur.";
+        ImGui::Dummy(ImVec2(0.0f, 24.0f));
+        ImGui::TextColored(pal().textMuted, "%s", message);
+        return;
+    }
+
+    const float available = ImGui::GetContentRegionAvail().x;
+    const int columns = std::max(1, static_cast<int>((available + TILE_GAP) / (MIN_TILE_WIDTH + TILE_GAP)));
+    const float tileWidth = (available - TILE_GAP * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    const float tileHeight = tileWidth * 9.0f / 16.0f;
+
+    for (std::size_t k = 0; k < indices.size(); ++k) {
+        if (k % columns != 0) {
+            ImGui::SameLine(0.0f, TILE_GAP);
+        } else if (k > 0) {
+            ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        }
+        renderTile(projectStack[indices[k]], tileWidth, tileHeight);
+    }
+}
+
+void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight) {
+    ImGui::PushID(project.id);
+    ImGui::BeginGroup();
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 tileMin = ImGui::GetCursorScreenPos();
+    const ImVec2 tileMax(tileMin.x + tileWidth, tileMin.y + tileHeight);
+
+    // Kartin tamami tek tikla acilir; eylem seridindeki butonlar karti
+    // ortbaskiladigi icin onlara tiklamak karti acmaz.
+    ImGui::SetNextItemAllowOverlap();
+    const bool tileClicked = ImGui::InvisibleButton("##Tile", ImVec2(tileWidth, tileHeight));
+    const bool hovered = ImGui::IsMouseHoveringRect(tileMin, tileMax) && ImGui::IsWindowHovered();
+
+    drawThumbnail(drawList, project, tileMin, tileMax);
+
+    if (project.isFavorite && !hovered) {
+        ToolboxUI::drawIcon(drawList, Icon::Star,
+                            ImVec2(tileMax.x - 26.0f, tileMin.y + 8.0f), ImVec2(tileMax.x - 8.0f, tileMin.y + 26.0f),
+                            col(pal().accent));
+    }
+
+    bool actionClicked = false;
+
+    if (hovered) {
+        drawList->AddRect(ImVec2(tileMin.x - 2.0f, tileMin.y - 2.0f), ImVec2(tileMax.x + 2.0f, tileMax.y + 2.0f),
+                          col(pal().accent), 8.0f, 0, 2.0f);
+        drawList->AddRectFilled(ImVec2(tileMin.x, tileMax.y - ACTION_STRIP_HEIGHT), tileMax,
+                                col(pal().actionStrip), 6.0f, ImDrawFlags_RoundCornersBottom);
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.15f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+
+        const ImVec2 iconSize(ACTION_ICON_SIZE, ACTION_ICON_SIZE);
+        const float stripY = tileMax.y - ACTION_STRIP_HEIGHT + (ACTION_STRIP_HEIGHT - ACTION_ICON_SIZE - 8.0f) * 0.5f;
+        ImGui::SetCursorScreenPos(ImVec2(tileMin.x + 6.0f, stripY));
+
+        if (!showTrash) {
+            if (ToolboxUI::iconButton("##Fav", Icon::Star, iconSize, project.isFavorite ? pal().accent : STRIP_ICON)) {
+                toggleFavorite(project.id);
+                actionClicked = true;
+            }
+            ImGui::SetItemTooltip(project.isFavorite ? "Favorilerden çıkar" : "Favorilere ekle");
+
+            ImGui::SameLine(0.0f, 2.0f);
+            if (ToolboxUI::iconButton("##Rename", Icon::Rename, iconSize, STRIP_ICON)) {
+                renameRequested = true;
+                renameTargetId = project.id;
+                std::snprintf(renameBuffer, sizeof(renameBuffer), "%s", project.name.c_str());
+                actionClicked = true;
+            }
+            ImGui::SetItemTooltip("Yeniden adlandır");
+
+            ImGui::SameLine(0.0f, 2.0f);
+            if (ToolboxUI::iconButton("##Reveal", Icon::Folder, iconSize, STRIP_ICON)) {
+                showInExplorer(project);
+                actionClicked = true;
+            }
+            ImGui::SetItemTooltip("Klasörde göster");
+
+            ImGui::SameLine(0.0f, 2.0f);
+            if (ToolboxUI::iconButton("##Trash", Icon::Delete, iconSize, STRIP_ICON)) {
+                moveToTrash(project.id);
+                actionClicked = true;
+            }
+            ImGui::SetItemTooltip("Çöp kutusuna taşı");
+        } else {
+            if (ToolboxUI::iconButton("##Restore", Icon::Undo, iconSize, STRIP_ICON)) {
+                restoreFromTrash(project.id);
+                actionClicked = true;
+            }
+            ImGui::SetItemTooltip("Geri yükle");
+
+            ImGui::SameLine(0.0f, 2.0f);
+            if (ToolboxUI::iconButton("##DeleteForever", Icon::Delete, iconSize, pal().danger)) {
+                deleteRequested = true;
+                deleteTargetId = project.id;
+                actionClicked = true;
+            }
+            ImGui::SetItemTooltip("Kalıcı olarak sil");
+        }
+
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
+
+        if (!showTrash) {
+            const ImVec2 openSize(56.0f, 24.0f);
+            ImGui::SetCursorScreenPos(ImVec2(tileMax.x - openSize.x - 8.0f,
+                                             tileMax.y - ACTION_STRIP_HEIGHT + (ACTION_STRIP_HEIGHT - openSize.y) * 0.5f));
+            if (accentButton("Aç##TileOpen", openSize)) {
+                requestOpen(project.id);
+                actionClicked = true;
+            }
+        }
+    }
+
+    // Bu karede silinen/geri yuklenen proje uzerinde islem yapilmaz.
+    if (tileClicked && !actionClicked && !showTrash) {
+        requestOpen(project.id);
+    }
+
+    // --- Baslik ve meta bilgisi ---
+    ImGui::SetCursorScreenPos(ImVec2(tileMin.x, tileMax.y + 6.0f));
+    SircaTheme::pushFont(FontRole::MEDIUM);
+    ImGui::TextUnformatted(ellipsize(project.name, tileWidth).c_str());
+    SircaTheme::popFont();
+
+    const std::string meta = showTrash
+        ? sizeLabel(project) + "  ·  silindi " + formatRelativeTime(project.trashedAt)
+        : sizeLabel(project) + "  ·  " + formatRelativeTime(activityTime(project));
+    SircaTheme::pushFont(FontRole::SMALL);
+    ImGui::TextColored(pal().textMuted, "%s", ellipsize(meta, tileWidth).c_str());
+    SircaTheme::popFont();
+
+    ImGui::SetCursorScreenPos(ImVec2(tileMin.x, tileMax.y + TILE_CAPTION_HEIGHT));
+    ImGui::Dummy(ImVec2(tileWidth, 0.0f));
+
+    ImGui::EndGroup();
+    ImGui::PopID();
+}
+
+void LeftPanel::renderPopups() {
+    // --- Yeniden adlandirma ---
+    if (renameRequested) {
+        ImGui::OpenPopup("Yeniden adlandır");
+        renameRequested = false;
+    }
+
+    centerNextPopup();
+    if (ImGui::BeginPopupModal("Yeniden adlandır", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+
+        ImGui::SetNextItemWidth(320.0f);
+        const bool submitted = ImGui::InputText("##RenameInput", renameBuffer, IM_ARRAYSIZE(renameBuffer),
+                                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+
+        ImGui::Dummy(ImVec2(0.0f, 6.0f));
+        const bool saveClicked = accentButton("Kaydet", ImVec2(100.0f, 28.0f));
+        ImGui::SameLine();
+        const bool cancelClicked = ImGui::Button("Vazgeç", ImVec2(100.0f, 28.0f));
+
+        if (submitted || saveClicked) {
+            std::string newName = renameBuffer;
+            newName.erase(0, newName.find_first_not_of(" \t"));
+            newName.erase(newName.find_last_not_of(" \t") + 1);
+
+            Kdata::ProjectData* project = getProjectByID(renameTargetId);
+            if (project != nullptr && !newName.empty()) {
+                project->name = newName;
+                saveWorkspace();
+            }
+            ImGui::CloseCurrentPopup();
+        } else if (cancelClicked || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    // --- Kalici silme onayi ---
+    if (deleteRequested) {
+        ImGui::OpenPopup("Kalıcı olarak sil");
+        deleteRequested = false;
+    }
+
+    centerNextPopup();
+    if (ImGui::BeginPopupModal("Kalıcı olarak sil", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (deleteTargetId < 0) {
+            ImGui::Text("Çöp kutusundaki %d proje kütüphaneden tamamen kaldırılsın mı?", trashCount());
+        } else if (const Kdata::ProjectData* project = getProjectByID(deleteTargetId)) {
+            ImGui::Text("\"%s\" kütüphaneden tamamen kaldırılsın mı?", project->name.c_str());
+        }
+        ImGui::TextColored(pal().textMuted, "Kaynak görsel ve proje klasöründeki dosyalar silinmez.");
+
+        ImGui::Dummy(ImVec2(0.0f, 6.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.15f, 0.15f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.20f, 0.20f, 1.0f));
+        const bool confirmClicked = ImGui::Button("Sil", ImVec2(100.0f, 28.0f));
+        ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        const bool cancelClicked = ImGui::Button("Vazgeç", ImVec2(100.0f, 28.0f));
+
+        if (confirmClicked) {
+            if (deleteTargetId < 0) {
+                emptyTrash();
+            } else {
+                deletePermanently(deleteTargetId);
+            }
+            ImGui::CloseCurrentPopup();
+        } else if (cancelClicked || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+// =====================================================================
+// SORGULAR
+// =====================================================================
+
+const Kdata::ProjectData* LeftPanel::findMostRecent() const {
+    const Kdata::ProjectData* best = nullptr;
+
+    for (const auto& project : projectStack) {
+        if (project.isTrashed) continue;
+        if (best == nullptr || activityTime(project) > activityTime(*best)) {
+            best = &project;
+        }
+    }
+    return best;
+}
+
+std::vector<int> LeftPanel::visibleProjectIndices() const {
+    const std::string query = toLowerAscii(searchBuffer);
+    std::vector<int> indices;
+
+    for (std::size_t i = 0; i < projectStack.size(); ++i) {
+        const auto& project = projectStack[i];
+        if (project.isTrashed != showTrash) continue;
+        if (!showTrash && showFavoritesOnly && !project.isFavorite) continue;
+        if (!query.empty() && toLowerAscii(project.name).find(query) == std::string::npos) continue;
+        indices.push_back(static_cast<int>(i));
+    }
+
+    const auto& stack = projectStack;
+    const SortMode mode = showTrash ? SortMode::LAST_OPENED : sortMode;
+
+    std::stable_sort(indices.begin(), indices.end(), [&stack, mode, this](int a, int b) {
+        const auto& left = stack[a];
+        const auto& right = stack[b];
+        if (showTrash) return left.trashedAt > right.trashedAt;
+        switch (mode) {
+            case SortMode::CREATED: return left.createdAt > right.createdAt;
+            case SortMode::NAME: return toLowerAscii(left.name) < toLowerAscii(right.name);
+            case SortMode::LAST_OPENED:
+            default: return activityTime(left) > activityTime(right);
+        }
+    });
+
+    return indices;
+}
+
+int LeftPanel::trashCount() const {
+    return static_cast<int>(std::count_if(projectStack.begin(), projectStack.end(),
+                                          [](const Kdata::ProjectData& p) { return p.isTrashed; }));
+}
+
+std::string LeftPanel::getNextUntitledName() const {
+    return "İsimsiz proje " + std::to_string(projectCounter);
+}
+
+// =====================================================================
+// EYLEMLER
+// =====================================================================
+
+void LeftPanel::requestOpen(int projectId) {
+    if (onProjectOpenRequested) {
+        onProjectOpenRequested(projectId);
+    }
+}
+
+bool LeftPanel::openMostRecent() {
+    const Kdata::ProjectData* recent = findMostRecent();
+    if (recent == nullptr) {
+        return false;
+    }
+    requestOpen(recent->id);
+    return true;
+}
+
+void LeftPanel::markProjectOpened(int projectId) {
+    if (Kdata::ProjectData* project = getProjectByID(projectId)) {
+        project->lastOpenedAt = nowSeconds();
+        saveWorkspace();
+    }
+}
+
+void LeftPanel::toggleFavorite(int projectId) {
+    if (Kdata::ProjectData* project = getProjectByID(projectId)) {
+        project->isFavorite = !project->isFavorite;
+        saveWorkspace();
+    }
+}
+
+void LeftPanel::moveToTrash(int projectId) {
+    if (Kdata::ProjectData* project = getProjectByID(projectId)) {
+        project->isTrashed = true;
+        project->trashedAt = nowSeconds();
+        saveWorkspace();
+        std::cout << "[Kivilcim UI] Proje cop kutusuna tasindi: " << projectId << std::endl;
+    }
+}
+
+void LeftPanel::restoreFromTrash(int projectId) {
+    if (Kdata::ProjectData* project = getProjectByID(projectId)) {
+        project->isTrashed = false;
+        project->trashedAt = 0;
+        saveWorkspace();
+    }
+}
+
+void LeftPanel::deletePermanently(int projectId) {
+    const auto it = std::find_if(projectStack.begin(), projectStack.end(),
+                                 [projectId](const Kdata::ProjectData& p) { return p.id == projectId; });
+    if (it == projectStack.end()) {
+        return;
+    }
+
+    TextureUtility::deleteTexture(it->textureID);
+    projectStack.erase(it);
+    saveWorkspace();
+    std::cout << "[Kivilcim UI] Proje kutuphaneden kaldirildi: " << projectId << std::endl;
+}
+
+void LeftPanel::emptyTrash() {
+    for (const auto& project : projectStack) {
+        if (project.isTrashed) {
+            TextureUtility::deleteTexture(project.textureID);
+        }
+    }
+
+    projectStack.erase(
+        std::remove_if(projectStack.begin(), projectStack.end(),
+                       [](const Kdata::ProjectData& p) { return p.isTrashed; }),
+        projectStack.end()
+    );
+    saveWorkspace();
+}
+
+void LeftPanel::showInExplorer(const Kdata::ProjectData& project) const {
+#ifdef _WIN32
+    std::error_code error;
+    if (!project.imagePath.empty() && std::filesystem::exists(project.imagePath, error)) {
+        const std::string arguments = "/select,\"" + project.imagePath + "\"";
+        ShellExecuteA(nullptr, "open", "explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+    } else if (!project.kvlcmDir.empty() && std::filesystem::exists(project.kvlcmDir, error)) {
+        ShellExecuteA(nullptr, "open", project.kvlcmDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else {
+        std::cout << "[Kivilcim UI] Gosterilecek klasor bulunamadi: " << project.name << std::endl;
+    }
+#else
+    (void)project;
+#endif
+}
+
+// =====================================================================
+// KALICILIK
+// =====================================================================
+
+int LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
     if (newProject.id == 0) {
         newProject.id = projectCounter++;
     }
@@ -161,18 +767,20 @@ void LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
     }
 
     if (newProject.name == "İsimsiz-1" || newProject.name.empty()) {
-        newProject.name = "İsimsiz Proje " + std::to_string(newProject.id);
+        newProject.name = "İsimsiz proje " + std::to_string(newProject.id);
     }
 
+    const int assignedId = newProject.id;
     projectStack.insert(projectStack.begin(), newProject);
     std::cout << "[Kivilcim UI] Proje eklendi: " << newProject.name << std::endl;
+    return assignedId;
 }
 
 void LeftPanel::loadWorkspace() {
     projectStack.clear();
 
-    // DÜZELTME: Sadece 'load' yerine yeni mimarideki 'loadLibrary' fonksiyonunu çağırıyoruz.
-    std::vector<Kdata::ProjectData> savedProjects = Kivilcim::KvlcmSerializer::loadLibrary(kWorkspaceFilePath);
+    std::vector<Kdata::ProjectData> savedProjects =
+        Kivilcim::KvlcmSerializer::loadLibrary(Kui::AppPaths::libraryFile());
 
     for (auto it = savedProjects.rbegin(); it != savedProjects.rend(); ++it) {
         Kdata::ProjectData& project = *it;
@@ -181,7 +789,7 @@ void LeftPanel::loadWorkspace() {
             int originalWidth = 0;
             int originalHeight = 0;
 
-            project.textureID = TextureUtility::LoadThumbnailFromFile(
+            project.textureID = TextureUtility::loadThumbnailFromFile(
                 project.imagePath, 256, 144, originalWidth, originalHeight
             );
 
@@ -189,7 +797,7 @@ void LeftPanel::loadWorkspace() {
                 project.size = { originalWidth, originalHeight };
             }
         } else {
-            project.textureID = TextureUtility::CreateSolidColor(
+            project.textureID = TextureUtility::createSolidColor(
                 project.bgColor[0], project.bgColor[1], project.bgColor[2]
             );
         }
@@ -198,5 +806,5 @@ void LeftPanel::loadWorkspace() {
 }
 
 void LeftPanel::saveWorkspace() {
-    Kivilcim::KvlcmSerializer::saveLibrary(".kvlcm-project-library", kWorkspaceFilePath, projectStack);
+    Kivilcim::KvlcmSerializer::saveLibrary(".kvlcm-project-library", Kui::AppPaths::libraryFile(), projectStack);
 }

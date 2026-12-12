@@ -1,476 +1,358 @@
-#include <cuda.h>
-#include <cuda_runtime.h>
-
 #include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstdint>
-#include <fstream>
-#include <iomanip>
+#include <cstddef>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
+#include <cuda_runtime.h>
+
+#include "GLFW/glfw3.h"
+#include "imgui.h"
+#include "lib/stb_image.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
+// kivilcim-vision
+#include "ParticleSystem/ParticleSystem.cuh"
 #include "EngineFactory/EngineFactory.cuh"
-#include "Video/Demuxer.h"
-#include "Video/NvDecoder.h"
+
+// kivilcim-graphics
+#include "Renderer3D.cuh"
+#include "Scene.cuh"
+
+// kivilcim-io
+#include "GlfwInteropTarget.h"
+#include "kivilcim-graphics/include/SceneBuilder.h"
+
+// kivilcim-ui
+#include "MainUI.h"
+#include "Theme/SircaTheme.h"
 
 namespace {
 
-constexpr int WARMUP_FRAMES    = 10;
-constexpr int VERIFY_FRAME_IDX = 30;
+constexpr int WINDOW_WIDTH = 1366;
+constexpr int WINDOW_HEIGHT = 768;
+constexpr int IMAGE_CHANNELS = 3;
+constexpr int PARTICLE_COUNT = 50;
+constexpr float MAX_FRAME_DELTA_SECONDS = 0.1F;
 
-struct BenchmarkConfig {
-    std::string videoPath = "assets/assets/Test Jellyfin 4K HEVC 8bit 70M.mp4";
-    std::string csvPath   = "kivilcim_4k_benchmark.csv";
-    std::string mode      = "profiling"; // "profiling" veya "throughput"
-    int maxFrames         = 300;         // durationSec == 0 iken kullanılır
-    int durationSec       = 0;           // > 0 ise termal kararlılık döngüsü (ör. 300)
-    bool withOutputDenorm = false;       // copyToDeviceUchar (PBO öncesi çıkış) ölçümü
-    bool saveVerifyFrame  = true;        // Sadece profiling modunda aktif
-};
-
-BenchmarkConfig parseArgs(int argc, char* argv[]) {
-    BenchmarkConfig cfg;
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "--video" && i + 1 < argc) {
-            cfg.videoPath = argv[++i];
-        } else if (arg == "--csv" && i + 1 < argc) {
-            cfg.csvPath = argv[++i];
-        } else if (arg == "--mode" && i + 1 < argc) {
-            cfg.mode = argv[++i];
-        } else if (arg == "--frames" && i + 1 < argc) {
-            cfg.maxFrames = std::stoi(argv[++i]);
-        } else if (arg == "--duration" && i + 1 < argc) {
-            cfg.durationSec = std::stoi(argv[++i]);
-        } else if (arg == "--with-output") {
-            cfg.withOutputDenorm = true;
-        } else if (arg == "--no-verify") {
-            cfg.saveVerifyFrame = false;
-        }
-    }
-    return cfg;
-}
-
-struct CudaTimer {
-    cudaEvent_t startEvent{};
-    cudaEvent_t stopEvent{};
-
-    CudaTimer() {
-        cudaEventCreate(&startEvent);
-        cudaEventCreate(&stopEvent);
+void checkCuda(cudaError_t result, const char* operation) {
+    if (result == cudaSuccess) {
+        return;
     }
 
-    ~CudaTimer() {
-        cudaEventDestroy(startEvent);
-        cudaEventDestroy(stopEvent);
-    }
-
-    void start() { cudaEventRecord(startEvent, 0); }
-
-    float stopMs() {
-        cudaEventRecord(stopEvent, 0);
-        cudaEventSynchronize(stopEvent);
-        float ms = 0.0F;
-        cudaEventElapsedTime(&ms, startEvent, stopEvent);
-        return ms;
-    }
-};
-
-struct DeviceUcharBuffer {
-    unsigned char* ptr = nullptr;
-
-    explicit DeviceUcharBuffer(std::size_t bytes) {
-        if (bytes > 0 && cudaMalloc(&ptr, bytes) != cudaSuccess) {
-            throw std::runtime_error("Cikti VRAM tamponu ayrilamadi.");
-        }
-    }
-
-    ~DeviceUcharBuffer() {
-        if (ptr) {
-            cudaFree(ptr);
-        }
-    }
-};
-
-struct FrameMetrics {
-    int frameIndex;
-    double elapsedSec;
-    float decodeAndConvertMs;
-    float colorOpMs;
-    float retinexMs;
-    float convMs;
-    float outputDenormMs;
-    float purePipelineMs;
-    float endToEndMs;
-    double vramTotalUsedMb;
-    double vramEngineDeltaMb;
-};
-
-double getUsedVramMb() {
-    std::size_t freeBytes = 0;
-    std::size_t totalBytes = 0;
-    cudaMemGetInfo(&freeBytes, &totalBytes);
-    return static_cast<double>(totalBytes - freeBytes) / (1024.0 * 1024.0);
-}
-
-double percentile(std::vector<float> values, double p) {
-    if (values.empty()) return 0.0;
-    std::sort(values.begin(), values.end());
-    const double idx = (p / 100.0) * static_cast<double>(values.size() - 1);
-    const auto lo = static_cast<std::size_t>(std::floor(idx));
-    const auto hi = static_cast<std::size_t>(std::ceil(idx));
-    const double frac = idx - static_cast<double>(lo);
-    return static_cast<double>(values[lo]) * (1.0 - frac) +
-           static_cast<double>(values[hi]) * frac;
-}
-
-void savePPM(
-    const std::string& filename,
-    const unsigned char* rgbData,
-    int width,
-    int height
-) {
-    std::ofstream out(filename, std::ios::binary);
-    if (!out) {
-        throw std::runtime_error("Dogrulama dosyasi acilamadi: " + filename);
-    }
-    out << "P6\n" << width << ' ' << height << "\n255\n";
-    out.write(
-        reinterpret_cast<const char*>(rgbData),
-        static_cast<std::streamsize>(width) * height * 3
+    throw std::runtime_error(
+        std::string(operation) + ": " + cudaGetErrorString(result)
     );
+}
+
+struct CudaBufferDeleter {
+    void operator()(unsigned char* pointer) const noexcept {
+        if (pointer != nullptr) {
+            cudaFree(pointer);
+        }
+    }
+};
+
+using CudaBuffer = std::unique_ptr<unsigned char, CudaBufferDeleter>;
+using ImagePixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
+
+class CursorHandle {
+public:
+    explicit CursorHandle(GLFWwindow* window) noexcept
+        : window_(window) {
+    }
+
+    CursorHandle(const CursorHandle&) = delete;
+    CursorHandle& operator=(const CursorHandle&) = delete;
+
+    ~CursorHandle() {
+        reset(nullptr);
+    }
+
+    void reset(GLFWcursor* cursor) noexcept {
+        if (cursor_ != nullptr) {
+            if (window_ != nullptr) {
+                glfwSetCursor(window_, nullptr);
+            }
+            glfwDestroyCursor(cursor_);
+        }
+
+        cursor_ = cursor;
+
+        if (window_ != nullptr && cursor_ != nullptr) {
+            glfwSetCursor(window_, cursor_);
+        }
+    }
+
+private:
+    GLFWwindow* window_ = nullptr;
+    GLFWcursor* cursor_ = nullptr;
+};
+
+void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+
+    ImagePixels pixels(
+        stbi_load(
+            "lib-assets/cursor/classic20.png",
+            &width,
+            &height,
+            &channels,
+            STBI_rgb_alpha
+        ),
+        &stbi_image_free
+    );
+
+    if (!pixels) {
+        std::cerr
+            << "[Kivilcim] Uyari: Ozel imlec yuklenemedi: "
+            << "lib-assets/cursor/classic20.png\n";
+        return;
+    }
+
+    GLFWimage image{};
+    image.width = width;
+    image.height = height;
+    image.pixels = pixels.get();
+
+    GLFWcursor* createdCursor = glfwCreateCursor(&image, 0, 0);
+    if (createdCursor == nullptr) {
+        std::cerr << "[Kivilcim] Uyari: GLFW ozel imleci olusturamadi.\n";
+        return;
+    }
+
+    cursor.reset(createdCursor);
+    std::cout << "[Kivilcim] Ozel imlec yuklendi.\n";
 }
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+int main() {
     try {
-        const BenchmarkConfig cfg = parseArgs(argc, argv);
-        const bool isThroughput = (cfg.mode == "throughput");
+        std::cout << "[Kivilcim] Pencere olusturuluyor...\n";
 
-        cudaSetDevice(0);
-        cudaFree(nullptr);
+        GlfwInteropTarget target(
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
+            IMAGE_CHANNELS,
+            "Kivilcim - Sirca UI"
+        );
 
-        cudaDeviceProp prop{};
-        cudaGetDeviceProperties(&prop, 0);
+        CursorHandle customCursor(target.getWindow());
+        loadCustomCursor(target.getWindow(), customCursor);
 
-#ifdef NDEBUG
-        const std::string buildType = "Release";
-#else
-        const std::string buildType = "Debug";
-#endif
+        std::cout << "[Kivilcim] CUDA aygiti hazirlaniyor...\n";
+        checkCuda(cudaSetDevice(0), "cudaSetDevice");
+        checkCuda(cudaFree(nullptr), "CUDA context initialization");
 
-        // Motor kaynakları ayrılmadan önceki sistem taban VRAM kullanımı
-        const double baseVramMb = getUsedVramMb();
+        EngineFactory visionEngine(
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
+            IMAGE_CHANNELS
+        );
 
-        // 4K / 1080p HEVC veya H.264 MP4 kaynağı
-        auto demuxer = std::make_unique<Demuxer>(cfg.videoPath);
-        const int width    = demuxer->getWidth();
-        const int height   = demuxer->getHeight();
-        const int channels = 3;
+        Renderer3D graphicsRenderer(
+            WINDOW_WIDTH,
+            WINDOW_HEIGHT,
+            IMAGE_CHANNELS
+        );
 
-        if (width <= 0 || height <= 0) {
-            throw std::runtime_error("Video acilamadi veya boyut okunamadi: " + cfg.videoPath);
-        }
+        std::cout << "[Kivilcim] Sahne yukleniyor...\n";
+        Scene scene =
+            SceneBuilder::build("assets-graphics/scenes/scene_ui.kvlcm");
 
-        const cudaVideoCodec codec = demuxer->isHevc() ? cudaVideoCodec_HEVC : cudaVideoCodec_H264;
-        auto decoder = std::make_unique<NvDecoder>(codec);
-        EngineFactory engine(width, height, channels);
+        ParticleSystem particleSystem(PARTICLE_COUNT);
 
-        std::unique_ptr<DeviceUcharBuffer> outputScratch;
-        if (cfg.withOutputDenorm) {
-            outputScratch = std::make_unique<DeviceUcharBuffer>(
-                static_cast<std::size_t>(width) * height * channels
+        const std::size_t pixelCount =
+            static_cast<std::size_t>(WINDOW_WIDTH) *
+            static_cast<std::size_t>(WINDOW_HEIGHT) *
+            static_cast<std::size_t>(IMAGE_CHANNELS);
+
+        const std::size_t floatCanvasSize =
+            pixelCount * sizeof(float);
+
+        const std::size_t byteCanvasSize =
+            pixelCount * sizeof(unsigned char);
+
+        if (visionEngine.getDeviceData() == nullptr) {
+            throw std::runtime_error(
+                "EngineFactory gecersiz CUDA goruntu tamponu dondurdu."
             );
         }
 
-        CudaTimer timerDecode;
-        CudaTimer timerColor;
-        CudaTimer timerRetinex;
-        CudaTimer timerConv;
-        CudaTimer timerOutput;
-        CudaTimer timerTotal;
+        checkCuda(
+            cudaMemset(
+                visionEngine.getDeviceData(),
+                0,
+                floatCanvasSize
+            ),
+            "cudaMemset(visionEngine)"
+        );
 
-        std::vector<FrameMetrics> metrics;
-        if (!isThroughput) {
-            metrics.reserve(cfg.durationSec > 0 ? cfg.durationSec * 120 : cfg.maxFrames);
-        }
+        unsigned char* rawRenderCanvas = nullptr;
+        checkCuda(
+            cudaMalloc(
+                reinterpret_cast<void**>(&rawRenderCanvas),
+                byteCanvasSize
+            ),
+            "cudaMalloc(renderCanvas)"
+        );
 
-        std::cout << "[Kivilcim Benchmark] GPU: " << prop.name
-                  << " | Build: " << buildType
-                  << " | Mod: " << cfg.mode
-                  << " | Cozunurluk: " << width << "x" << height
-                  << " | Kodek: " << (demuxer->isHevc() ? "HEVC" : "H.264")
-                  << " | Taban VRAM: " << std::fixed << std::setprecision(2) << baseVramMb << " MB\n";
+        CudaBuffer renderCanvas(rawRenderCanvas);
 
-        int frameIdx = 0;
-        int measuredFrames = 0;
-        uint8_t* packetData = nullptr;
-        int packetSize = 0;
+        std::cout << "[Kivilcim] ImGui arayuzu kuruluyor...\n";
+        MainUI sircaUI(target.getWindow());
 
-        bool measureStarted = false;
-        std::chrono::steady_clock::time_point wallStart{};
-        double totalWallMs = 0.0;
-        float totalGpuMs = 0.0F;
+        ImGuiIO& io = ImGui::GetIO();
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 
-        while (true) {
-            // Bitiş koşulu: süre bazlı veya kare bazlı
-            if (cfg.durationSec > 0) {
-                if (measureStarted) {
-                    const double elapsedSec = std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - wallStart
-                    ).count();
-                    if (elapsedSec >= static_cast<double>(cfg.durationSec)) {
-                        break;
-                    }
-                }
-            } else if (frameIdx >= cfg.maxFrames) {
-                break;
-            }
+        float animationTime = 0.0F;
+        double previousFrameTime = glfwGetTime();
+        double statisticsStartTime = previousFrameTime;
+        int renderedFrameCount = 0;
 
-            if (!demuxer->readPacket(&packetData, &packetSize)) {
-                if (cfg.durationSec > 0) {
-                    // Termal kararlılık koşusunda videoyu temiz biçimde başa sar
-                    demuxer = std::make_unique<Demuxer>(cfg.videoPath);
-                    decoder = std::make_unique<NvDecoder>(codec);
-                    continue;
-                }
-                break;
-            }
+        std::cout << "[Kivilcim] Sistem hazir.\n";
 
-            if (frameIdx == WARMUP_FRAMES && !measureStarted) {
-                cudaDeviceSynchronize();
-                measureStarted = true;
-                wallStart = std::chrono::steady_clock::now();
-                if (isThroughput) {
-                    timerTotal.start();
-                }
-            }
+        while (!target.shouldClose()) {
+            glfwPollEvents();
 
-            if (isThroughput) {
-                // --- THROUGHPUT MODU: Aşama içi cudaEventSynchronize YOK ---
-                decoder->decodePacket(packetData, packetSize);
-                demuxer->freePacket();
+            const double frameTime = glfwGetTime();
+            const float deltaTime = std::clamp(
+                static_cast<float>(frameTime - previousFrameTime),
+                0.0F,
+                MAX_FRAME_DELTA_SECONDS
+            );
+            previousFrameTime = frameTime;
+            animationTime += deltaTime;
 
-                CUdeviceptr d_nv12Frame = 0;
-                unsigned int pitch = 0;
-                if (!decoder->getDecodedFrame(&d_nv12Frame, &pitch)) {
-                    continue;
-                }
+            sircaUI.newFrame();
+            sircaUI.renderPanels();
 
-                engine.loadNV12DevicePointer(d_nv12Frame, static_cast<int>(pitch));
-                decoder->releaseFrame(d_nv12Frame);
+            particleSystem.update(deltaTime, animationTime);
 
-                engine.rgbToHsv()
-                      .colorReplacement(120.0F, 25.0F, 200.0F)
-                      .applyRetinexFast()
-                      .hsvToRgb()
-                      .applyGaussianBlur5x5()
-                      .applySharpen();
+            // Tema: koyu zeminde kivilcimlar eklenerek parlar, acik zeminde carpilarak koyulasir.
+            const ImVec4 sceneBackground = Kui::SircaTheme::palette().sceneBackground;
+            const bool lightScene = Kui::SircaTheme::mode() == Kdata::UITheme::LIGHT;
+            graphicsRenderer.setClearColor(sceneBackground.x, sceneBackground.y, sceneBackground.z);
 
-                if (cfg.withOutputDenorm) {
-                    engine.copyToDeviceUchar(outputScratch->ptr);
-                }
+            graphicsRenderer.render(
+                visionEngine.getDeviceData(),
+                scene,
+                animationTime
+            );
 
-                if (measureStarted) {
-                    ++measuredFrames;
-                }
-                ++frameIdx;
-                continue;
-            }
+            visionEngine.copyToDeviceUchar(renderCanvas.get());
 
-            // --- PROFILING MODU: Aşama Bazlı Gecikme Ölçümü ---
-            timerDecode.start();
-            decoder->decodePacket(packetData, packetSize);
-            demuxer->freePacket();
+            particleSystem.draw(
+                renderCanvas.get(),
+                WINDOW_WIDTH,
+                WINDOW_HEIGHT,
+                lightScene ? Kgraphics::ParticleBlendMode::MULTIPLY : Kgraphics::ParticleBlendMode::ADDITIVE
+            );
 
-            CUdeviceptr d_nv12Frame = 0;
-            unsigned int pitch = 0;
-            if (!decoder->getDecodedFrame(&d_nv12Frame, &pitch)) {
-                timerDecode.stopMs();
-                continue;
-            }
+            checkCuda(cudaGetLastError(), "CUDA render islemi");
 
-            engine.loadNV12DevicePointer(d_nv12Frame, static_cast<int>(pitch));
-            decoder->releaseFrame(d_nv12Frame);
-            const float decodeMs = timerDecode.stopMs();
-
-            timerColor.start();
-            engine.rgbToHsv()
-                  .colorReplacement(120.0F, 25.0F, 200.0F);
-            const float colorMs = timerColor.stopMs();
-
-            timerRetinex.start();
-            engine.applyRetinexFast();
-            const float retinexMs = timerRetinex.stopMs();
-
-            timerConv.start();
-            engine.hsvToRgb()
-                  .applyGaussianBlur5x5()
-                  .applySharpen();
-            const float convMs = timerConv.stopMs();
-
-            float outputMs = 0.0F;
-            if (cfg.withOutputDenorm) {
-                timerOutput.start();
-                engine.copyToDeviceUchar(outputScratch->ptr);
-                outputMs = timerOutput.stopMs();
-            }
-
-            if (cfg.saveVerifyFrame && frameIdx == VERIFY_FRAME_IDX) {
-                std::vector<unsigned char> hostBuf(
-                    static_cast<std::size_t>(width) * height * channels
+            unsigned char* mappedPbo = target.mapVRAM();
+            if (mappedPbo == nullptr) {
+                throw std::runtime_error(
+                    "OpenGL PBO, CUDA bellegine eslenemedi."
                 );
-                engine.downloadFrame(hostBuf.data());
-                savePPM("verify_frame_30.ppm", hostBuf.data(), width, height);
-                std::cout << "[Kivilcim Benchmark] Dogrulama karesi kaydedildi: verify_frame_30.ppm\n";
             }
 
-            if (measureStarted) {
-                const double elapsedSec = std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - wallStart
-                ).count();
-                const float purePipelineMs = colorMs + retinexMs + convMs + outputMs;
-                const float endToEndMs     = decodeMs + purePipelineMs;
-                const double totalVram     = getUsedVramMb();
-                const double deltaVram     = std::max(0.0, totalVram - baseVramMb);
+            const cudaError_t copyResult = cudaMemcpy(
+                mappedPbo,
+                renderCanvas.get(),
+                byteCanvasSize,
+                cudaMemcpyDeviceToDevice
+            );
 
-                metrics.push_back({
-                    frameIdx,
-                    elapsedSec,
-                    decodeMs,
-                    colorMs,
-                    retinexMs,
-                    convMs,
-                    outputMs,
-                    purePipelineMs,
-                    endToEndMs,
-                    totalVram,
-                    deltaVram
-                });
-                ++measuredFrames;
+            target.unmapAndRender();
+            checkCuda(copyResult, "cudaMemcpy(renderCanvas -> PBO)");
+            sircaUI.renderDrawData();
+
+            if ((io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0) {
+                GLFWwindow* previousContext = glfwGetCurrentContext();
+                ImGui::UpdatePlatformWindows();
+                ImGui::RenderPlatformWindowsDefault();
+                glfwMakeContextCurrent(previousContext);
             }
 
-            ++frameIdx;
-        }
+            glfwSwapBuffers(target.getWindow());
+            ++renderedFrameCount;
 
-        if (isThroughput) {
-            if (measureStarted && measuredFrames > 0) {
-                totalGpuMs = timerTotal.stopMs();
-                totalWallMs = std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - wallStart
-                ).count();
+            const double statisticsTime = glfwGetTime();
+            const double statisticsInterval =
+                statisticsTime - statisticsStartTime;
 
-                const double totalVram = getUsedVramMb();
-                const double deltaVram = std::max(0.0, totalVram - baseVramMb);
+            if (statisticsInterval >= 1.0) {
+                std::size_t freeBytes = 0;
+                std::size_t totalBytes = 0;
+                checkCuda(
+                    cudaMemGetInfo(&freeBytes, &totalBytes),
+                    "cudaMemGetInfo"
+                );
 
-                std::cout << "\n--- THROUGHPUT OZETI (" << measuredFrames << " kare) ---\n"
-                          << std::fixed << std::setprecision(4)
-                          << "GPU Toplam Sure      : " << totalGpuMs << " ms ("
-                          << (static_cast<double>(measuredFrames) * 1000.0 / totalGpuMs) << " FPS)\n"
-                          << "Duvar Saati (Wall)   : " << totalWallMs << " ms ("
-                          << (static_cast<double>(measuredFrames) * 1000.0 / totalWallMs) << " FPS)\n"
-                          << "Kare Basina (Wall)   : " << (totalWallMs / measuredFrames) << " ms\n"
-                          << "VRAM (Motor Delta)   : " << std::setprecision(2) << deltaVram
-                          << " MB (Toplam GPU: " << totalVram << " MB)\n";
-            }
-            return 0;
-        }
+                const auto usedMegabytes = static_cast<unsigned long long>(
+                    (totalBytes - freeBytes) / (1024ULL * 1024ULL)
+                );
+                const auto totalMegabytes = static_cast<unsigned long long>(
+                    totalBytes / (1024ULL * 1024ULL)
+                );
+                const int framesPerSecond = static_cast<int>(
+                    static_cast<double>(renderedFrameCount) /
+                    statisticsInterval
+                );
 
-        // --- PROFILING CSV ÇIKTISI ---
-        std::ofstream csv(cfg.csvPath);
-        csv << "Frame,Elapsed_s,Decode_NV12toRGB_ms,ColorOp_ms,Retinex_ms,Convolution_ms,"
-               "OutputDenorm_ms,PurePipeline_ms,EndToEnd_ms,PurePipeline_FPS,EndToEnd_FPS,"
-               "VRAM_TotalUsed_MB,VRAM_EngineDelta_MB\n";
-        csv << std::fixed << std::setprecision(4);
+                std::cout
+                    << "\r[Kivilcim] FPS: " << framesPerSecond
+                    << " | VRAM: " << usedMegabytes
+                    << " MB / " << totalMegabytes
+                    << " MB   "
+                    << std::flush;
 
-        double sumDecode = 0.0, sumColor = 0.0, sumRetinex = 0.0;
-        double sumConv = 0.0, sumOutput = 0.0, sumPipeline = 0.0, sumEndToEnd = 0.0;
-        double maxDeltaVram = 0.0;
-
-        std::vector<float> e2eSamples;
-        std::vector<float> first30sE2E;
-        std::vector<float> last30sE2E;
-        e2eSamples.reserve(metrics.size());
-
-        const double totalElapsed = metrics.empty() ? 0.0 : metrics.back().elapsedSec;
-
-        for (const auto& m : metrics) {
-            const float pipeFps = (m.purePipelineMs > 0.0F) ? (1000.0F / m.purePipelineMs) : 0.0F;
-            const float e2eFps  = (m.endToEndMs > 0.0F)     ? (1000.0F / m.endToEndMs)     : 0.0F;
-
-            csv << m.frameIndex << ','
-                << m.elapsedSec << ','
-                << m.decodeAndConvertMs << ','
-                << m.colorOpMs << ','
-                << m.retinexMs << ','
-                << m.convMs << ','
-                << m.outputDenormMs << ','
-                << m.purePipelineMs << ','
-                << m.endToEndMs << ','
-                << pipeFps << ','
-                << e2eFps << ','
-                << m.vramTotalUsedMb << ','
-                << m.vramEngineDeltaMb << '\n';
-
-            sumDecode   += m.decodeAndConvertMs;
-            sumColor    += m.colorOpMs;
-            sumRetinex  += m.retinexMs;
-            sumConv     += m.convMs;
-            sumOutput   += m.outputDenormMs;
-            sumPipeline += m.purePipelineMs;
-            sumEndToEnd += m.endToEndMs;
-            maxDeltaVram = std::max(maxDeltaVram, m.vramEngineDeltaMb);
-            e2eSamples.push_back(m.endToEndMs);
-
-            if (cfg.durationSec >= 60) {
-                if (m.elapsedSec <= 30.0) first30sE2E.push_back(m.endToEndMs);
-                if (m.elapsedSec >= totalElapsed - 30.0) last30sE2E.push_back(m.endToEndMs);
+                renderedFrameCount = 0;
+                statisticsStartTime = statisticsTime;
             }
         }
 
-        if (!metrics.empty()) {
-            const auto count = static_cast<double>(metrics.size());
-            const double avgDec  = sumDecode / count;
-            const double avgPipe = sumPipeline / count;
-            const double avgE2E  = sumEndToEnd / count;
+        checkCuda(cudaDeviceSynchronize(), "Final CUDA synchronization");
 
-            std::cout << "\n--- PROFILING OZETI (" << metrics.size() << " kare | "
-                      << buildType << ") ---\n"
-                      << std::fixed << std::setprecision(4)
-                      << "Decode+NV12           : " << avgDec << " ms\n"
-                      << "ColorOp               : " << (sumColor / count) << " ms\n"
-                      << "Retinex               : " << (sumRetinex / count) << " ms\n"
-                      << "Convolution           : " << (sumConv / count) << " ms\n";
-            if (cfg.withOutputDenorm) {
-                std::cout << "OutputDenorm (PBO)    : " << (sumOutput / count) << " ms\n";
-            }
-            std::cout << "Saf Pipeline (Ort)    : " << avgPipe << " ms (" << (1000.0 / avgPipe) << " FPS)\n"
-                      << "Uctan Uca (Ort)       : " << avgE2E  << " ms (" << (1000.0 / avgE2E)  << " FPS)\n"
-                      << "Uctan Uca P50/P95/P99 : "
-                      << percentile(e2eSamples, 50.0) << " / "
-                      << percentile(e2eSamples, 95.0) << " / "
-                      << percentile(e2eSamples, 99.0) << " ms\n"
-                      << "VRAM (Motor Delta)    : " << std::setprecision(2) << maxDeltaVram << " MB\n"
-                      << "CSV kaydedildi        : " << cfg.csvPath << '\n';
-
-            if (!first30sE2E.empty() && !last30sE2E.empty()) {
-                const double p95First = percentile(first30sE2E, 95.0);
-                const double p95Last  = percentile(last30sE2E, 95.0);
-                const double driftPct = ((p95Last - p95First) / p95First) * 100.0;
-                std::cout << "Termal P95 (Ilk 30s -> Son 30s): " << std::setprecision(4)
-                          << p95First << " ms -> " << p95Last << " ms ("
-                          << std::setprecision(2) << (driftPct >= 0 ? "+" : "") << driftPct << "%)\n";
-            }
-        }
+        std::cout
+            << "\n[Kivilcim] Motor guvenli sekilde kapatiliyor...\n";
 
         return 0;
-    } catch (const std::exception& e) {
-        std::cerr << "[Hata] " << e.what() << '\n';
+    } catch (const std::exception& error) {
+        std::cerr
+            << "\n[Kivilcim] Kritik hata: "
+            << error.what()
+            << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "\n[Kivilcim] Bilinmeyen kritik hata.\n";
         return 1;
     }
 }
+// //
+// #include "Cuda/HardwareDetector.h"
+//
+// int main() {
+//      Kcore::HardwareInfoData info = Kcore::HardwareDetector::inspectSystem(nullptr);
+//      Kcore::HardwareDetector::printHardwareReport(info);
+//      return 0;
+// }

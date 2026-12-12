@@ -1,75 +1,220 @@
 #include "Layers/QuickInspectorToolbox.h"
+#include "Layers/QuickContextToolbox.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Data/ToolRegistry.h"
+#include "Theme/SircaTheme.h"
 #include "imgui.h"
+
+#include <cfloat>
+
+namespace {
+
+constexpr float LABEL_COLUMN = 120.0f;
+
+// Sol sütunda etiket, sağda tam genişlik kaydırıcı.
+bool propertySlider(const char* label, const char* id, float* value, float minValue, float maxValue,
+                    const char* format) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, Kui::SircaTheme::palette().textMuted);
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    ImGui::SameLine(LABEL_COLUMN);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    return ImGui::SliderFloat(id, value, minValue, maxValue, format, ImGuiSliderFlags_AlwaysClamp);
+}
+
+// Başlık satırı: ikon + ad, altında açıklama.
+void toolHeading(Icon icon, const std::string& title, const std::string& info) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    const float iconSide = 22.0f;
+
+    ToolboxUI::iconImage(icon, ImVec2(iconSide, iconSide), palette.accent);
+    ImGui::SameLine(0.0f, 10.0f);
+
+    Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
+    const float textOffset = (iconSide - ImGui::GetTextLineHeight()) * 0.5f;
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + textOffset);
+    ImGui::TextUnformatted(title.c_str());
+    Kui::SircaTheme::popFont();
+
+    if (!info.empty()) {
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+        ImGui::TextWrapped("%s", info.c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+}
+
+} // namespace
 
 QuickInspectorToolbox::QuickInspectorToolbox() {}
 QuickInspectorToolbox::~QuickInspectorToolbox() {}
 
+float QuickInspectorToolbox::getPanelTop() {
+    return ToolboxUI::PANEL_MARGIN;
+}
+
 void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displayWidth, float displayHeight) {
     if (!state) return;
+    (void)displayHeight;
 
-    const float panelWidth = getPanelWidth();
-    const float panelHeight = getPanelHeight();
-    
-    const float panelTop = 60.0f;
-    const float padding = 8.0f;
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
 
-    // Layer paneli ile tamamen aynı X (Sağ) hizasına oturtuyoruz
-    ImGui::SetCursorPos(ImVec2(displayWidth - panelWidth - 15.0f, panelTop));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.08f, 0.09f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.15f, 0.16f, 1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 2.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
+    ImGui::SetCursorPos(ImVec2(displayWidth - getPanelWidth() - ToolboxUI::PANEL_MARGIN, getPanelTop()));
+    ToolboxUI::pushDockedPanelStyle();
 
-    ImGui::BeginChild("ContextPanel", ImVec2(panelWidth, panelHeight), true, ImGuiWindowFlags_NoScrollbar);
+    ImGui::BeginChild("ContextPanel", ImVec2(getPanelWidth(), getPanelHeight()), ImGuiChildFlags_Borders,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-    ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "ARAC OZELLIKLERI");
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+    ImGui::TextUnformatted("ÖZELLİKLER");
+    ImGui::PopStyleColor();
+    Kui::SircaTheme::popFont();
     ImGui::Separator();
-    ImGui::Dummy(ImVec2(0.0f, 5.0f));
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
-    // ==========================================
-    // DİNAMİK İÇERİK YÖNETİMİ
-    // ==========================================
-    int currentToolId = static_cast<int>(state->tools.lastFiredAction);
-
-    // ÇÖZÜM: avail değişkenini buraya, if bloğunun dışına alıyoruz!
-    ImVec2 avail = ImGui::GetContentRegionAvail();
-
-    if (currentToolId == 101) { // ÖRNEK: Kdata::InstantAction::FREE_ROI
-        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "Serbest Secim Araci (ROI)");
-        ImGui::Dummy(ImVec2(0.0f, 10.0f));
-
-        ImGui::Text("Hassasiyet Büyüteci:");
-
-        // Büyüteç için sahte bir kare
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.02f, 0.02f, 0.02f, 1.0f));
-        ImGui::BeginChild("MagnifierScreen", ImVec2(avail.x, 140.0f), true);
-        ImGui::SetCursorPos(ImVec2(avail.x / 2 - 40, 60.0f)); // Yazıyı ortala
-        ImGui::TextDisabled("[ 4x Büyüteç ]");
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-    }
-    else if (currentToolId == 102) { // ÖRNEK: Kdata::InstantAction::ADJUSTMENT
-        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "Renk ve Isik Ayarlari");
-        ImGui::Dummy(ImVec2(0.0f, 15.0f));
-
-        static float temp = 0.0f, contrast = 1.0f, brightness = 0.0f;
-
-        // Artık avail.x sorunsuz bir şekilde okunabilir
-        ImGui::PushItemWidth(avail.x - 10.0f);
-        ImGui::SliderFloat("##Temp", &temp, -100.0f, 100.0f, "Sicaklik: %.1f");
-        ImGui::Dummy(ImVec2(0.0f, 5.0f));
-        ImGui::SliderFloat("##Contrast", &contrast, 0.0f, 2.0f, "Kontrast: %.2f");
-        ImGui::Dummy(ImVec2(0.0f, 5.0f));
-        ImGui::SliderFloat("##Brightness", &brightness, -1.0f, 1.0f, "Parlaklik: %.2f");
-        ImGui::PopItemWidth();
-    }
-    else {
-        ImGui::Dummy(ImVec2(0.0f, 20.0f));
-        ImGui::TextDisabled("Aktif araca ait bir ayar\nbulunmamaktadir.");
+    if (state->tools.isAdjustmentActive()) {
+        renderAdjustment(state);
+    } else {
+        renderCanvasTool(state);
     }
 
     ImGui::EndChild();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
+    ToolboxUI::popDockedPanelStyle();
+}
+
+void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
+    Kdata::AdjustmentContext& adjustment = state->tools.adjustmentCtx;
+    const Kdata::AdjustmentContext defaults{};
+    const Kdata::AdjustmentTool activeAdjustment = state->tools.activeAdjustment;
+
+    if (const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(activeAdjustment)) {
+        toolHeading(info->icon, info->tooltip, info->info);
+    }
+
+    switch (activeAdjustment) {
+        case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
+            propertySlider("Parlaklık", "##AdjBrightness", &adjustment.brightness, -1.0f, 1.0f, "%.2f");
+            propertySlider("Kontrast", "##AdjContrast", &adjustment.contrast, 0.0f, 2.0f, "%.2f");
+            break;
+
+        case Kdata::AdjustmentTool::COLOR_BALANCE:
+            propertySlider("Sıcaklık", "##AdjTemperature", &adjustment.temperature, -100.0f, 100.0f, "%.0f");
+            propertySlider("Ton", "##AdjTint", &adjustment.tint, -100.0f, 100.0f, "%.0f");
+            break;
+
+        case Kdata::AdjustmentTool::HUE_SATURATION:
+            propertySlider("Ton açısı", "##AdjHue", &adjustment.hue, -180.0f, 180.0f, "%.0f°");
+            propertySlider("Doygunluk", "##AdjSaturation", &adjustment.saturation, 0.0f, 2.0f, "%.2f");
+            propertySlider("Açıklık", "##AdjLightness", &adjustment.lightness, 0.0f, 2.0f, "%.2f");
+            break;
+
+        case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
+            propertySlider("Pozlama", "##AdjExposure", &adjustment.exposure, -5.0f, 5.0f, "%.2f EV");
+            propertySlider("Gama", "##AdjGamma", &adjustment.gamma, 0.1f, 3.0f, "%.2f");
+            break;
+
+        case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
+            propertySlider("Gölgeler", "##AdjShadows", &adjustment.shadows, -1.0f, 1.0f, "%.2f");
+            propertySlider("Işıklar", "##AdjHighlights", &adjustment.highlights, -1.0f, 1.0f, "%.2f");
+            break;
+
+        case Kdata::AdjustmentTool::BLUR_SHARPEN:
+            propertySlider("Bulanıklık", "##AdjBlur", &adjustment.blur, 0.0f, 50.0f, "%.1f px");
+            propertySlider("Netlik", "##AdjSharpen", &adjustment.sharpen, 0.0f, 2.0f, "%.2f");
+            break;
+
+        default:
+            break;
+    }
+
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    if (ImGui::Button("Sıfırla##Adjustment")) {
+        switch (activeAdjustment) {
+            case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
+                adjustment.brightness = defaults.brightness;
+                adjustment.contrast = defaults.contrast;
+                break;
+            case Kdata::AdjustmentTool::COLOR_BALANCE:
+                adjustment.temperature = defaults.temperature;
+                adjustment.tint = defaults.tint;
+                break;
+            case Kdata::AdjustmentTool::HUE_SATURATION:
+                adjustment.hue = defaults.hue;
+                adjustment.saturation = defaults.saturation;
+                adjustment.lightness = defaults.lightness;
+                break;
+            case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
+                adjustment.exposure = defaults.exposure;
+                adjustment.gamma = defaults.gamma;
+                break;
+            case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
+                adjustment.shadows = defaults.shadows;
+                adjustment.highlights = defaults.highlights;
+                break;
+            case Kdata::AdjustmentTool::BLUR_SHARPEN:
+                adjustment.blur = defaults.blur;
+                adjustment.sharpen = defaults.sharpen;
+                break;
+            default:
+                break;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Kapat##Adjustment")) {
+        state->tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+    }
+}
+
+void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    const Kdata::CanvasTool activeTool = state->tools.activeCanvasTool;
+
+    // Silgi sol panelde fırça olarak görünür; başlık da fırçanınkini kullanır.
+    const Kdata::CanvasTool registryTool =
+        activeTool == Kdata::CanvasTool::ERASE ? Kdata::CanvasTool::BRUSH : activeTool;
+    const UIRegistry::ToolUI_Info* info = UIRegistry::ToolRegistry::findCanvasTool(registryTool);
+
+    if (info == nullptr) {
+        ImGui::Dummy(ImVec2(0.0f, 16.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+        ImGui::TextWrapped("Soldaki panelden bir araç veya sağdaki panelden bir ayar seçin.");
+        ImGui::PopStyleColor();
+        return;
+    }
+
+    toolHeading(info->icon, info->tooltip, info->info);
+
+    if (activeTool == Kdata::CanvasTool::SELECT_FREE) {
+        // Serbest seçimde imlecin çevresini büyüten önizleme (henüz bağlı değil).
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+        ImGui::TextUnformatted("Hassasiyet büyüteci");
+        ImGui::PopStyleColor();
+
+        const float magnifierHeight = 140.0f;
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 max(min.x + ImGui::GetContentRegionAvail().x, min.y + magnifierHeight);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(min, max, Kui::SircaTheme::u32(palette.canvasBg), 6.0f);
+        drawList->AddRect(min, max, Kui::SircaTheme::u32(palette.border), 6.0f);
+
+        const char* placeholder = "4x büyüteç";
+        const ImVec2 textSize = ImGui::CalcTextSize(placeholder);
+        drawList->AddText(
+            ImVec2((min.x + max.x - textSize.x) * 0.5f, (min.y + max.y - textSize.y) * 0.5f),
+            Kui::SircaTheme::u32(palette.textFaint), placeholder
+        );
+        ImGui::Dummy(ImVec2(0.0f, magnifierHeight));
+        ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    }
+
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+    if (QuickContextToolbox::hasBar(activeTool)) {
+        ImGui::TextWrapped("Aracın ayarları sol üstteki barda.");
+    } else if (activeTool == Kdata::CanvasTool::MOVE) {
+        ImGui::TextWrapped("Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla");
+    }
+    ImGui::PopStyleColor();
 }

@@ -6,6 +6,19 @@ __global__ void renderMultiObjectMesh(float* d_data, int width, int height, int 
                                       PointLight* d_lights, int numLights,
                                       Camera cam, float time);
 
+// Tuvali duz renkle doldurur; ray tracer yalnizca carpan pikselleri yazdigi icin zemin bu renk olur.
+__global__ void fillBackground(float* d_data, int width, int height, int channels,
+                               float red, float green, float blue) {
+    int dx = threadIdx.x + blockIdx.x * blockDim.x;
+    int dy = threadIdx.y + blockIdx.y * blockDim.y;
+    if (dx >= width || dy >= height) return;
+
+    int index = (dy * width + dx) * channels;
+    d_data[index] = red;
+    if (channels > 1) d_data[index + 1] = green;
+    if (channels > 2) d_data[index + 2] = blue;
+}
+
 Renderer3D::Renderer3D(int w, int h, int c) : width(w), height(h), channels(c) {
     std::cout << "[Renderer3D] Grafik Motor Katmani Baslatildi (" << w << "x" << h << ")" << std::endl;
 }
@@ -13,9 +26,23 @@ Renderer3D::Renderer3D(int w, int h, int c) : width(w), height(h), channels(c) {
 Renderer3D::~Renderer3D() {
 }
 
+void Renderer3D::setClearColor(float red, float green, float blue) {
+    clearColor[0] = red;
+    clearColor[1] = green;
+    clearColor[2] = blue;
+}
+
 void Renderer3D::render(float* d_data, const Scene& scene, float time) {
     int numObjects = scene.getObjects().size();
     int numLights = scene.getLights().size();
+
+    dim3 blockSize(16, 16);
+    dim3 gridSize((width + blockSize.x - 1) / blockSize.x,
+                  (height + blockSize.y - 1) / blockSize.y);
+
+    // Zemin her karede temizlenir (sahnede obje olmasa da tema rengi gorunsun)
+    fillBackground<<<gridSize, blockSize>>>(d_data, width, height, channels,
+                                            clearColor[0], clearColor[1], clearColor[2]);
 
     // Sahnede obje yoksa çizilmez
     if (numObjects == 0) return;
@@ -33,12 +60,6 @@ void Renderer3D::render(float* d_data, const Scene& scene, float time) {
     } else {
         d_lights = nullptr;
     }
-
-    dim3 blockSize(16, 16);
-    dim3 gridSize((width + blockSize.x - 1) / blockSize.x,
-                  (height + blockSize.y - 1) / blockSize.y);
-
-    cudaMemset(d_data, 0, width * height * channels * sizeof(float));
 
     renderMultiObjectMesh<<<gridSize, blockSize>>>(d_data, width, height, channels,
                                                     d_objects, numObjects,

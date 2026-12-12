@@ -1,6 +1,8 @@
 #include "Workspace.h"
 
 #include "imgui.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Theme/SircaTheme.h"
 #include <GLFW/glfw3.h>
 
 #include <iostream>
@@ -35,6 +37,8 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         return;
     }
 
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
     ImGuiWindowClass windowClass;
     windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
     windowClass.ViewportFlagsOverrideClear = ImGuiViewportFlags_NoRendererClear;
@@ -45,9 +49,10 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
 
     const ImGuiWindowFlags workspaceFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse;
 
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 
     // Başlığı State üzerinden çekiyoruz
     const std::string windowTitle = "Kivilcim Editor - " + state->project.name + "###Workspace_Main";
@@ -64,82 +69,69 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         const ImVec2 windowMin = ImGui::GetWindowPos();
         const ImVec2 windowMax(windowMin.x + ImGui::GetWindowSize().x, windowMin.y + ImGui::GetWindowSize().y);
 
-        const ImU32 colorTopLeft = IM_COL32(22, 22, 25, 255);
-        const ImU32 colorTopRight = IM_COL32(22, 22, 25, 255);
-        const ImU32 colorBottomRight = IM_COL32(10, 10, 12, 255);
-        const ImU32 colorBottomLeft = IM_COL32(10, 10, 12, 255);
-
+        const ImU32 colorTop = Kui::SircaTheme::u32(palette.workspaceTop);
+        const ImU32 colorBottom = Kui::SircaTheme::u32(palette.workspaceBottom);
         ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
-            windowMin, windowMax, colorTopLeft, colorTopRight, colorBottomRight, colorBottomLeft
+            windowMin, windowMax, colorTop, colorTop, colorBottom, colorBottom
         );
 
         const float workspaceWidth = ImGui::GetWindowSize().x;
 
-        // YENİ: Top panel artık state parametresi alıyor
         closeWorkspace = workspaceTopPanel.render(state, workspaceWindow, workspaceWidth, 0);
 
-        // NOT: Eski consumeLastAction() ve switch-case bloğu tamamen silindi.
-        // Eylemler zaten alt panellerin içinde doğrudan State'e yazılıyor.
-
-        // getPanelHeight statik bir fonksiyon olduğu için sınıf üzerinden doğrudan çağırıyoruz
+        // Eylemler alt panellerin içinde doğrudan State'e yazılıyor.
         const float contentTop = WorkspaceTopPanel::getPanelHeight();
 
         ImGui::SetCursorPos(ImVec2(0.0f, contentTop));
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
         ImGui::BeginChild(
-            "Workspace_Content", ImVec2(0.0f, 0.0f), false,
+            "Workspace_Content", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
         );
 
         const float editorWidth = ImGui::GetWindowSize().x;
         const float editorHeight = ImGui::GetWindowSize().y;
 
-        // YENİ: Alt panellerin TAMAMI artık ilk parametre olarak 'state' alıyor.
+        // Yerleşim:
+        //   sol üst  : Baz Bar + aktif araca göre bağlam barı
+        //   sol      : Sol Araç Paneli (dikey)
+        //   orta     : tuval
+        //   sağ      : Sağ Araç Paneli, Özellikler, Katmanlar
+        // Tuval önce çizilir ki yüzen araç kutuları üstünde kalsın.
+        additionalToolboxes.render(state, editorWidth, editorHeight);
         quickInspectorToolbox.render(state, editorWidth, editorHeight);
         quickToolbar.render(state, editorWidth, editorHeight);
-        topToolbox.render(state, editorWidth, editorHeight);
-        additionalToolboxes.render(state, editorWidth, editorHeight);
+
+        const float margin = ToolboxUI::PANEL_MARGIN;
+        const float iconSide = ToolboxUI::iconSide(editorHeight);
+        const float baseWidth = baseToolbox.render(state, ImVec2(margin, margin), iconSide);
+        contextToolbox.render(state, ImVec2(margin + baseWidth + margin * 0.75f, margin), iconSide);
 
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
 
     ImGui::End();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
 
     if (closeWorkspace) {
-        // Workspace kapanırken editörleri de kapat[cite: 23]
+        // Workspace kapanırken editörleri de kapat
         state->editors.activeEditor = Kdata::ExclusiveEditor::NONE;
         if (onClose) onClose();
         return;
     }
 
     // ==========================================
-    // AKILLI DOKU SEÇİMİ
+    // ÖZEL EDİTÖRLER (Örn: Derinlik Haritası)
     // ==========================================
-    unsigned int activeWorkspaceTexture =
+    // Tuval artık WorkspaceToolboxes içinde, çalışma alanı penceresinde çizilir.
+    const unsigned int activeWorkspaceTexture =
         (state->project.textureID != 0)
             ? state->project.textureID
             : state->project.proxyID;
-    // ==========================================
-    // 1. ANA TUVAL (CANVAS) ÇİZİMİ
-    // ==========================================
-    // Not: Inset (boşluk) değerlerini zaten CanvasPanel.cpp içinde statik olarak
-    // ayarladığımız için buradaki son 4 parametreye 0.0f gönderebiliriz.
-    canvasPanel.render(
-        state,
-        activeWorkspaceTexture,
-        displayWidth,
-        displayHeight,
-        0.0f, 0.0f, 0.0f, 0.0f
-    );
 
-    // ==========================================
-    // 2. ÖZEL EDİTÖRLER (Örn: Derinlik Haritası)
-    // ==========================================
-    // YENİ MİMARİ: Editör kontrolü state üzerinden yapılıyor[cite: 23]
     if (state->editors.isEditorActive() && state->editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH) {
         isoEditor.render(
             activeWorkspaceTexture,

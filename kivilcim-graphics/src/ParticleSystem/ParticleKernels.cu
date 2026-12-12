@@ -144,10 +144,29 @@ __device__ inline void blendAdditive(unsigned char* vram, int px, int py, int wi
     vram[offset + 2] = (unsigned char)fminf(255.0f, vram[offset + 2] + (color.z * alpha));
 }
 
+// Carparak karistirma: sonuc = zemin * lerp(1, renk, alpha).
+// Acik zeminde kivilcimi beyaza doyurmak yerine sicak bir turuncu lekeye cevirir.
+__device__ inline void blendMultiply(unsigned char* vram, int px, int py, int width,
+                                     float3 color, float alpha) {
+    int offset = (py * width + px) * 3;
+    float a = fminf(fmaxf(alpha, 0.0f), 1.0f);
+
+    // Sari tonlar acik zeminde kaybolur; yesil bileseni kisarak rengi koru turuncuya cek.
+    color.y *= 0.6f;
+
+    vram[offset + 0] = (unsigned char)(vram[offset + 0] * (1.0f - a * (1.0f - color.x / 255.0f)));
+    vram[offset + 1] = (unsigned char)(vram[offset + 1] * (1.0f - a * (1.0f - color.y / 255.0f)));
+    vram[offset + 2] = (unsigned char)(vram[offset + 2] * (1.0f - a * (1.0f - color.z / 255.0f)));
+}
+
 __device__ inline void selectBlendMode(int blendMode, unsigned char* vram, int px, int py, int width,
                                        float3 color, float alpha) {
     switch (blendMode) {
+        case 1:
+            blendMultiply(vram, px, py, width, color, alpha);
+            break;
         case 0:
+        default:
             blendAdditive(vram, px, py, width, color, alpha);
             break;
     }

@@ -1,91 +1,94 @@
 #include "Layers/QuickLayersToolbox.h"
+#include "Layers/QuickInspectorToolbox.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Theme/SircaTheme.h"
 #include "imgui.h"
 
 #include <algorithm>
 #include <cstdint>
 
-#include "Layers/ToolboxIconButton.h"
-
 QuickLayersToolbox::QuickLayersToolbox() {
     availableTools = {
-        {Kdata::InstantAction::LAYER_DOWN,  "AltaTasi##Layers",   Icon::Layers_toDown, "Katmani bir alta tasir"},
+        {Kdata::InstantAction::LAYER_DOWN,  "AltaTasi##Layers",   Icon::Layers_toDown, "Katmanı bir alta taşır"},
         // OPEN_LAYERS (Sadece arayüz odağı için, InstantAction'a map edilmedi)
         {Kdata::InstantAction::LAYER_ADD,   "KatmanEkle##Layers", Icon::Layers_Add,    "Yeni katman ekler"},
-        {Kdata::InstantAction::LAYER_LOCK,  "Kilitle##Layers",    Icon::Lock,          "Secili katmani kilitler"},
+        {Kdata::InstantAction::LAYER_LOCK,  "Kilitle##Layers",    Icon::Lock,          "Seçili katmanı kilitler"},
         // UNION_LAYERS (Gelecekte eklenecek)
-        {Kdata::InstantAction::LAYER_VIS,   "Gorunurluk##Layers", Icon::Visible,       "Secili katmanin gorunurlugunu degistirir"}
+        {Kdata::InstantAction::LAYER_VIS,   "Gorunurluk##Layers", Icon::Visible,       "Seçili katmanın görünürlüğünü değiştirir"}
     };
 }
 
 QuickLayersToolbox::~QuickLayersToolbox() = default;
 
+float QuickLayersToolbox::getPanelTop() {
+    return QuickInspectorToolbox::getPanelTop() + QuickInspectorToolbox::getPanelHeight() + ToolboxUI::PANEL_MARGIN;
+}
+
 void QuickLayersToolbox::render(Kdata::WorkspaceStateData* state, float displayWidth, float displayHeight) {
     if (!state) return;
 
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
     const float panelWidth = getPanelWidth();
-    const float panelTop = getPanelTop() + 270.0f;
-    const float requestedHeight = displayHeight - panelTop - 15.0f;
+    const float panelTop = getPanelTop();
+    const float requestedHeight = displayHeight - panelTop - ToolboxUI::PANEL_MARGIN;
     const float panelHeight = requestedHeight > 220.0f ? requestedHeight : 220.0f;
-    const float iconSide = std::clamp(displayHeight / 34.0f, 24.0f, 31.0f);
-    const float padding = 8.0f;
-    const float spacing = 6.0f;
+    const float iconSide = ToolboxUI::iconSide(displayHeight) - 2.0f;
 
-    ImGui::SetCursorPos(ImVec2(displayWidth - panelWidth - 15.0f, panelTop));
-
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.08f, 0.09f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.15f, 0.16f, 1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 2.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f);
+    ImGui::SetCursorPos(ImVec2(displayWidth - panelWidth - ToolboxUI::PANEL_MARGIN, panelTop));
+    ToolboxUI::pushDockedPanelStyle();
 
     ImGui::BeginChild(
         "LayersPanel",
         ImVec2(panelWidth, panelHeight),
-        true,
+        ImGuiChildFlags_Borders,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
 
-    renderToolbar(state, iconSide, spacing);
-    ImGui::Dummy(ImVec2(0.0f, 2.0f));
-    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-    ImGui::Separator();
+    // Başlık solda, araç çubuğu sağda
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("KATMANLAR  %d", static_cast<int>(state->layers.layers.size()));
     ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    Kui::SircaTheme::popFont();
 
-    ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "KATMANLAR");
-    ImGui::SameLine();
-    ImGui::TextDisabled("%d", static_cast<int>(state->layers.layers.size()));
+    renderToolbar(state, iconSide);
+
+    ImGui::Separator();
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
 
     renderLayerList(state);
 
     ImGui::EndChild();
-    ImGui::PopStyleVar(4);
-    ImGui::PopStyleColor(2);
+    ToolboxUI::popDockedPanelStyle();
 }
 
-void QuickLayersToolbox::renderToolbar(Kdata::WorkspaceStateData* state, float iconSide, float spacing) {
-    const float buttonWidth = iconSide + ImGui::GetStyle().FramePadding.x * 2.0f;
+void QuickLayersToolbox::renderToolbar(Kdata::WorkspaceStateData* state, float iconSide) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ToolboxUI::BUTTON_ROUNDING);
+
+    const float spacing = ToolboxUI::ITEM_SPACING;
+    const float buttonWidth = iconSide + 8.0f;
     const float totalWidth =
         buttonWidth * static_cast<float>(availableTools.size()) +
         spacing * static_cast<float>(availableTools.size() - 1);
-    const float offsetX = (ImGui::GetContentRegionAvail().x - totalWidth) * 0.5f;
-    if (offsetX > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offsetX);
+
+    // Sağa yasla (başlık ile aynı satır)
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - totalWidth);
 
     for (std::size_t i = 0; i < availableTools.size(); ++i) {
         const Tool& tool = availableTools[i];
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.25f, 0.27f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.35f, 0.35f, 0.38f, 1.0f));
 
-        if (ToolboxUI::IconButton(tool.name.c_str(), tool.icon, ImVec2(iconSide, iconSide))) {
-            // YENİ: Araç çubuğuna tıklandığında motorun merkezine komut gönder
+        if (ToolboxUI::toolButton(tool.name.c_str(), tool.icon, iconSide, false, tool.tooltip.c_str())) {
+            // Araç çubuğuna tıklandığında motorun merkezine komut gönder
             state->tools.lastFiredAction = tool.actionId;
 
             // Anlık UI güncellemeleri (Opsiyonel, asıl işi motor da yapabilir)
-            if (state->layers.activeLayerIndex >= 0 && state->layers.activeLayerIndex < state->layers.layers.size()) {
-                auto& activeLayer = state->layers.layers[state->layers.activeLayerIndex];
+            const int activeIndex = state->layers.activeLayerIndex;
+            if (activeIndex >= 0 && activeIndex < static_cast<int>(state->layers.layers.size())) {
+                auto& activeLayer = state->layers.layers[activeIndex];
 
                 if (tool.actionId == Kdata::InstantAction::LAYER_LOCK) {
                     activeLayer.isLocked = !activeLayer.isLocked;
@@ -95,134 +98,125 @@ void QuickLayersToolbox::renderToolbar(Kdata::WorkspaceStateData* state, float i
             }
         }
 
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tool.tooltip.c_str());
-        ImGui::PopStyleColor(3);
-
         if (i + 1 < availableTools.size()) ImGui::SameLine(0.0f, spacing);
     }
+
+    ImGui::PopStyleVar(3);
 }
 
 void QuickLayersToolbox::renderLayerList(Kdata::WorkspaceStateData* state) {
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.05f, 0.06f, 0.95f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 2.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 
     ImGui::BeginChild(
         "LayersScrollableList",
         ImVec2(0.0f, 0.0f),
-        true,
-        ImGuiWindowFlags_AlwaysVerticalScrollbar
+        ImGuiChildFlags_None,
+        ImGuiWindowFlags_None
     );
 
     if (state->layers.layers.empty()) {
         ImGui::Dummy(ImVec2(0.0f, 12.0f));
-        ImGui::TextDisabled("Henuz katman yok");
+        ImGui::TextDisabled("Henüz katman yok");
     } else {
-        // En üstteki katman en üstte görünsün diye ters döngü (opsiyonel ama önerilir)
+        // En üstteki katman en üstte görünsün diye ters döngü
         for (auto it = state->layers.layers.rbegin(); it != state->layers.layers.rend(); ++it) {
             renderLayerRow(state, *it);
         }
     }
 
     ImGui::EndChild();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
 }
 
 void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, Kdata::Layer& layer) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
     ImGui::PushID(layer.id);
 
-    const bool selected = (state->layers.activeLayerIndex != -1) &&
-                          (state->layers.layers[state->layers.activeLayerIndex].id == layer.id);
+    const int activeIndex = state->layers.activeLayerIndex;
+    const bool selected = activeIndex >= 0 &&
+                          activeIndex < static_cast<int>(state->layers.layers.size()) &&
+                          state->layers.layers[activeIndex].id == layer.id;
 
-    ImGui::PushStyleColor(
-        ImGuiCol_ChildBg,
-        selected ? ImVec4(0.35f, 0.10f, 0.05f, 1.0f) : ImVec4(0.90f, 0.10f, 0.11f, 0.90f)
-    );
-    ImGui::PushStyleColor(
-        ImGuiCol_Border,
-        selected ? ImVec4(0.90f, 0.50f, 0.10f, 0.90f) : ImVec4(0.0f, 0.0f, 0.0f, 0.0f)
-    );
+    const float rowHeight = 44.0f;
+    const float rowWidth = ImGui::GetContentRegionAvail().x;
+    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+    const ImVec2 rowMax(rowMin.x + rowWidth, rowMin.y + rowHeight);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 2.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, selected ? 1.0f : 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-
-    const float rowHeight = 36.0f;
-    ImGui::BeginChild("LayerRow", ImVec2(0.0f, rowHeight), true,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
-    const float rowWidth = ImGui::GetWindowSize().x;
-
-    float checkboxSize = ImGui::GetFrameHeight();
-    ImGui::SetCursorPos(ImVec2(8.0f, (rowHeight - checkboxSize) * 0.5f));
-    if (ImGui::Checkbox("##Visible", &layer.isVisible)) {
-        // Görünürlük değişti
-    }
-
-    const float maxThumbSize = 28.0f;
-    ImVec2 actualThumbSize(maxThumbSize, maxThumbSize);
-
-    float thumbX = 34.0f + (maxThumbSize - actualThumbSize.x) * 0.5f;
-    float thumbY = (rowHeight - actualThumbSize.y) * 0.5f;
-    ImGui::SetCursorPos(ImVec2(thumbX, thumbY));
-
-    // Thumbnail dokusu artık doğrudan Kdata::Layer objesinden geliyor
-    if (layer.thumbnailTextureID != 0) {
-        ImGui::Image(
-            (ImTextureID)(intptr_t)layer.thumbnailTextureID,
-            actualThumbSize,
-            ImVec2(0.0f, 1.0f),
-            ImVec2(1.0f, 0.0f)
-        );
-    } else {
-        ImGui::Dummy(actualThumbSize);
-        const ImVec2 rowScreenPos = ImGui::GetWindowPos();
-        const ImVec2 thumbMin(rowScreenPos.x + thumbX, rowScreenPos.y + thumbY);
-        const ImVec2 thumbMax(thumbMin.x + actualThumbSize.x, thumbMin.y + actualThumbSize.y);
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->AddRectFilled(thumbMin, thumbMax, IM_COL32(40, 40, 45, 255), 0.0f);
-        drawList->AddRect(thumbMin, thumbMax, IM_COL32(70, 70, 75, 220), 0.0f);
-    }
-
-    float textHeight = ImGui::GetTextLineHeight();
-    ImGui::SetCursorPos(ImVec2(72.0f, (rowHeight - textHeight) * 0.5f));
-
-    const float nameWidth = rowWidth - 110.0f;
-
-    ImGui::SetWindowFontScale(1.05f);
+    // Satırın tamamı seçim alanıdır; görünürlük ve kilit butonları üstüne biner.
     ImGui::SetNextItemAllowOverlap();
-    if (ImGui::Selectable(
-            (layer.name + "##LayerName").c_str(),
-            selected,
-            ImGuiSelectableFlags_None,
-            ImVec2(nameWidth > 40.0f ? nameWidth : 40.0f, textHeight)
-        )) {
-        // Katman seçildiğinde State üzerindeki aktif katman indeksini bul ve güncelle
-        for (int i = 0; i < state->layers.layers.size(); ++i) {
+    if (ImGui::InvisibleButton("##LayerRowHit", ImVec2(rowWidth, rowHeight))) {
+        for (int i = 0; i < static_cast<int>(state->layers.layers.size()); ++i) {
             if (state->layers.layers[i].id == layer.id) {
                 state->layers.activeLayerIndex = i;
                 break;
             }
         }
     }
-    ImGui::SetWindowFontScale(1.0f);
+    const bool hovered = ImGui::IsItemHovered();
 
-    float lockBtnSize = 20.0f;
-    ImGui::SetCursorPos(ImVec2(rowWidth - 30.0f, (rowHeight - lockBtnSize) * 0.5f));
-    ImGui::PushStyleColor(
-        ImGuiCol_Button,
-        layer.isLocked ? ImVec4(0.6f, 0.6f, 0.6f, 0.45f) : ImVec4(0.0f, 0.0f, 0.0f, 0.0f)
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec4 rowColor = selected ? palette.layerRowSelected
+                          : (hovered ? palette.surfaceHover : palette.layerRow);
+    drawList->AddRectFilled(rowMin, rowMax, Kui::SircaTheme::u32(rowColor), 6.0f);
+    drawList->AddRect(rowMin, rowMax,
+                      Kui::SircaTheme::u32(selected ? Kui::SircaTheme::withAlpha(palette.accent, 0.8f) : palette.border),
+                      6.0f);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
+
+    // Görünürlük
+    const float smallIcon = 18.0f;
+    const float smallButton = smallIcon + 8.0f;
+    ImGui::SetCursorScreenPos(ImVec2(rowMin.x + 6.0f, rowMin.y + (rowHeight - smallButton) * 0.5f));
+    if (ToolboxUI::toolButton("Gorunur##LayerRow", layer.isVisible ? Icon::Visible : Icon::Hidden,
+                              smallIcon, false, layer.isVisible ? "Gizle" : "Göster")) {
+        layer.isVisible = !layer.isVisible;
+    }
+
+    // Küçük resim
+    const float thumbSide = 30.0f;
+    const ImVec2 thumbMin(rowMin.x + 6.0f + smallButton + 8.0f, rowMin.y + (rowHeight - thumbSide) * 0.5f);
+    const ImVec2 thumbMax(thumbMin.x + thumbSide, thumbMin.y + thumbSide);
+
+    if (layer.thumbnailTextureID != 0) {
+        drawList->AddImage(
+            (ImTextureID)(intptr_t)layer.thumbnailTextureID,
+            thumbMin, thumbMax,
+            ImVec2(0.0f, 1.0f),
+            ImVec2(1.0f, 0.0f)
+        );
+    } else {
+        drawList->AddRectFilled(thumbMin, thumbMax, Kui::SircaTheme::u32(palette.thumbnailBg), 4.0f);
+    }
+    drawList->AddRect(thumbMin, thumbMax, Kui::SircaTheme::u32(palette.border), 4.0f);
+
+    // Ad (kilit butonuna taşmasın diye kırpılır)
+    const float nameLeft = thumbMax.x + 10.0f;
+    const float nameRight = rowMax.x - smallButton - 12.0f;
+    Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
+    const ImVec4 nameColor = layer.isVisible ? palette.text : palette.textFaint;
+    drawList->PushClipRect(ImVec2(nameLeft, rowMin.y), ImVec2(nameRight, rowMax.y), true);
+    drawList->AddText(
+        ImVec2(nameLeft, rowMin.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f),
+        Kui::SircaTheme::u32(nameColor),
+        layer.name.c_str()
     );
-    if (ToolboxUI::IconButton("Lock##LayerRow", Icon::Lock, ImVec2(lockBtnSize, lockBtnSize))) {
+    drawList->PopClipRect();
+    Kui::SircaTheme::popFont();
+
+    // Kilit
+    ImGui::SetCursorScreenPos(ImVec2(rowMax.x - smallButton - 6.0f, rowMin.y + (rowHeight - smallButton) * 0.5f));
+    if (ToolboxUI::toolButton("Kilit##LayerRow", layer.isLocked ? Icon::Lock : Icon::Unlock,
+                              smallIcon, layer.isLocked, layer.isLocked ? "Kilidi aç" : "Kilitle")) {
         layer.isLocked = !layer.isLocked;
     }
-    ImGui::PopStyleColor();
 
-    ImGui::EndChild();
     ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
-    ImGui::Dummy(ImVec2(0.0f, 3.0f));
+
+    // Bir sonraki satır
+    ImGui::SetCursorScreenPos(ImVec2(rowMin.x, rowMax.y + 4.0f));
+    ImGui::Dummy(ImVec2(0.0f, 0.0f));
     ImGui::PopID();
 }
