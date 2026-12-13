@@ -73,8 +73,11 @@ namespace Kivilcim {
             }
         }
 
-        void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs) {
-            if (!isOpen) return;
+        void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs, ImGuiID hostViewportId) {
+            if (!isOpen) {
+                wasOpen = false;
+                return;
+            }
 
             if (bgShaderTexture == nullptr) {
                 bgShaderTexture = new CudaDynamicTexture(512, 288);
@@ -85,7 +88,27 @@ namespace Kivilcim {
 
             // Pencere Boyutu ve Ortalama
             ImGui::SetNextWindowSize(ImVec2(820.0f, 620.0f), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+            // Her açılışta açıldığı yüzeyin ortasına yerleşir. Başlangıç ekranında onun
+            // içinde açılır; çalışma alanından açılınca kendi işletim sistemi penceresini
+            // alır ve öne getirilir (çalışma alanının görünümüne kilitlenen pencere ikinci
+            // karede odaksız ayrı bir pencereye taşınıp arkada kalıyordu).
+            if (!wasOpen) {
+                const ImGuiViewport* host = hostViewportId != 0 ? ImGui::FindViewportByID(hostViewportId) : nullptr;
+                if (host == nullptr) host = ImGui::GetMainViewport();
+                ownsViewport = host != ImGui::GetMainViewport();
+                ImGui::SetNextWindowPos(host->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+                if (!ownsViewport) ImGui::SetNextWindowViewport(host->ID);
+                pendingFocusFrames = 30;
+                wasOpen = true;
+            }
+
+            ImGuiWindowClass windowClass;
+            if (ownsViewport) {
+                windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge |
+                                                       ImGuiViewportFlags_NoDecoration |
+                                                       ImGuiViewportFlags_NoTaskBarIcon;
+            }
+            ImGui::SetNextWindowClass(&windowClass);
 
             const ImGuiWindowFlags windowFlags =
                 ImGuiWindowFlags_NoDocking |
@@ -96,11 +119,26 @@ namespace Kivilcim {
             ImGui::PushStyleColor(ImGuiCol_Border, palette.panelOutline);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 14.0f));
+            // Kendi işletim sistemi penceresinde köşeler yuvarlanmaz (köşeler siyah kalırdı).
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,
+                                ownsViewport ? 0.0f : ImGui::GetStyle().WindowRounding);
 
             ImGui::Begin("Ayarlar###KivilcimAyarlari", &isOpen, windowFlags);
 
             if (ImGui::IsWindowAppearing()) {
                 ImGui::SetWindowFocus();
+            }
+
+            // Bulunduğu işletim sistemi penceresini öne getirir (pencere birkaç kare sonra oluşabilir).
+            if (pendingFocusFrames > 0) {
+                ImGuiViewport* viewport = ImGui::GetWindowViewport();
+                const ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+                if (viewport != nullptr && viewport->PlatformWindowCreated && platformIO.Platform_SetWindowFocus != nullptr) {
+                    platformIO.Platform_SetWindowFocus(viewport);
+                    pendingFocusFrames = 0;
+                } else {
+                    --pendingFocusFrames;
+                }
             }
 
             // ==========================================
@@ -399,7 +437,7 @@ namespace Kivilcim {
             ImGui::PopStyleColor(5);
 
             ImGui::End();
-            ImGui::PopStyleVar(2);
+            ImGui::PopStyleVar(3);
             ImGui::PopStyleColor(2);
         }
 

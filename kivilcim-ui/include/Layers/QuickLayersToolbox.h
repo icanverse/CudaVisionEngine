@@ -32,6 +32,7 @@ private:
     void renderToolbar(Kdata::WorkspaceStateData* state, float iconSide);
     void renderLayerList(Kdata::WorkspaceStateData* state, float listHeight);
     void renderLayerRow(Kdata::WorkspaceStateData* state, int layerIndex);
+    void renderAdjustmentRow(Kdata::WorkspaceStateData* state, int layerIndex, int adjustmentIndex);
     void renderLayerProperties(Kdata::WorkspaceStateData* state);
     void beginRename(const Kdata::Layer& layer);
 

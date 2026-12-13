@@ -1,6 +1,7 @@
 #include "w_LeftPanel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -43,6 +44,9 @@ constexpr float TILE_GAP = 16.0f;
 constexpr float TILE_CAPTION_HEIGHT = 46.0f;
 constexpr float ACTION_STRIP_HEIGHT = 34.0f;
 constexpr float ACTION_ICON_SIZE = 18.0f;
+constexpr float STRIP_BUTTON_PADDING = 5.0f;
+constexpr float TILE_ROUNDING = 6.0f;
+constexpr float HOVER_SPEED = 14.0f;
 
 using Kui::FontRole;
 using Kui::SircaTheme;
@@ -416,35 +420,66 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
     const ImVec2 tileMin = ImGui::GetCursorScreenPos();
     const ImVec2 tileMax(tileMin.x + tileWidth, tileMin.y + tileHeight);
 
-    // Kartin tamami tek tikla acilir; eylem seridindeki butonlar karti
-    // ortbaskiladigi icin onlara tiklamak karti acmaz.
-    ImGui::SetNextItemAllowOverlap();
-    const bool tileClicked = ImGui::InvisibleButton("##Tile", ImVec2(tileWidth, tileHeight));
+    // Hover animasyonu: kenar, gölge, alt gradyan ve şerit birlikte belirir.
     const bool hovered = ImGui::IsMouseHoveringRect(tileMin, tileMax) && ImGui::IsWindowHovered();
+    float& hoverAmount = tileHover[project.id];
+    const float hoverTarget = hovered ? 1.0f : 0.0f;
+    hoverAmount += (hoverTarget - hoverAmount) * std::min(1.0f, ImGui::GetIO().DeltaTime * HOVER_SPEED);
+    if (std::fabs(hoverAmount - hoverTarget) < 0.01f) hoverAmount = hoverTarget;
+    const bool showStrip = hovered && hoverAmount > 0.3f;
+
+    // Tıklama alanları çakışmaz: şerit görünürken kart yalnızca şeridin üstünde
+    // tıklanır, şerit alanı yalnızca butonlarındır (üst üste binen butonlara
+    // tıklamak eskiden kartı açıyor ya da hiç yanıt vermiyordu).
+    const float hitHeight = showStrip ? tileHeight - ACTION_STRIP_HEIGHT : tileHeight;
+    const bool tileClicked = ImGui::InvisibleButton("##Tile", ImVec2(tileWidth, hitHeight));
+
+    // Kart hafifçe kalkar: alt gölge
+    if (hoverAmount > 0.0f) {
+        for (int layer = 0; layer < 3; ++layer) {
+            const float spread = 2.0f + layer * 3.0f;
+            drawList->AddRectFilled(ImVec2(tileMin.x - spread * 0.5f, tileMin.y + spread),
+                                    ImVec2(tileMax.x + spread * 0.5f, tileMax.y + spread),
+                                    IM_COL32(0, 0, 0, static_cast<int>(28.0f * hoverAmount)), TILE_ROUNDING + spread);
+        }
+    }
 
     drawThumbnail(drawList, project, tileMin, tileMax);
 
-    if (project.isFavorite && !hovered) {
+    if (project.isFavorite && hoverAmount < 0.5f) {
         ToolboxUI::drawIcon(drawList, Icon::Star,
                             ImVec2(tileMax.x - 26.0f, tileMin.y + 8.0f), ImVec2(tileMax.x - 8.0f, tileMin.y + 26.0f),
-                            col(pal().accent));
+                            col(SircaTheme::withAlpha(pal().accent, 1.0f - hoverAmount * 2.0f)));
     }
 
     bool actionClicked = false;
 
-    if (hovered) {
-        drawList->AddRect(ImVec2(tileMin.x - 2.0f, tileMin.y - 2.0f), ImVec2(tileMax.x + 2.0f, tileMax.y + 2.0f),
-                          col(pal().accent), 8.0f, 0, 2.0f);
-        drawList->AddRectFilled(ImVec2(tileMin.x, tileMax.y - ACTION_STRIP_HEIGHT), tileMax,
-                                col(pal().actionStrip), 6.0f, ImDrawFlags_RoundCornersBottom);
+    if (hoverAmount > 0.0f) {
+        // Alt kısım kararır (şerit okunur), üstte ince vurgu kenarı
+        const float gradientTop = tileMax.y - ACTION_STRIP_HEIGHT * 1.9f;
+        const float solidTop = tileMax.y - TILE_ROUNDING;
+        const ImU32 clear = IM_COL32(0, 0, 0, 0);
+        const ImU32 dark = IM_COL32(0, 0, 0, static_cast<int>(175.0f * hoverAmount));
+        drawList->AddRectFilledMultiColor(ImVec2(tileMin.x, gradientTop), ImVec2(tileMax.x, solidTop),
+                                          clear, clear, dark, dark);
+        drawList->AddRectFilled(ImVec2(tileMin.x, solidTop), tileMax, dark, TILE_ROUNDING, ImDrawFlags_RoundCornersBottom);
+        drawList->AddRect(ImVec2(tileMin.x - 1.0f, tileMin.y - 1.0f), ImVec2(tileMax.x + 1.0f, tileMax.y + 1.0f),
+                          col(SircaTheme::withAlpha(pal().accent, hoverAmount)), TILE_ROUNDING + 1.0f, 0, 1.5f);
+    }
 
+    if (showStrip) {
+        const float stripAlpha = std::clamp((hoverAmount - 0.3f) / 0.7f, 0.0f, 1.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, stripAlpha);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.15f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.20f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.32f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(STRIP_BUTTON_PADDING, STRIP_BUTTON_PADDING));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ACTION_ICON_SIZE * 0.5f + STRIP_BUTTON_PADDING);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
 
         const ImVec2 iconSize(ACTION_ICON_SIZE, ACTION_ICON_SIZE);
-        const float stripY = tileMax.y - ACTION_STRIP_HEIGHT + (ACTION_STRIP_HEIGHT - ACTION_ICON_SIZE - 8.0f) * 0.5f;
+        const float buttonSide = ACTION_ICON_SIZE + STRIP_BUTTON_PADDING * 2.0f;
+        const float stripY = tileMax.y - ACTION_STRIP_HEIGHT + (ACTION_STRIP_HEIGHT - buttonSide) * 0.5f;
         ImGui::SetCursorScreenPos(ImVec2(tileMin.x + 6.0f, stripY));
 
         if (!showTrash) {
@@ -492,18 +527,20 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
             ImGui::SetItemTooltip("Kalıcı olarak sil");
         }
 
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor(3);
 
         if (!showTrash) {
-            const ImVec2 openSize(56.0f, 24.0f);
-            ImGui::SetCursorScreenPos(ImVec2(tileMax.x - openSize.x - 8.0f,
-                                             tileMax.y - ACTION_STRIP_HEIGHT + (ACTION_STRIP_HEIGHT - openSize.y) * 0.5f));
+            const ImVec2 openSize(60.0f, buttonSide);
+            ImGui::SetCursorScreenPos(ImVec2(tileMax.x - openSize.x - 8.0f, stripY));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, buttonSide * 0.5f);
             if (accentButton("Aç##TileOpen", openSize)) {
                 requestOpen(project.id);
                 actionClicked = true;
             }
+            ImGui::PopStyleVar();
         }
+        ImGui::PopStyleVar();   // Alpha
     }
 
     // Bu karede silinen/geri yuklenen proje uzerinde islem yapilmaz.

@@ -244,46 +244,50 @@ int main() {
             sircaUI.newFrame();
             sircaUI.renderPanels();
 
-            particleSystem.update(deltaTime, animationTime);
+            // Baslangic penceresi gizliyken (calisma alani + centik) arka plan sahnesi
+            // ve kivilcimlar hesaplanmaz; GPU calisma alanina kalir.
+            if (sircaUI.isStartScreenVisible()) {
+                particleSystem.update(deltaTime, animationTime);
 
-            // Tema: koyu zeminde kivilcimlar eklenerek parlar, acik zeminde carpilarak koyulasir.
-            const ImVec4 sceneBackground = Kui::SircaTheme::palette().sceneBackground;
-            const bool lightScene = Kui::SircaTheme::mode() == Kdata::UITheme::LIGHT;
-            graphicsRenderer.setClearColor(sceneBackground.x, sceneBackground.y, sceneBackground.z);
+                // Tema: koyu zeminde kivilcimlar eklenerek parlar, acik zeminde carpilarak koyulasir.
+                const ImVec4 sceneBackground = Kui::SircaTheme::palette().sceneBackground;
+                const bool lightScene = Kui::SircaTheme::mode() == Kdata::UITheme::LIGHT;
+                graphicsRenderer.setClearColor(sceneBackground.x, sceneBackground.y, sceneBackground.z);
 
-            graphicsRenderer.render(
-                visionEngine.getDeviceData(),
-                scene,
-                animationTime
-            );
-
-            visionEngine.copyToDeviceUchar(renderCanvas.get());
-
-            particleSystem.draw(
-                renderCanvas.get(),
-                WINDOW_WIDTH,
-                WINDOW_HEIGHT,
-                lightScene ? Kgraphics::ParticleBlendMode::MULTIPLY : Kgraphics::ParticleBlendMode::ADDITIVE
-            );
-
-            checkCuda(cudaGetLastError(), "CUDA render islemi");
-
-            unsigned char* mappedPbo = target.mapVRAM();
-            if (mappedPbo == nullptr) {
-                throw std::runtime_error(
-                    "OpenGL PBO, CUDA bellegine eslenemedi."
+                graphicsRenderer.render(
+                    visionEngine.getDeviceData(),
+                    scene,
+                    animationTime
                 );
+
+                visionEngine.copyToDeviceUchar(renderCanvas.get());
+
+                particleSystem.draw(
+                    renderCanvas.get(),
+                    WINDOW_WIDTH,
+                    WINDOW_HEIGHT,
+                    lightScene ? Kgraphics::ParticleBlendMode::MULTIPLY : Kgraphics::ParticleBlendMode::ADDITIVE
+                );
+
+                checkCuda(cudaGetLastError(), "CUDA render islemi");
+
+                unsigned char* mappedPbo = target.mapVRAM();
+                if (mappedPbo == nullptr) {
+                    throw std::runtime_error(
+                        "OpenGL PBO, CUDA bellegine eslenemedi."
+                    );
+                }
+
+                const cudaError_t copyResult = cudaMemcpy(
+                    mappedPbo,
+                    renderCanvas.get(),
+                    byteCanvasSize,
+                    cudaMemcpyDeviceToDevice
+                );
+
+                target.unmapAndRender();
+                checkCuda(copyResult, "cudaMemcpy(renderCanvas -> PBO)");
             }
-
-            const cudaError_t copyResult = cudaMemcpy(
-                mappedPbo,
-                renderCanvas.get(),
-                byteCanvasSize,
-                cudaMemcpyDeviceToDevice
-            );
-
-            target.unmapAndRender();
-            checkCuda(copyResult, "cudaMemcpy(renderCanvas -> PBO)");
             sircaUI.renderDrawData();
 
             if ((io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0) {

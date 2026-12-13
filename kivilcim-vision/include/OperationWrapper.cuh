@@ -71,6 +71,21 @@ public:
     static void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha);
     static void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode);
     static void convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels);
+    static void convertRgba8ToRgb(const unsigned char* d_rgba8, float* d_rgb, int width, int height, int rgbChannels);
+    static void convertRgbToRgba8KeepAlpha(const float* d_rgb, const unsigned char* d_alphaSource,
+                                           unsigned char* d_rgba8, int width, int height, int rgbChannels);
+    static void blendRgbByMask(float* d_adjusted, const float* d_original, const unsigned char* d_mask,
+                               int width, int height, int rgbChannels);
+    static void applyLightingRgba(float* d_rgba, int width, int height,
+                                  const float* d_shade, const float* d_specular, int lightWidth, int lightHeight,
+                                  float opacity);
+    static void scaleAlphaByMask(unsigned char* d_rgba8, const unsigned char* d_mask, int width, int height, bool keepOutside);
+    static void compositeOffsetRgba8(unsigned char* d_dst, const unsigned char* d_base, const unsigned char* d_floating,
+                                     int width, int height, int offsetX, int offsetY);
+
+    // Kenar maliyeti (Kernels/EdgeAnalysis.cu); manyetik kement kullanır
+    static void edgeCostMap(const float* d_rgb, int sourceWidth, int sourceHeight, int channels,
+                            float* d_cost, int costWidth, int costHeight);
 
     // Derinlik ipuçları (Kernels/DepthAnalysis.cu); kivilcim-depth kullanır
     static void depthFocusMeasure(const float* d_rgb, float* d_focus, int width, int height, int channels);
@@ -80,6 +95,9 @@ public:
                                  float focusWeight, float hazeWeight, float verticalWeight,
                                  bool bottomRowFirst);
     static void depthNormalizeRange(float* d_values, int count, float lowValue, float highValue);
+    static void depthJointBilateral(const float* d_depth, const float* d_guideRgb, float* d_out,
+                                    int width, int height, int guideChannels,
+                                    int radius, float sigmaSpatial, float sigmaColor);
     static void applyGaussianBlur5x5(const float* input, float* output, int width, int height, int channels);
     static void applySobelX(const float* input, float* output, int width, int height, int channels);
     static void applySobelY(const float* input, float* output, int width, int height, int channels);

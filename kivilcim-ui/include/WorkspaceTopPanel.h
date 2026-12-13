@@ -2,6 +2,7 @@
 
 #include "PreferencesPanel.h"
 #include "Data/WorkspaceStateData.h"
+#include "imgui.h"
 
 struct GLFWwindow;
 
@@ -13,6 +14,10 @@ public:
     bool render(Kdata::WorkspaceStateData* state, GLFWwindow* window, float displayWidth, unsigned int logoTextureId = 0);
 
     static float getPanelHeight();
+
+    // Barın sıcak alt tonu çizgisiz biçimde içeriğe erir. İçeriğin (tuvalin)
+    // üstüne, araç kutularının altına çizilir: top = içeriğin üst kenarı.
+    static void drawBottomFade(ImDrawList* drawList, float left, float right, float top);
     static void setSharedLogoTexture(unsigned int logoTextureId) {
         if (logoTextureId != 0) sharedLogoTextureId = logoTextureId;
     }

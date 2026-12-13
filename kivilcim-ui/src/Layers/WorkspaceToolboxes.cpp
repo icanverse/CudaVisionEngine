@@ -14,18 +14,19 @@ void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayW
     const unsigned int compositeTexture =
         state->project.proxyID != 0 ? state->project.proxyID : state->project.textureID;
 
-    // Tuval en önce çizilir; araç kutuları üstünde kalır.
-    canvasPanel.render(
-        state,
-        compositeTexture,
-        displayWidth,
-        displayHeight,
-        margin + QuickLeftToolbox::getPanelWidth(iconSide) + margin,        // sol araç paneli
-        margin + layersWidth + margin + rightToolboxWidth + margin,         // katmanlar + sağ araç paneli
-        margin + ToolboxUI::barHeight(iconSide) + margin,                   // Baz Bar + bağlam barı
-        margin
-    );
+    // Gizli araç çubuklarının yeri tuvalin serbest alanına katılır.
+    const Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
+    const bool rightColumn = toolbars.properties || toolbars.layers;
+    const float leftInset = margin + (toolbars.leftPanel ? QuickLeftToolbox::getPanelWidth(iconSide) + margin : 0.0f);
+    const float rightInset = margin + (rightColumn ? layersWidth + margin : 0.0f) +
+                             (toolbars.rightPanel ? rightToolboxWidth + margin : 0.0f);
+    const float topInset = margin + ((toolbars.baseBar || toolbars.contextBar) ? ToolboxUI::barHeight(iconSide) + margin : 0.0f);
 
-    rightToolbox.render(state, displayWidth - layersWidth - margin, displayHeight);
-    layersToolbox.render(state, displayWidth, displayHeight);
+    // Tuval en önce çizilir; araç kutuları üstünde kalır.
+    canvasPanel.render(state, compositeTexture, displayWidth, displayHeight, leftInset, rightInset, topInset, margin);
+
+    if (toolbars.rightPanel) {
+        rightToolbox.render(state, rightColumn ? displayWidth - layersWidth - margin : displayWidth, displayHeight);
+    }
+    if (toolbars.layers) layersToolbox.render(state, displayWidth, displayHeight);
 }

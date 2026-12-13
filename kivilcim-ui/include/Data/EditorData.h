@@ -10,6 +10,7 @@ namespace Kdata {
     enum class ExclusiveEditor {
         NONE,
         ISO_DEPTH,              // İzohips Derinlik Editörü
+        LIGHTING,               // Sanal Işık Editörü
         NODE_GRAPH,             // Düğüm Grafiği Editörü
         TEXT_EDITOR,            // Gelişmiş Metin Editörü
         SAVE_AS_DIALOG,         // Farklı Kaydet Modalı
@@ -31,6 +32,11 @@ namespace Kdata {
         int editingLayerId = -1;
     };
 
+    // Sanal ışık editörü: düzenlenen ışık katmanı (-1 = yeni katman)
+    struct LightingContext {
+        int editingLayerId = -1;
+    };
+
     // Çıktı ayarlarının verileri
     struct ExportContext {
         int format = 0;         // 0: PNG, 1: JPG, 2: KVLCM
@@ -46,10 +52,27 @@ namespace Kdata {
     // ==========================================
     // EDİTÖR YÖNETİCİSİ
     // ==========================================
+    // Çalışma alanındaki araç çubuklarının görünürlüğü (Katmanlar › Araç Çubukları).
+    struct ToolbarVisibility {
+        bool baseBar = true;        // sol üst: geri al, döndür, yakınlaştır, aynala
+        bool contextBar = true;     // Baz Bar'ın sağı: aktif araca göre bar
+        bool leftPanel = true;      // Sol Araç Paneli
+        bool rightPanel = true;     // Sağ Araç Paneli (ayarlar)
+        bool properties = true;     // Özellikler
+        bool layers = true;         // Katmanlar
+
+        void showAll() { *this = ToolbarVisibility{}; }
+        bool allVisible() const {
+            return baseBar && contextBar && leftPanel && rightPanel && properties && layers;
+        }
+    };
+
     struct EditorData {
         ExclusiveEditor activeEditor = ExclusiveEditor::NONE;
+        ToolbarVisibility toolbars;
 
         IsoDepthContext isoDepthCtx;
+        LightingContext lightingCtx;
         ExportContext exportCtx;
         NodeGraphContext nodeGraphCtx;
 

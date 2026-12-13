@@ -12,7 +12,8 @@ private:
 public:
     // showPreferences: ayarlar butonu bu bayragi acip kapatir.
     // themeToggleRequested: acik/koyu tema butonuna basildiginda true yapilir.
+    // closeRequested: kapat butonu pencereyi kendisi kapatmaz, karari MainUI verir.
     void render(GLFWwindow* window, float displayWidth, unsigned int logoTextureId,
-                bool& showPreferences, bool& themeToggleRequested);
+                bool& showPreferences, bool& themeToggleRequested, bool& closeRequested);
     float static getPanelHeight();
 };

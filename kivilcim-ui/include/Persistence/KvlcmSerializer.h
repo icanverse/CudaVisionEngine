@@ -6,10 +6,13 @@
 #include <sstream>
 #include <iostream>
 #include <algorithm> // string temizliği için
+#include <iomanip>
 
 #include "Data/LayerData.h"
 #include "Data/PreferenceData.h"
 #include "Data/ProjectData.h"
+#include "Data/RegionData.h"
+#include "Data/ToolData.h"
 
 namespace Kivilcim {
     class KvlcmSerializer {
@@ -303,11 +306,17 @@ namespace Kivilcim {
         // ==========================================
         // 3. PROJECT SNAPSHOT (BİNARY CHUNK MİMARİSİ)
         // ==========================================
-        static bool saveProjectData(const std::string& filepath, const Kdata::ProjectData& project, const Kdata::LayerData& layerData) {
+        // V2: katman türü, karışım, kilit, arka plan bilgisi ve çalışma alanı ayarları da yazılır.
+        // Katman içerikleri (piksel, derinlik) ayrı dosyalardadır (Kui::ProjectStore).
+        // crop: tahribatsız kırpma (CROP satırı). Ayar maskeleri L_ADJUSTMENT_MASK satırıyla
+        // ayarının hemen ardından yazılır: id yumuşatma şekilSayısı {işlem noktaSayısı x y ...}.
+        static bool saveProjectData(const std::string& filepath, const Kdata::ProjectData& project,
+                                    const Kdata::LayerData& layerData, const Kdata::AdjustmentContext& adjustments,
+                                    const Kdata::CropData* crop = nullptr) {
             std::ofstream file(filepath, std::ios::binary | std::ios::out);
             if (!file.is_open()) return false;
 
-            const char magic[8] = {'K','V','L','C','M','_','V','1'};
+            const char magic[8] = {'K','V','L','C','M','_','V','2'};
             file.write(magic, 8);
 
             std::stringstream meta;
@@ -320,6 +329,17 @@ namespace Kivilcim {
             meta << "BG_MODE: " << project.bgContentMode << "\n";
             meta << "PROJECT_META_END\n\n";
 
+            meta << "ADJUSTMENTS: " << adjustments.brightness << " " << adjustments.contrast << " "
+                 << adjustments.temperature << " " << adjustments.tint << " " << adjustments.hue << " "
+                 << adjustments.saturation << " " << adjustments.lightness << " " << adjustments.exposure << " "
+                 << adjustments.gamma << " " << adjustments.shadows << " " << adjustments.highlights << " "
+                 << adjustments.blur << " " << adjustments.sharpen << "\n\n";
+
+            if (crop != nullptr && crop->isCropped()) {
+                meta << std::setprecision(7) << "CROP: " << crop->left << " " << crop->top << " "
+                     << crop->right << " " << crop->bottom << "\n\n" << std::setprecision(6);
+            }
+
             meta << "LAYER_COUNT: " << layerData.layers.size() << "\n\n";
 
             for (const auto& layer : layerData.layers) {
@@ -329,7 +349,69 @@ namespace Kivilcim {
                 meta << "L_TYPE: " << static_cast<int>(layer.type) << "\n";
                 meta << "L_BLEND: " << static_cast<int>(layer.blendMode) << "\n";
                 meta << "L_VISIBLE: " << layer.isVisible << "\n";
+                meta << "L_LOCKED: " << layer.isLocked << "\n";
+                meta << "L_BACKGROUND: " << layer.isBackground << "\n";
                 meta << "L_OPACITY: " << layer.opacity << "\n";
+                for (const auto& adjustment : layer.adjustments) {
+                    const Kdata::AdjustmentContext& a = adjustment.params;
+                    meta << "L_ADJUSTMENT: " << adjustment.id << " " << static_cast<int>(adjustment.type) << " "
+                         << adjustment.isVisible << " "
+                         << a.brightness << " " << a.contrast << " " << a.temperature << " " << a.tint << " "
+                         << a.hue << " " << a.saturation << " " << a.lightness << " " << a.exposure << " "
+                         << a.gamma << " " << a.shadows << " " << a.highlights << " " << a.blur << " "
+                         << a.sharpen << "\n";
+                    if (adjustment.hasMask()) {
+                        meta << std::setprecision(7) << "L_ADJUSTMENT_MASK: " << adjustment.id << " "
+                             << adjustment.maskFeather << " " << adjustment.maskShapes.size();
+                        for (const Kutil::SelectionShape& shape : adjustment.maskShapes) {
+                            meta << " " << static_cast<int>(shape.operation) << " " << shape.points.size();
+                            for (const Kutil::RoiPoint& point : shape.points) meta << " " << point.x << " " << point.y;
+                        }
+                        meta << "\n" << std::setprecision(6);
+                    }
+                }
+                if (layer.type == Kdata::LayerType::TEXT) {
+                    // Metin katmanı: piksel hali kaydedilmez, açılışta yeniden üretilir.
+                    const Kdata::TextContent& text = layer.text;
+                    const Kdata::TextStyle& style = text.style;
+                    meta << std::setprecision(7) << "L_TEXT: " << text.x << " " << text.y << " " << style.fontSize << " "
+                         << style.color[0] << " " << style.color[1] << " " << style.color[2] << " " << style.color[3] << " "
+                         << static_cast<int>(style.alignment) << " " << style.isBold << " " << style.isItalic << " "
+                         << 0 << "\n";   // son alan eski fontIndex (uyumluluk)
+                    meta << "L_TEXT_STYLE: " << style.isUnderline << " " << style.isStrikethrough << " "
+                         << style.letterSpacing << " " << style.lineSpacing << " "
+                         << style.hasOutline << " " << style.outlineWidth << " " << style.outlineColor[0] << " "
+                         << style.outlineColor[1] << " " << style.outlineColor[2] << " " << style.outlineColor[3] << " "
+                         << style.hasShadow << " " << style.shadowOffsetX << " " << style.shadowOffsetY << " "
+                         << style.shadowBlur << " " << style.shadowColor[0] << " " << style.shadowColor[1] << " "
+                         << style.shadowColor[2] << " " << style.shadowColor[3] << "\n" << std::setprecision(6);
+                    if (!style.fontFamily.empty()) meta << "L_TEXT_FONT: " << style.fontFamily << "\n";
+                    std::string escaped;
+                    for (char c : text.text) {
+                        if (c == '\\') escaped += "\\\\";
+                        else if (c == '\n') escaped += "\\n";
+                        else if (c != '\r') escaped += c;
+                    }
+                    meta << "L_TEXT_CONTENT: " << escaped << "\n";
+                }
+                if (layer.type == Kdata::LayerType::LIGHT) {
+                    // Işık katmanı: ayarlar yazılır, aydınlatma açılışta yeniden üretilir.
+                    const Klight::LightingSettings& lighting = layer.lighting;
+                    meta << std::setprecision(7) << "L_LIGHT_DEPTH: " << layer.lightDepthLayerId << "\n";
+                    meta << "L_LIGHTING: " << lighting.ambientColor[0] << " " << lighting.ambientColor[1] << " "
+                         << lighting.ambientColor[2] << " " << lighting.ambientIntensity << " " << lighting.reliefHeight << " "
+                         << lighting.specularStrength << " " << lighting.shininess << " " << lighting.shadows << " "
+                         << lighting.shadowStrength << " " << lighting.shadowSoftness << " "
+                         << lighting.surfaceSmoothing << "\n";
+                    for (const Klight::LightSource& light : lighting.lights) {
+                        meta << "L_LIGHT_SOURCE: " << static_cast<int>(light.type) << " " << light.enabled << " "
+                             << light.color[0] << " " << light.color[1] << " " << light.color[2] << " " << light.intensity << " "
+                             << light.x << " " << light.y << " " << light.height << " " << light.radius << " "
+                             << light.azimuth << " " << light.elevation << " " << light.targetX << " " << light.targetY << " "
+                             << light.coneAngle << " " << light.coneSoftness << "\n";
+                    }
+                    meta << std::setprecision(6);
+                }
                 meta << "L_TRANSFORM: " << layer.transform.posX << " " << layer.transform.posY << " "
                                         << layer.transform.scaleX << " " << layer.transform.scaleY << " "
                                         << layer.transform.rotation << "\n";
@@ -358,13 +440,17 @@ namespace Kivilcim {
             return true;
         }
 
-        static bool loadProject(const std::string& filepath, Kdata::ProjectData& outProject, Kdata::LayerData& outLayerData) {
+        // V1 ve V2 okunur. outAdjustments verilirse V2'deki ayarlar yazılır.
+        static bool loadProject(const std::string& filepath, Kdata::ProjectData& outProject, Kdata::LayerData& outLayerData,
+                                Kdata::AdjustmentContext* outAdjustments = nullptr,
+                                Kdata::CropData* outCrop = nullptr) {
             std::ifstream file(filepath, std::ios::binary | std::ios::in);
             if (!file.is_open()) return false;
 
             char magic[8];
             file.read(magic, 8);
-            if (std::string(magic, 8) != "KVLCM_V1") return false;
+            const std::string version(magic, 8);
+            if (version != "KVLCM_V1" && version != "KVLCM_V2") return false;
 
             uint32_t metaSize = 0;
             file.read(reinterpret_cast<char*>(&metaSize), sizeof(uint32_t));
@@ -383,7 +469,19 @@ namespace Kivilcim {
                 trimLine(line);
                 if(line.empty()) continue;
 
-                if (line.find("CANVAS_W: ") == 0) outProject.projectWidth = std::stoi(line.substr(10));
+                if (line.find("ADJUSTMENTS: ") == 0 && outAdjustments != nullptr) {
+                    std::istringstream values(line.substr(13));
+                    Kdata::AdjustmentContext& a = *outAdjustments;
+                    values >> a.brightness >> a.contrast >> a.temperature >> a.tint >> a.hue >> a.saturation
+                           >> a.lightness >> a.exposure >> a.gamma >> a.shadows >> a.highlights >> a.blur >> a.sharpen;
+                }
+                else if (line.find("CROP: ") == 0 && outCrop != nullptr) {
+                    std::istringstream values(line.substr(6));
+                    Kdata::CropData crop;
+                    values >> crop.left >> crop.top >> crop.right >> crop.bottom;
+                    if (values && crop.right > crop.left && crop.bottom > crop.top) *outCrop = crop;
+                }
+                else if (line.find("CANVAS_W: ") == 0) outProject.projectWidth = std::stoi(line.substr(10));
                 else if (line.find("CANVAS_H: ") == 0) outProject.projectHeight = std::stoi(line.substr(10));
 
                 else if (line == "LAYER_BEGIN") {
@@ -398,6 +496,120 @@ namespace Kivilcim {
                     if (line.find("L_ID: ") == 0) tempLayer.id = std::stoi(line.substr(6));
                     else if (line.find("L_NAME: ") == 0) tempLayer.name = line.substr(8);
                     else if (line.find("L_OPACITY: ") == 0) tempLayer.opacity = std::stof(line.substr(11));
+                    else if (line.find("L_TYPE: ") == 0) tempLayer.type = static_cast<Kdata::LayerType>(std::stoi(line.substr(8)));
+                    else if (line.find("L_BLEND: ") == 0) tempLayer.blendMode = static_cast<Kdata::BlendMode>(std::stoi(line.substr(9)));
+                    else if (line.find("L_VISIBLE: ") == 0) tempLayer.isVisible = (line.substr(11) == "1");
+                    else if (line.find("L_LOCKED: ") == 0) tempLayer.isLocked = (line.substr(10) == "1");
+                    else if (line.find("L_BACKGROUND: ") == 0) tempLayer.isBackground = (line.substr(14) == "1");
+                    else if (line.find("L_ADJUSTMENT: ") == 0) {
+                        std::istringstream values(line.substr(14));
+                        Kdata::LayerAdjustment adjustment;
+                        int type = 0;
+                        int visible = 1;
+                        Kdata::AdjustmentContext& a = adjustment.params;
+                        values >> adjustment.id >> type >> visible
+                               >> a.brightness >> a.contrast >> a.temperature >> a.tint >> a.hue >> a.saturation
+                               >> a.lightness >> a.exposure >> a.gamma >> a.shadows >> a.highlights >> a.blur >> a.sharpen;
+                        adjustment.type = static_cast<Kdata::AdjustmentTool>(type);
+                        adjustment.isVisible = visible != 0;
+                        if (values) tempLayer.adjustments.push_back(adjustment);
+                    }
+                    else if (line.find("L_LIGHT_DEPTH: ") == 0) tempLayer.lightDepthLayerId = std::stoi(line.substr(15));
+                    else if (line.find("L_LIGHTING: ") == 0) {
+                        std::istringstream values(line.substr(12));
+                        Klight::LightingSettings& lighting = tempLayer.lighting;
+                        int shadows = 1;
+                        values >> lighting.ambientColor[0] >> lighting.ambientColor[1] >> lighting.ambientColor[2]
+                               >> lighting.ambientIntensity >> lighting.reliefHeight >> lighting.specularStrength
+                               >> lighting.shininess >> shadows >> lighting.shadowStrength >> lighting.shadowSoftness;
+                        values >> lighting.surfaceSmoothing;   // eski dosyalarda yok: varsayılan kalır
+                        lighting.shadows = shadows != 0;
+                    }
+                    else if (line.find("L_LIGHT_SOURCE: ") == 0) {
+                        std::istringstream values(line.substr(16));
+                        Klight::LightSource light;
+                        int type = 0, enabled = 1;
+                        values >> type >> enabled >> light.color[0] >> light.color[1] >> light.color[2] >> light.intensity
+                               >> light.x >> light.y >> light.height >> light.radius >> light.azimuth >> light.elevation
+                               >> light.targetX >> light.targetY >> light.coneAngle >> light.coneSoftness;
+                        light.type = static_cast<Klight::LightType>(type);
+                        light.enabled = enabled != 0;
+                        if (values || values.eof()) tempLayer.lighting.lights.push_back(light);
+                    }
+                    else if (line.find("L_TEXT: ") == 0) {
+                        std::istringstream values(line.substr(8));
+                        Kdata::TextContent& text = tempLayer.text;
+                        Kdata::TextStyle& style = text.style;
+                        int alignment = 0, bold = 0, italic = 0;
+                        values >> text.x >> text.y >> style.fontSize >> style.color[0] >> style.color[1] >> style.color[2]
+                               >> style.color[3] >> alignment >> bold >> italic;
+                        style.alignment = static_cast<Kdata::TextAlignment>(alignment);
+                        style.isBold = bold != 0;
+                        style.isItalic = italic != 0;
+                    }
+                    else if (line.find("L_TEXT_STYLE: ") == 0) {
+                        std::istringstream values(line.substr(14));
+                        Kdata::TextStyle& style = tempLayer.text.style;
+                        int underline = 0, strike = 0, outline = 0, shadow = 0;
+                        values >> underline >> strike >> style.letterSpacing >> style.lineSpacing
+                               >> outline >> style.outlineWidth >> style.outlineColor[0] >> style.outlineColor[1]
+                               >> style.outlineColor[2] >> style.outlineColor[3]
+                               >> shadow >> style.shadowOffsetX >> style.shadowOffsetY >> style.shadowBlur
+                               >> style.shadowColor[0] >> style.shadowColor[1] >> style.shadowColor[2] >> style.shadowColor[3];
+                        style.isUnderline = underline != 0;
+                        style.isStrikethrough = strike != 0;
+                        style.hasOutline = outline != 0;
+                        style.hasShadow = shadow != 0;
+                    }
+                    else if (line.rfind("L_TEXT_FONT:", 0) == 0) {
+                        tempLayer.text.style.fontFamily = line.size() > 13 ? line.substr(13) : std::string();
+                    }
+                    else if (line.rfind("L_TEXT_CONTENT:", 0) == 0) {
+                        // Satır sonu temizliğinden etkilenmemesi için ham satırdan ("L_TEXT_CONTENT: " sonrası) okunur.
+                        const std::string raw = line.size() > 16 ? line.substr(16) : std::string();
+                        std::string text;
+                        for (std::size_t i = 0; i < raw.size(); ++i) {
+                            if (raw[i] == '\\' && i + 1 < raw.size()) {
+                                text += raw[i + 1] == 'n' ? '\n' : raw[i + 1];
+                                ++i;
+                            } else {
+                                text += raw[i];
+                            }
+                        }
+                        tempLayer.text.text = text;
+                    }
+                    else if (line.find("L_ADJUSTMENT_MASK: ") == 0) {
+                        std::istringstream values(line.substr(19));
+                        int adjustmentId = 0;
+                        float feather = 0.0f;
+                        std::size_t shapeCount = 0;
+                        values >> adjustmentId >> feather >> shapeCount;
+
+                        std::vector<Kutil::SelectionShape> shapes;
+                        for (std::size_t s = 0; values && s < shapeCount; ++s) {
+                            int operation = 0;
+                            std::size_t pointCount = 0;
+                            values >> operation >> pointCount;
+                            Kutil::SelectionShape shape;
+                            shape.operation = static_cast<Kutil::SelectionOperation>(operation);
+                            for (std::size_t k = 0; values && k < pointCount; ++k) {
+                                Kutil::RoiPoint point;
+                                values >> point.x >> point.y;
+                                shape.points.push_back(point);
+                            }
+                            shapes.push_back(std::move(shape));
+                        }
+
+                        if (values || values.eof()) {
+                            for (Kdata::LayerAdjustment& adjustment : tempLayer.adjustments) {
+                                if (adjustment.id == adjustmentId) {
+                                    adjustment.maskShapes = std::move(shapes);
+                                    adjustment.maskFeather = feather;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     else if (line.find("MASK_ACTIVE: ") == 0) tempLayer.layerMask.isActive = (line.substr(13) == "1");
                     else if (line.find("MASK_BOUNDS: ") == 0) {
                         std::istringstream boundsStream(line.substr(13));

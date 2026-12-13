@@ -253,6 +253,14 @@ enum class Icon {
     Stop,
     Record,
     Gpu,
+
+    /// Metin Bicimi (genisletme)
+    Text_Font,
+    Text_Underline,
+    Text_Strike,
+    Text_Outline,
+    Text_Shadow,
+    Text_Spacing,
 };
 
 // Ikonun atlas icindeki UV dikdortgeni. Orijin texture'in ust-sol kosesidir.

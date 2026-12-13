@@ -1,6 +1,8 @@
 #include "Layers/QuickLayersToolbox.h"
 #include "Layers/QuickInspectorToolbox.h"
 #include "Layers/ToolboxIconButton.h"
+#include "Data/ToolRegistry.h"
+#include "Processing/LayerAdjustments.h"
 #include "Theme/SircaTheme.h"
 #include "imgui.h"
 
@@ -13,6 +15,8 @@
 namespace {
 
 constexpr float ROW_HEIGHT = 44.0f;
+constexpr float ADJUSTMENT_ROW_HEIGHT = 30.0f;
+constexpr float ADJUSTMENT_INDENT = 28.0f;
 constexpr float PROPERTIES_HEIGHT = 84.0f;
 
 const char* BLEND_MODE_NAMES[] = { "Normal", "Çarp", "Ekran", "Kaplama" };
@@ -25,7 +29,9 @@ bool canDelete(const Kdata::LayerData& layers) {
 }
 
 bool canDuplicate(const Kdata::LayerData& layers) {
-    return layers.hasActiveLayer() && layers.layers[layers.activeLayerIndex].type != Kdata::LayerType::DEPTH;
+    if (!layers.hasActiveLayer()) return false;
+    const Kdata::LayerType type = layers.layers[layers.activeLayerIndex].type;
+    return type != Kdata::LayerType::DEPTH && type != Kdata::LayerType::LIGHT;
 }
 
 bool canMove(const Kdata::LayerData& layers, int direction) {
@@ -39,6 +45,11 @@ bool canMove(const Kdata::LayerData& layers, int direction) {
 void openDepthEditor(Kdata::WorkspaceStateData* state, int layerId) {
     state->editors.isoDepthCtx.editingLayerId = layerId;
     state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
+}
+
+void openLightingEditor(Kdata::WorkspaceStateData* state, int layerId) {
+    state->editors.lightingCtx.editingLayerId = layerId;
+    state->editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
 }
 
 } // namespace
@@ -65,7 +76,8 @@ void QuickLayersToolbox::render(Kdata::WorkspaceStateData* state, float displayW
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
 
     const float panelWidth = getPanelWidth();
-    const float panelTop = getPanelTop();
+    // Özellikler gizliyse katmanlar sütunun tamamını kullanır.
+    const float panelTop = state->editors.toolbars.properties ? getPanelTop() : ToolboxUI::PANEL_MARGIN;
     const float requestedHeight = displayHeight - panelTop - ToolboxUI::PANEL_MARGIN;
     const float panelHeight = requestedHeight > 260.0f ? requestedHeight : 260.0f;
     const float iconSide = ToolboxUI::iconSide(displayHeight) - 2.0f;
@@ -153,8 +165,15 @@ void QuickLayersToolbox::renderLayerList(Kdata::WorkspaceStateData* state, float
         ImGui::TextDisabled("Henüz katman yok");
     } else {
         // En üstteki katman listede en üstte görünür.
+        // Katmanın ayarları hemen altında, girintili alt öğe olarak listelenir.
         for (int i = static_cast<int>(state->layers.layers.size()) - 1; i >= 0; --i) {
             renderLayerRow(state, i);
+            if (i >= static_cast<int>(state->layers.layers.size())) continue;   // satır içinde silindiyse
+            const int adjustmentCount = static_cast<int>(state->layers.layers[i].adjustments.size());
+            for (int a = 0; a < adjustmentCount; ++a) {
+                renderAdjustmentRow(state, i, a);
+                if (static_cast<int>(state->layers.layers[i].adjustments.size()) != adjustmentCount) break;
+            }
         }
     }
 
@@ -173,8 +192,12 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     Kdata::Layer& layer = state->layers.layers[layerIndex];
     ImGui::PushID(layer.id);
 
-    const bool selected = state->layers.activeLayerIndex == layerIndex;
+    // Katman, kendisi seçiliyse vurgulanır; ayarlarından biri seçiliyse daha hafif.
+    const bool selected = state->layers.activeLayerIndex == layerIndex && state->layers.activeAdjustmentId < 0;
+    const bool ownsSelection = state->layers.activeLayerIndex == layerIndex;
     const bool isDepth = layer.type == Kdata::LayerType::DEPTH;
+    const bool isLight = layer.type == Kdata::LayerType::LIGHT;
+    const bool hasSubtitle = isDepth || isLight;
 
     const float rowWidth = ImGui::GetContentRegionAvail().x;
     const ImVec2 rowMin = ImGui::GetCursorScreenPos();
@@ -183,7 +206,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     // Satırın tamamı seçim alanıdır; görünürlük ve kilit butonları üstüne biner.
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InvisibleButton("##LayerRowHit", ImVec2(rowWidth, ROW_HEIGHT))) {
-        state->layers.activeLayerIndex = layerIndex;
+        Kui::LayerAdjustments::selectLayer(*state, layerIndex);
     }
     const bool hovered = ImGui::IsItemHovered();
 
@@ -191,6 +214,8 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         if (isDepth) {
             openDepthEditor(state, layer.id);
+        } else if (isLight) {
+            openLightingEditor(state, layer.id);
         } else {
             beginRename(layer);
         }
@@ -198,8 +223,9 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
 
     // Sağ tık menüsü
     if (ImGui::BeginPopupContextItem("##LayerContext")) {
-        state->layers.activeLayerIndex = layerIndex;
+        Kui::LayerAdjustments::selectLayer(*state, layerIndex);
         if (isDepth && ImGui::MenuItem("Derinliği düzenle...")) openDepthEditor(state, layer.id);
+        if (isLight && ImGui::MenuItem("Işıkları düzenle...")) openLightingEditor(state, layer.id);
         if (ImGui::MenuItem("Yeniden adlandır")) beginRename(layer);
         if (ImGui::MenuItem("Çoğalt", nullptr, false, canDuplicate(state->layers))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
@@ -214,6 +240,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const ImVec4 rowColor = selected ? palette.layerRowSelected
                           : (hovered ? palette.surfaceHover : palette.layerRow);
+    (void)ownsSelection;
     drawList->AddRectFilled(rowMin, rowMax, Kui::SircaTheme::u32(rowColor), 6.0f);
     drawList->AddRect(rowMin, rowMax,
                       Kui::SircaTheme::u32(selected ? Kui::SircaTheme::withAlpha(palette.accent, 0.8f) : palette.border),
@@ -244,6 +271,13 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         ToolboxUI::drawIcon(drawList, Icon::Depth_Map,
                             ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
                             ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 235));
+    } else if (isLight) {
+        drawList->AddRectFilledMultiColor(thumbMin, thumbMax,
+                                          IM_COL32(255, 214, 140, 255), IM_COL32(255, 150, 60, 255),
+                                          IM_COL32(60, 30, 10, 255), IM_COL32(120, 60, 20, 255));
+        ToolboxUI::drawIcon(drawList, Icon::Light,
+                            ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
+                            ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 240));
     } else if (layer.thumbnailTextureID != 0) {
         drawList->AddImage(
             (ImTextureID)(intptr_t)layer.thumbnailTextureID,
@@ -287,7 +321,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     } else {
         Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
         const ImVec4 nameColor = layer.isVisible ? palette.text : palette.textFaint;
-        const float textY = rowMin.y + (ROW_HEIGHT - ImGui::GetTextLineHeight()) * 0.5f - (isDepth ? 7.0f : 0.0f);
+        const float textY = rowMin.y + (ROW_HEIGHT - ImGui::GetTextLineHeight()) * 0.5f - (hasSubtitle ? 7.0f : 0.0f);
         drawList->PushClipRect(ImVec2(nameLeft, rowMin.y), ImVec2(nameRight, rowMax.y), true);
         drawList->AddText(ImVec2(nameLeft, textY), Kui::SircaTheme::u32(nameColor), layer.name.c_str());
         Kui::SircaTheme::popFont();
@@ -296,6 +330,11 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
             drawList->AddText(ImVec2(nameLeft, textY + 18.0f), Kui::SircaTheme::u32(palette.textFaint),
                               "Işıklandırma verisi · çift tık: düzenle");
+            Kui::SircaTheme::popFont();
+        } else if (isLight) {
+            Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+            const std::string subtitle = std::to_string(layer.lighting.lights.size()) + " ışık · çift tık: düzenle";
+            drawList->AddText(ImVec2(nameLeft, textY + 18.0f), Kui::SircaTheme::u32(palette.textFaint), subtitle.c_str());
             Kui::SircaTheme::popFont();
         }
         drawList->PopClipRect();
@@ -314,6 +353,120 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     ImGui::SetCursorScreenPos(ImVec2(rowMin.x, rowMax.y + 4.0f));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
     ImGui::PopID();
+}
+
+void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, int layerIndex, int adjustmentIndex) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    Kdata::Layer& layer = state->layers.layers[layerIndex];
+    Kdata::LayerAdjustment& adjustment = layer.adjustments[adjustmentIndex];
+    ImGui::PushID(layer.id);
+    ImGui::PushID(adjustment.id + 100000);
+
+    const bool selected = state->layers.activeLayerIndex == layerIndex &&
+                          state->layers.activeAdjustmentId == adjustment.id;
+
+    const float fullWidth = ImGui::GetContentRegionAvail().x;
+    const ImVec2 lineStart = ImGui::GetCursorScreenPos();
+    const ImVec2 rowMin(lineStart.x + ADJUSTMENT_INDENT, lineStart.y - 2.0f);
+    const ImVec2 rowMax(lineStart.x + fullWidth, rowMin.y + ADJUSTMENT_ROW_HEIGHT);
+
+    ImGui::SetCursorScreenPos(rowMin);
+    ImGui::SetNextItemAllowOverlap();
+    if (ImGui::InvisibleButton("##AdjustmentRowHit", ImVec2(rowMax.x - rowMin.x, ADJUSTMENT_ROW_HEIGHT))) {
+        Kui::LayerAdjustments::select(*state, layerIndex, adjustment.id);
+    }
+    const bool hovered = ImGui::IsItemHovered();
+
+    if (ImGui::BeginPopupContextItem("##AdjustmentContext")) {
+        Kui::LayerAdjustments::select(*state, layerIndex, adjustment.id);
+        if (ImGui::MenuItem(adjustment.isVisible ? "Gizle" : "Göster")) adjustment.isVisible = !adjustment.isVisible;
+        if (ImGui::MenuItem("Sıfırla")) Kui::LayerAdjustments::reset(adjustment);
+        ImGui::Separator();
+        const bool remove = ImGui::MenuItem("Sil", nullptr, false, !layer.isLocked);
+        ImGui::EndPopup();
+        if (remove) {
+            Kui::LayerAdjustments::removeActive(*state);
+            ImGui::PopID();
+            ImGui::PopID();
+            return;
+        }
+    }
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+    // Katmana bağlayan ağaç çizgisi
+    const float connectorX = lineStart.x + ADJUSTMENT_INDENT * 0.5f;
+    drawList->AddLine(ImVec2(connectorX, rowMin.y - 4.0f), ImVec2(connectorX, rowMin.y + ADJUSTMENT_ROW_HEIGHT * 0.5f),
+                      Kui::SircaTheme::u32(palette.borderStrong));
+    drawList->AddLine(ImVec2(connectorX, rowMin.y + ADJUSTMENT_ROW_HEIGHT * 0.5f),
+                      ImVec2(rowMin.x - 2.0f, rowMin.y + ADJUSTMENT_ROW_HEIGHT * 0.5f),
+                      Kui::SircaTheme::u32(palette.borderStrong));
+
+    const ImVec4 rowColor = selected ? palette.layerRowSelected : (hovered ? palette.surfaceHover : palette.layerRow);
+    drawList->AddRectFilled(rowMin, rowMax, Kui::SircaTheme::u32(rowColor), 5.0f);
+    drawList->AddRect(rowMin, rowMax,
+                      Kui::SircaTheme::u32(selected ? Kui::SircaTheme::withAlpha(palette.accent, 0.8f) : palette.border), 5.0f);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 3.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+    // Görünürlük
+    const float smallIcon = 15.0f;
+    const float smallButton = smallIcon + 6.0f;
+    ImGui::SetCursorScreenPos(ImVec2(rowMin.x + 4.0f, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - smallButton) * 0.5f));
+    if (ToolboxUI::toolButton("AdjVisible##Adj", adjustment.isVisible ? Icon::Visible : Icon::Hidden,
+                              smallIcon, false, adjustment.isVisible ? "Ayarı gizle" : "Ayarı göster")) {
+        adjustment.isVisible = !adjustment.isVisible;
+    }
+
+    // Tür ikonu ve adı
+    const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(adjustment.type);
+    const float iconLeft = rowMin.x + 4.0f + smallButton + 6.0f;
+    const float iconSide = 16.0f;
+    if (info != nullptr) {
+        ToolboxUI::drawIcon(drawList, info->icon,
+                            ImVec2(iconLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - iconSide) * 0.5f),
+                            ImVec2(iconLeft + iconSide, rowMin.y + (ADJUSTMENT_ROW_HEIGHT + iconSide) * 0.5f),
+                            Kui::SircaTheme::u32(adjustment.isVisible ? palette.accent : palette.textFaint));
+    }
+
+    const float nameLeft = iconLeft + iconSide + 8.0f;
+    float nameRight = rowMax.x - smallButton - 10.0f;
+
+    // Maskeli ayar (yalnızca seçimde etkili): sil butonunun solunda maske rozeti
+    if (adjustment.hasMask()) {
+        const float maskSide = 14.0f;
+        const float maskLeft = nameRight - maskSide;
+        const ImVec2 maskMin(maskLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - maskSide) * 0.5f);
+        const ImVec2 maskMax(maskLeft + maskSide, maskMin.y + maskSide);
+        ToolboxUI::drawIcon(drawList, Icon::Mask, maskMin, maskMax, Kui::SircaTheme::u32(palette.textMuted));
+        if (ImGui::IsMouseHoveringRect(maskMin, maskMax)) ImGui::SetTooltip("Seçimle maskeli: yalnızca seçili alanda etkili");
+        nameRight = maskLeft - 6.0f;
+    }
+    drawList->PushClipRect(ImVec2(nameLeft, rowMin.y), ImVec2(nameRight, rowMax.y), true);
+    drawList->AddText(ImVec2(nameLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - ImGui::GetTextLineHeight()) * 0.5f),
+                      Kui::SircaTheme::u32(adjustment.isVisible ? palette.text : palette.textFaint),
+                      info != nullptr ? info->tooltip.c_str() : "Ayar");
+    drawList->PopClipRect();
+
+    // Sil
+    bool removed = false;
+    ImGui::SetCursorScreenPos(ImVec2(rowMax.x - smallButton - 4.0f, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - smallButton) * 0.5f));
+    ImGui::BeginDisabled(layer.isLocked);
+    if (ToolboxUI::toolButton("AdjRemove##Adj", Icon::Remove, smallIcon, false, "Ayarı sil")) {
+        Kui::LayerAdjustments::select(*state, layerIndex, adjustment.id);
+        removed = Kui::LayerAdjustments::removeActive(*state);
+    }
+    ImGui::EndDisabled();
+
+    ImGui::PopStyleVar(3);
+
+    ImGui::SetCursorScreenPos(ImVec2(lineStart.x, rowMax.y + 4.0f));
+    ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    ImGui::PopID();
+    ImGui::PopID();
+    (void)removed;
 }
 
 void QuickLayersToolbox::renderLayerProperties(Kdata::WorkspaceStateData* state) {

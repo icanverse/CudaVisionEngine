@@ -30,6 +30,7 @@ Modüllerin ayrıntılı kullanım belgeleri için [README](README.md) ve
 | 1 | `kivilcim-io` | Dış dünya ile motor arasındaki sınır: STB, FFmpeg demux, NVDEC decode, `.obj` / `.kvlcm` parse, network stream. |
 | 2 | `kivilcim-vision` | Görüntü/video CUDA kernel'ları ve zincirlenebilir işlem arayüzü (`EngineFactory`). |
 | 2½ | `kivilcim-depth` | Eklenti: Fiziksel Katman motoru — tek görüntüden derinlik tahmini, izohips çıkarma, izohips/alanlardan derinlik üretme. UI içermez. |
+| 2½ | `kivilcim-lighting` | Eklenti: Sanal ışıklandırma — derinlikten normal, dağınık + parlama, derinlikten düşen gölgeler (`Klight`). UI içermez. |
 | 2 | `kivilcim-graphics` | Sahne, ray tracer/renderer, shader, parçacık sistemi, CUDA–OpenGL texture köprüsü. |
 | 3 | `kivilcim-ui` | ImGui tabanlı **Sırça** arayüzü ve ana uygulama (`CudaVisionEngine`). Opsiyoneldir. |
 | — | `kivilcim-test` | Arayüzden bağımsız benchmark ve test hedefleri. |
@@ -79,13 +80,20 @@ CudaVisionEngine/
 │   │   └── SceneDescription.h  # IO ve Graphics arasında ortak sahne planı
 │   └── src/Cuda/
 │
-├── kivilcim-utility/           # Kutil: ROI ve seçim yardımcıları
-│   ├── include/Roi/            # RoiRect.h, RoiPolygon.h
-│   └── src/Roi/
+├── kivilcim-utility/           # Kutil: ROI, seçim maskesi, tuval dönüşümü
+│   ├── include/Roi/            # RoiRect.h, RoiPolygon.h, LiveWire.h (manyetik kement yol bulucu)
+│   ├── include/Mask/           # SelectionShape.h (normalize şekil + işlem), SelectionMask.h (GPU maske)
+│   ├── include/Transform/      # CanvasTransform.h (ekran ↔ görüntü ↔ normalize ↔ kaynak)
+│   ├── include/Paint/          # BrushStroke.h (GPU fırça / silgi vuruşu)
+│   └── src/Roi/, src/Mask/ (SelectionMask.cu, MaskMath.cuh), src/Transform/, src/Paint/ (BrushStroke.cu, PaintMath.cuh)
+│
+├── kivilcim-lighting/          # Klight: Sanal ışıklandırma (eklenti)
+│   ├── include/Lighting/       # LightTypes.h (ışık ve katman ayarları), LightingRenderer.h (GPU)
+│   └── src/Lighting/           # LightingRenderer.cu, LightingMath.cuh (host+device, CPU'da test edilir)
 │
 ├── kivilcim-depth/             # Kdepth: Fiziksel Katman motoru (eklenti)
 │   ├── include/Depth/          # DepthMap, DepthEstimator, HeuristicDepthEstimator, ContourExtractor,
-│   │                           # DepthSynthesizer, DepthLayerDocument, DepthShapes, DepthPalette
+│   │                           # ContourTopology, DepthSynthesizer, DepthLayerDocument, DepthShapes, DepthPalette
 │   └── src/Depth/
 │
 ├── kivilcim-io/
@@ -124,14 +132,19 @@ CudaVisionEngine/
 │   ├── include/
 │   │   ├── MainUI.h                         # Uygulama kabuğu: modlar, paneller, callback köprüleri
 │   │   ├── w_TopPanel.h, w_LeftPanel.h,
-│   │   │   w_RightPanel.h, w_BackgroundPanel.h   # Başlangıç ekranı panelleri (w_ = window)
+│   │   │   w_RightPanel.h, w_BackgroundPanel.h,
+│   │   │   w_NotchPanel.h                   # Başlangıç ekranı panelleri ve çentik (w_ = window)
 │   │   ├── Workspace.h, WorkspaceTopPanel.h, CanvasPanel.h   # Düzenleme (çalışma alanı) modu
 │   │   ├── PreferencesPanel.h
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h
-│   │   ├── Tools/              # Gelişmiş editörler (DepthLayerEditor.h: Fiziksel Katman oluşturucu)
+│   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman); tuval araçları: SelectionTool, CropTool,
+│   │   │                       # TextTool, MagneticLassoTool
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
-│   │   ├── Persistence/        # KvlcmSerializer.h (proje / tercih kaydı), AppPaths.h (kullanıcı klasörleri), ThumbnailCache.h
-│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h
+│   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, ProjectStore.h (çalışma alanı kaydı)
+│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h, WorkspaceHistory.h,
+│   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
+│   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h + TextRasterizer.h (metin katmanı),
+│   │   │                       # ClipboardPipeline.h (kopyala / kes / yapıştır / taşı), MagneticLassoPipeline.h
 │   │   ├── Theme/              # SircaTheme.h: fontlar, açık/koyu palet, stil profilleri
 │   │   ├── AssetsManager/      # IconManager.h, IconAtlasLayout.h (üretilmiş)
 │   │   └── ImGUI/              # Dear ImGui kaynakları ve backends/ (dokunulmaz)
@@ -152,9 +165,10 @@ CudaVisionEngine/
 | `kivilcim-utility` | STATIC | `kivilcim-core` |
 | `kivilcim-vision` | STATIC | `kivilcim-core`, `CUDA::cudart` |
 | `kivilcim-depth` | STATIC | `kivilcim-core`, `kivilcim-utility`, `kivilcim-vision`, `CUDA::cudart` |
+| `kivilcim-lighting` | STATIC | `kivilcim-core`, `CUDA::cudart` |
 | `kivilcim-io` | STATIC | `kivilcim-core`, `glfw`, `OpenGL::GL`, `CUDA::cuda_driver`, `nvcuvid`, FFmpeg |
 | `kivilcim-graphics` | STATIC | `kivilcim-vision`, `kivilcim-io`, `OpenGL::GL`, `glfw` |
-| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, depth, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
+| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, depth, lighting, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
 | `kivilcim-benchmark` | EXE (`kivilcim-test/`) | `kivilcim-vision`, `kivilcim-io`, `CUDA::cudart` |
 
 ```text
@@ -163,9 +177,10 @@ kivilcim-core
 ├── kivilcim-vision    (ROI gerektiğinde → utility)
 ├── kivilcim-io
 ├── kivilcim-graphics  (→ vision, io)
-└── kivilcim-depth     (→ utility, vision)
+├── kivilcim-depth     (→ utility, vision)
+└── kivilcim-lighting  (→ core; derinliği UI'dan alır)
 
-kivilcim-ui   → core + utility + depth + vision + io + graphics
+kivilcim-ui   → core + utility + depth + lighting + vision + io + graphics
 kivilcim-test → ihtiyaç duyduğu alt modüller (UI'a bağlanmaz)
 ```
 
@@ -278,6 +293,11 @@ EngineFactory& EngineFactory::applySharpen() {
 
 ### Başlangıç ekranı ilkeleri
 
+- Proje kartında tıklama alanları çakışmaz: hover'da eylem şeridi görünürken
+  kartın görünmez butonu yalnızca şeridin üstünü kaplar, şerit yalnızca
+  butonlarındır. Hover animasyonludur (`tileHover`): gölge, alt gradyan, vurgu
+  kenarı ve yuvarlak şerit butonları birlikte belirir.
+
 Başlangıç ekranı (`TopPanel`, `LeftPanel`, `RightPanel`, `BackgroundPanel`)
 kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmıştır. Yeni
 özellik eklenirken bu ilkeler korunur:
@@ -296,6 +316,40 @@ kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmışt�
   edilir (GLFW drop callback'i `MainUI` içinde toplanır).
 - Paneller pencere boyutuna göre yerleşir; sabit genişlik yalnızca sağ panelde
   (`RightPanel::getPanelWidth()`) tanımlıdır, sol panel kalan alanı kullanır.
+
+### Pencere akışı: başlangıç ekranı, çalışma alanı, çentik
+
+- Başlangıç ekranı uygulamanın ana GLFW penceresidir; çalışma alanı ImGui'nin
+  açtığı ikinci bir işletim sistemi penceresidir (`NoAutoMerge`).
+- Proje açılınca ana pencere gizlenir (`MainUI::hideStartScreen`) ve yerine
+  `NotchPanel` (`w_NotchPanel`) gelir: çalışma alanının bulunduğu ekranın üst
+  ortasına yapışık, alt köşeleri yuvarlak, her zaman üstte, görev çubuğunda
+  görünmeyen ince bir pencere. Logo, açık proje adı ve "Ana ekrana dön" butonu
+  taşır; üzerine gelinince aşağı genişleyip son projeleri listeler. Windows'ta
+  pencere şekli `SetWindowRgn` ile kırpılır.
+- Başlangıç ekranı gizliyken paneller ve arka plan sahnesi (kıvılcımlar) çizilmez.
+- "Ana ekrana dön" başlangıç ekranını geri açar, çalışma alanı açık kalır; odak
+  çalışma alanına geçince ekran yeniden çentiğe küçülür. Başka proje seçilirse
+  açık olanın değişiklikleri önce kaydedilir.
+- Çalışma alanı kapatılınca başlangıç ekranı geri açılır.
+- Başlangıç ekranının ✕ butonu ve Alt+F4 pencereyi doğrudan kapatmaz
+  (`TopPanel` yalnızca `closeRequested` bildirir, kapatma geri çağrısı
+  `glfwSetWindowShouldClose`'u geri alır). Çalışma alanı açıksa onay sorulur:
+  "Kaydet ve kapat" çalışma alanını kaydedip uygulamayı kapatır.
+- Tercihler penceresi açıldığı yüzeyin (`hostViewportId`) ortasına yerleşir.
+  Başlangıç ekranında onun içinde açılır; çalışma alanından açılınca kendi
+  işletim sistemi penceresini alır (`NoAutoMerge`) ve öne getirilir. Başka bir
+  pencerenin görünümüne `SetNextWindowViewport` ile kilitlenen pencere ImGui
+  tarafından ikinci karede odaksız ayrı bir pencereye taşınır ve arkada kalır.
+- Geçişler animasyonludur (`MainUI::updateStartScreenTransition`): başlangıç
+  penceresi solarak çentiğin yerine küçülür (`NotchPanel::restingRect`),
+  çentik pencere yaklaşınca belirir; dönüşte çentik geri çekilir, pencere
+  oradan büyüyerek açılır. Büyütülmüş pencere animasyon için normal boyuta
+  alınır, dönüşte yeniden büyütülür. Animasyon sırasında başlangıç ekranı
+  girdi almaz; pencere çok daraldığında yalnızca arka plan sahnesi çizilir.
+- Çalışma alanı penceresi görünmez açılıp belirir (`Platform_ShowWindow`
+  sarmalanır, ilk gösterimde opaklık 0), kapanırken solar; asıl kapanış
+  solma bitince yapılır.
 
 ### Çalışma alanı yerleşimi
 
@@ -328,8 +382,14 @@ kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmışt�
 - **Sol Araç Paneli** (`QuickLeftToolbox`) ana araçları listeler; alt seçimler
   (silgi, şekil türü) bağlam barında yapılır ve sol panelde ana araç seçili
   görünür (`QuickLeftToolbox::isToolActive`).
-- **Sağ Araç Paneli** (`QuickRightToolbox`) ayar araçlarını listeler; seçilen
-  ayarın kaydırıcıları `QuickInspectorToolbox` içinde açılır.
+- **Sağ Araç Paneli** (`QuickRightToolbox`) ayar araçlarını listeler. Bir ayara
+  basmak onu seçili katmana alt öğe olarak ekler (aynı türden varsa onu seçer);
+  kaydırıcıları `QuickInspectorToolbox` içinde açılır. Fiziksel veya kilitli
+  katmanda ayar butonları pasiftir.
+- **Üst bar menüleri** barın altından `MENU_POPUP_GAP` kadar boşlukla açılır,
+  bar gradyanını kesmez; yuvarlatılmış köşe, ince kenar ve vurgu renkli hover
+  `pushMenuStyle()` / `popMenuStyle()` ile verilir. Yeni menü bu ikilinin
+  arasına yazılır.
 - Ölçüler `ToolboxUI` (`Layers/ToolboxIconButton.h`) içindedir:
   `PANEL_MARGIN`, `iconSide()`, `buttonSide()`, `barHeight()`. Tuvalin kenar
   boşlukları `WorkspaceToolboxes` tarafından bu değerlerden hesaplanır;
@@ -378,12 +438,20 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 - `Kui::AdjustmentPipeline` (`Processing/`) proje açılınca görseli bir kez
   okur, uzun kenarı ≤ 2048 px'lik proxy'ye küçültür
   (`TextureUtility::loadFittedPixels`) ve RGB bayt halini VRAM'de saklar.
-- `AdjustmentContext` değiştiği karede zincir bu değişmeyen proxy'den yeniden
-  çalışır ve sonucu `CudaDynamicTexture::updateFromDeviceData` ile doğrudan
-  GL dokusuna yazar (CPU kopyası yok). Değişmediyse hiçbir şey yapmaz.
-- Zincir sırası: RGB (pozlama → sıcaklık → ton → parlaklık → kontrast →
-  gölge/ışık → gama) → HSV (ton açısı → doygunluk → açıklık) → RGB
-  (bulanıklık → netlik). Etkisiz değerdeki adımlar atlanır.
+- Ayarlar katmana aittir: `Kdata::Layer::adjustments` (`LayerAdjustment`: id,
+  tür, `AdjustmentContext`, görünürlük). Katmanlar panelinde katmanın altında
+  girintili alt öğe olarak, uygulama sırasıyla listelenir. Seçim
+  `LayerData::activeAdjustmentId` ile tutulur; işlemler
+  `Kui::LayerAdjustments` (`Processing/LayerAdjustments.h`) üzerinden yapılır.
+- Fiziksel (DEPTH) katmana ayar eklenmez; kilitli katmana da eklenmez.
+- Arka planın ayarları değişmeyen proxy'den, piksel katmanının ayarları kendi
+  RGBA içeriğinden (RGB'ye çevir → zincir → alfa korunarak geri yaz) çalışır.
+  Her katmanın sonucu, ayar imzası ve içerik revizyonuyla önbelleklenir;
+  değişmeyen katman yeniden işlenmez. Sonuç `CudaDynamicTexture::updateFromDeviceData`
+  ile doğrudan GL dokusuna yazılır (CPU kopyası yok).
+- Her alt öğe kendi türünün adımlarını uygular: pozlama/gama, sıcaklık/ton,
+  parlaklık/kontrast, gölge/ışık (RGB); ton açısı/doygunluk/açıklık (HSV);
+  bulanıklık/netlik (RGB). Etkisiz değerdeki adımlar atlanır.
 - Işık ayarları (parlaklık, kontrast, gölge/ışık, gama) `*Rgb` sürümleriyle
   yapılır. HSV sürümleri yalnızca V'yi değiştirdiği için siyaha yakın
   piksellerde kararsız S/H değerlerini renkli gürültüye çevirir; HSV yalnızca
@@ -405,12 +473,196 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 - Kurallar: arka plan her zaman en alttadır, silinemez ve taşınamaz; kilitli
   katman silinmez ve taşınmaz; fiziksel katman şimdilik çoğaltılamaz.
 - Birleştirme: `AdjustmentPipeline` ayarlanmış arka planı RGBA tampona alır,
-  görünür piksel katmanlarını alttan üste opaklık ve karışım moduyla
-  (`Kernels/LayerComposite.cu`) bindirir ve dokuya yazar. Ayarlar değişirse zincir,
-  yalnızca katmanlar değişirse yalnızca birleştirme yeniden çalışır.
+  görünür piksel katmanlarını (kendi ayarları uygulanmış halleriyle) alttan üste
+  opaklık ve karışım moduyla (`Kernels/LayerComposite.cu`) bindirir ve dokuya
+  yazar. Yalnızca ayarı ya da içeriği değişen katman yeniden işlenir.
+- Arka plan çoğaltılırsa kopya ayarlanmış görüntüyü taşır, ayarları kopyalanmaz;
+  piksel katmanı çoğaltılırsa ayarları yeni kimliklerle kopyalanır.
 - Fiziksel (DEPTH) katmanlar birleştirmeye girmez ve tuvalde görünmez.
+- İçerikler `shared_ptr` ile tutulur; silinen katmanın içeriği geçmiş adımı onu
+  tuttuğu sürece bellekte kalır. Piksel içeriği bugün değişmez (fırça yok);
+  fırça eklendiğinde yazma öncesi kopyalama (copy-on-write) gerekir.
+
+### Geri al / yinele
+
+- `Kui::WorkspaceHistory` adımları otomatik kaydeder: her karenin sonunda
+  durum (ayarlar, katman tanımları, içerik imzası) son adımdan farklıysa ve
+  `ImGui::IsAnyItemActive()` false ise yeni adım eklenir. Kaydırıcı sürükleme,
+  ad yazma gibi işlemler bırakılınca tek adım olur. Katman seçimi adım değildir.
+- Adım içeriği kopyalamaz: piksel tamponları ve derinlik belgeleri paylaşımlıdır,
+  derinlik belgesinin durumu `Kdepth::DepthDocumentState` olarak saklanır
+  (hatlar, alanlar, ayarlar ve paylaşımlı, değişmez taban).
+- En fazla 50 adım. Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), Baz Bar ve Düzen menüsü.
+- Fiziksel Katman editörü açıkken kayıt askıdadır; editörün kendi geçmişi
+  vardır, "Vazgeç" belgeyi açılıştaki haline döndürür, "Tamam" tüm oturumu tek
+  adım yapar.
+- Seçim (`SelectionData::shapes`), kırpma (`CropData`) ve ayar maskeleri de
+  adım karşılaştırmasına girer; seçim değişiklikleri geri alınabilir.
+- Yeni bir değişiklik türü eklenirken: veri `WorkspaceStateData` veya
+  `LayerStack` içinde olmalı ve `WorkspaceHistory` karşılaştırmasına girmelidir.
+
+### Çalışma alanı kaydı
+
+- `Kui::ProjectStore`, `<proje klasörü>/kivilcim_<id>/` altına yazar:
+  `proje.kvlcm` (KVLCM_V2: katman tanımları ve her katmanın `L_ADJUSTMENT:`
+  satırları, maskeli ayarların `L_ADJUSTMENT_MASK:` satırı, kırpma için `CROP:`;
+  eski kayıtlardaki genel `ADJUSTMENTS` satırı açılışta arka planın alt
+  öğelerine taşınır), `katman_<id>.png`
+  (piksel katmanları, proxy boyutunda) ve `derinlik_<id>.kdepth`
+  (`DepthLayerDocument::save`: hatlar, alanlar, 16 bit taban).
+- Kayıt: Ctrl+S, Dosya › Kaydet, kaydedilmemiş değişiklik varken çalışma alanı
+  kapanırken (uygulama kapanışı dahil) otomatik. Proje açılınca kayıt varsa
+  geri yüklenir; görsel boyutu değiştiyse piksel katmanları ölçeklenir,
+  fiziksel katman boyutu uymazsa yüklenmez.
+
+### Tuval
+
+- Tuval kenarsızdır ve çalışma alanının tamamını kaplar; zemin çalışma alanı
+  penceresinin gradyanıdır. Görüntü araç kutularının bıraktığı serbest alana
+  sığdırılır ve ortalanır (`CanvasPanel::render` içindeki insets). Izgara
+  serbest alanda tam görünür, dışına doğru 96 px boyunca söner; araç
+  kutularının altında ve pencere kenarlarında çizgi kalmaz.
+- Proje adı, yakınlaştırma, görünen boyut ve araca göre ipucu alt ortadaki
+  bilgi hapındadır (dar alanda ipucu, daha darda hap gizlenir).
+- Üst bar koyudan (üst) sıcak tona (alt) geçer; alt kenarda çizgi yoktur, sıcak
+  ton `WorkspaceTopPanel::drawBottomFade` ile tuvalin üstüne erir (araç
+  kutuları bunun da üstündedir).
+
+### Araç çubukları ve Özellikler paneli
+
+- Katmanlar › Araç Çubukları tüm çubukları listeler (`Kdata::ToolbarVisibility`):
+  Baz Bar, bağlam barı, Sol / Sağ Araç Paneli, Özellikler, Katmanlar; "Tümünü
+  göster". Gizlenen çubuğun yeri tuvalin serbest alanına katılır; Özellikler
+  gizliyse Katmanlar sütunun tamamını kullanır. Görünürlük oturum boyunca tutulur.
+- Özellikler paneli aktif aracın seçeneklerini büyük haliyle gösterir. Fırça,
+  metin ve şekilde ortada büyük renk çarkı (`ColorPicker`, alfa çubuğu =
+  opaklık), yanında dikey kaydırıcılar (boyut, sertlik / opaklık / kalınlık),
+  altında hazır renkler ve mod butonları. Seçim ve kırpmada bar seçenekleri
+  ve eylem butonları. Bar ile panel aynı `Kdata` bağlamını düzenler.
+
+### Fırça ve silgi
+
+- Tuval yalnızca vuruş noktalarını `Kdata::CanvasStroke`'a (normalize) yazar;
+  `Kui::PaintPipeline` aynı karede tüketir. Hedef seçili piksel katmanıdır;
+  arka plan / fiziksel / metin katmanı seçiliyse fırça üstüne yeni piksel
+  katmanı açar, silgi yalnızca piksel katmanında çalışır, kilitli katmana
+  boyanmaz. Seçim varsa boya yalnızca seçimin içine (yumuşatmasıyla) düşer.
+- `Kutil::BrushStroke` vuruşu kapsüllerin (ardışık noktalar arası yuvarlak
+  uçlu çizgi) en büyük kapsaması olarak biriktirir: izler üst üste binip
+  koyulaşmaz, hızlı harekette boşluk kalmaz. Değişen bölge her noktada vuruş
+  öncesi içerikten yeniden birleştirilir. Silgi alfayı azaltır.
+- Vuruş başında katman içeriği kopyalanır (`LayerStack::beginPixelWrite`,
+  copy-on-write); geçmiş adımları eski tamponu tutar. Piksel tamponlarının
+  kimliği `contentSignature`'a girer, vuruş bitince tek geri alma adımı olur.
+- Yarıçap proje pikseli cinsindendir (proxy'ye ölçeklenir); tuvalde fırça ucu
+  çember olarak, yumuşak fırçada sertlik yarıçapı iç çember olarak görünür.
+
+### Metin katmanı
+
+- `LayerType::TEXT` katmanı düzenlenebilir içeriği `Kdata::TextContent`'te
+  taşır (metin, normalize çapa, proje pikseli boyut, renk, hizalama, kalın /
+  italik). Piksel hali `Kui::TextPipeline` tarafından içerik değişince CPU'da
+  rasterleştirilir (`TextRasterizer`: ImGui'nin stb_truetype'ı, Inter Regular /
+  SemiBold / Italic / SemiBoldItalic) ve `LayerStack::replacePixels` ile yeni
+  tampona yüklenir. Hangi tamponun hangi içerik için üretildiği hatırlanır:
+  geri al / yinele sonrası yeniden çizilmez (yinele dalı korunur).
+- Rasterleştirici UI'dadır: font kaynağı ImGui ile gelir; utility'ye font
+  bağımlılığı eklenmez.
+- Metin aracı: boş yere tıklama `LAYER_ADD_TEXT` ile yeni katman açar ve yazı
+  alanını odaklar; metne tıklama düzenler, sürükleme taşır. Esc / "Bitti" /
+  boş yere tıklama bitirir; boş metin katmanı silinir. Metin Bar ve Özellikler
+  düzenlenen katmana uygulanır. Kayıt: `L_TEXT` ve `L_TEXT_CONTENT` (kaçışlı).
+
+### Pano ve taşıma
+
+- `Kui::ClipboardPipeline`: Ctrl+C / Ctrl+X / Ctrl+V (yeni katman, yerinde),
+  Ctrl+J (seçimi yeni katmana kopyala), Ctrl+Shift+J (seçimi yeni katmana taşı),
+  Delete (seçili pikselleri sil). Seçim varsa yalnızca seçili alan (yumuşatmasıyla).
+  Arka plan ve metin katmanında kes / taşı kopyala gibi davranır (kaynak bozulmaz).
+- Taşıma aracı seçim varken sürüklemede seçili pikselleri taşır (`MoveInput`):
+  parça kaldırılır (`scaleAlphaByMask`), kayık olarak bindirilir
+  (`compositeOffsetRgba8`), seçim de birlikte kayar. Seçim yokken tuvali kaydırır.
+
+### Manyetik kement
+
+- Vision'da `EdgeAnalysis.cu` (`edgeCostMap`): ayarlanmış görüntünün Sobel
+  parlaklık gradyanından maliyet haritası (≤ 1024 px, güçlü kenar = düşük maliyet).
+- Utility'de `Kutil::LiveWire`: maliyet haritasında Dijkstra (8 komşu, yerel
+  pencere ≤ 640 px) ile en ucuz yol; kapatılan yol Douglas-Peucker ile sadeleşir.
+- Araç (`MagneticLassoTool` + `MagneticLassoPipeline`): tıklama çapa koyar, imleçle
+  önizleme kenara yapışır; başlangıca tıklama / çift tık / Enter kapatır,
+  Backspace son çapayı siler, Esc vazgeçer. Birleştirme seçim barındaki modla.
+
+### Seçim, maske ve kırpma (kivilcim-utility)
+
+- **Koordinat sistemleri** `Kutil::CanvasTransform` içinde toplanır: ekran
+  (ImGui) ↔ görüntü pikseli (proje boyutu, sol üst, y aşağı) ↔ normalize (0-1)
+  ↔ kaynak (tam çözünürlük) ↔ tampon satırı (satır 0 alt kenar). Tuval
+  (`CanvasPanel`) görüntüyü ve kaplamaları bu dönüşümün köşe ve UV'leriyle
+  `AddImageQuad` olarak çizer; araçlar ekran noktasını yalnızca bu sınıfla çevirir.
+- **Görünüm**: yakınlaştırma imlecin altındaki noktayı sabit tutar
+  (`zoomAround`). Baz Bar'ın döndür (90°) ve aynala butonları yalnızca
+  görünümdür (`ViewportData::quarterTurns`, `mirrorHorizontal/Vertical`);
+  görüntü verisi değişmez. Aynalama döndürmeden sonra, ekran ekseninde yapılır.
+- **Seçim verisi** normalize şekillerdir (`Kutil::SelectionShape`: çokgen +
+  işlem). Dikdörtgen seçim ekranda çizilir ve köşe köşe görüntüye taşınır
+  (döndürülmüş görünümde de doğru). Şekiller sırayla birleşir: yeni / ekle /
+  çıkar / kesişim (bar modu; Shift = ekle, Alt = çıkar, Shift+Alt = kesişim).
+  "Yeni" modda tıklamak seçimi kaldırır. Ctrl+A tümünü seçer, Ctrl+D kaldırır.
+- **Maske** (`Kutil::SelectionMask`): proxy boyutunda 8 bit, GPU'da üretilir.
+  Kenarlar piksel başına 2×2 örnekle yumuşak rasterleştirilir; yumuşatma üç
+  geçişli kutu bulanıklığıdır (≈ Gauss, yarıçap ≈ 2σ). Yalnızca şekiller
+  değişince rasterleştirilir, yalnızca yumuşatma değişince bulanıklık yeniden
+  çalışır. Yumuşatma kaynak pikseli cinsindendir, proxy'ye ölçeklenir.
+  Piksel matematiği `MaskMath.cuh`'tadır (host+device, CPU'da test edilir).
+- **Tuval kaplaması** (`Kui::SelectionPipeline`): seçilmeyen alan koyulaşır,
+  sert maskenin kenarında yürüyen karıncalar; ≤ 1024 px dokuya yazılır.
+- **Seçime ayar**: seçim varken eklenen ayar seçimi kendi maskesi olarak alır
+  (`LayerAdjustment::maskShapes`, `maskFeather`). Hat ayar öncesi görüntüyü
+  saklar, ayarı uygular ve `blendRgbByMask` ile maskenin dışını geri karıştırır.
+  Özellikler panelinden maske seçimle güncellenir veya kaldırılır; katmanlar
+  panelinde maskeli ayarın satırında maske rozeti görünür.
+- **Kırpma tahribatsızdır** (`CropData`, normalize): katmanlar, ayarlar ve
+  seçim tüm görüntüde kalır; tuval yalnızca kırpılmış bölgeyi gösterir,
+  dışa aktarma bu bölgeyi kullanacaktır. Kırpma aracı açıkken görüntünün
+  tamamı ve çerçeve görünür; tutamaklar, taşıma, oran kilidi, Enter / Esc.
+  Düzen › Kırpmayı kaldır ile geri alınır.
+
+### Sanal Işık (kivilcim-lighting)
+
+- Araçlar › Oluştur › Sanal ışık veya ışık katmanına çift tık `Kui::LightingEditor`'ü
+  açar (`ExclusiveEditor::LIGHTING`). Yeni açılışta seçili (yoksa ilk) fiziksel
+  katmana bağlı bir `LayerType::LIGHT` katmanı oluşturulur; fiziksel katman yoksa
+  editör onu oluşturmaya yönlendirir.
+- Işık katmanı yerinde ve canlı düzenlenir: `Kdata::Layer::lighting`
+  (`Klight::LightingSettings`) ve `lightDepthLayerId`. Editör açıkken geçmiş
+  askıdadır; "Tamam" tüm oturumu tek adım yapar, "Vazgeç" açılıştaki hale döner
+  (yeni katmanı siler).
+- Işıklar: nokta (konum, yükseklik, erişim), güneş / yönlü (azimut, yükseklik
+  açısı), spot (konum, hedef, koni açısı, kenar yumuşaklığı), ortam (renk,
+  yoğunluk). Yüzey: kabartma (derinlik → yükseklik), parlama, parlaklık. Gölge:
+  koyuluk ve yumuşaklık. Konumlar normalize, yükseklik / mesafe görüntü genişliği
+  cinsindendir. En fazla 16 ışık.
+- `Kui::LightingPipeline` ayarlar veya derinlik belgesinin revizyonu değişince
+  `Klight::LightingRenderer`'ı çalıştırır (derinlik çözünürlüğünde gölgelendirme
+  çarpanı + parlama). Birleştirmede ışık katmanı o ana kadarki birleşimi
+  (altındaki her şeyi) `applyLightingRgba` ile aydınlatır: c · gölgelendirme +
+  parlama, "Etki" (opaklık) kadar. Fiziksel katman silinirse ışık etkisizleşir.
+- Gölge: ışık yönünde derinlik haritası üzerinde ışın yürütme (yumuşak
+  yükseklik alanı gölgesi, uzaklaştıkça büyüyen adım).
+- Kayıt: `L_LIGHT_DEPTH`, `L_LIGHTING`, `L_LIGHT_SOURCE` satırları; aydınlatma
+  açılışta yeniden üretilir.
 
 ### Fiziksel Katman (kivilcim-depth)
+
+- Performans kuralları: sentez piramidi ve GPU tamponları çağrılar arasında
+  korunur, kaba seviyeler GPU'da indirgenir (`restrictLevel`); yalnızca en ince
+  seviyenin kısıtları CPU'dan yüklenir. Alanlar tarama satırıyla doldurulur.
+  Sürüklerken `setInteractive(true)` (az yineleme, 0,05 s aralık), bırakınca tam
+  çözüm. Analizden sonra sentez yapılmaz (hatlar tabanın seviye eğrileridir).
+  Yüzdelik normalizasyon seyreltilmiş örnekten yapılır. Analiz pencere açıldıktan
+  sonraki karede çalışır ("analiz ediliyor"); editör son analiz ve güncelleme
+  sürelerini gösterir.
 
 - Amaç: sahnenin derinliğini sanal ışıklandırma ve grafik araçlarına vermek.
   Işıklandırmanın kendisi ayrı bir araçtır.
@@ -418,11 +670,18 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   haritası; 1 = yakın, 0 = uzak; satır 0 alt kenar (proxy ile aynı düzen).
 - Otomatik mod: `DepthEstimator` arayüzü taban derinliği üretir. Bugün
   `HeuristicDepthEstimator` (Vision `Kernels/DepthAnalysis.cu`: odak, pus,
-  dikey konum) kullanılır; yapay zekâ modeli aynı arayüzü uygulayıp
+  dikey konum; sonra görüntü rehberli bilateral yumuşatma ile kenar koruma)
+  kullanılır; yapay zekâ modeli aynı arayüzü uygulayıp
   `DepthLayerDocument::setEstimator` ile takılır.
 - İzohipsler `ContourExtractor` ile haritadan çıkarılır (marching squares +
   Douglas-Peucker). Kullanıcı nokta sürükler, seviye değiştirir, yeni hat veya
   alan (tek derinlik / gradyan) çizer.
+- **Hatlar birbirini kesemez; iç hat dış hattı iter.** Bu kural geometrik itmeyle
+  değil alanın sürekliliğiyle sağlanır (`DepthLayerDocument::applyContourEdit`):
+  düzenlenen hatla kesişen ya da ona 3 px'ten fazla yaklaşan hatlar kısıt
+  olmaktan çıkarılır, derinlik yeniden üretilir ve bu hatlar yeni derinlikten
+  aynı seviyede yeniden çıkarılır. Tek bir sürekli alanın eş seviye çizgileri
+  kesişemez. Sürüklerken 0,15 sn aralıkla, bırakınca kesin olarak çalışır.
 - `DepthSynthesizer`: sonuç = taban + Δ. Hat ve alan pikselleri kısıttır,
   aradaki Δ Laplace ile (kaba-ince Jacobi, GPU) doldurulur. Düzenlenmeyen
   hatlarda Δ ≈ 0 olduğu için değişiklik yereldir. Elle modda taban sabittir.

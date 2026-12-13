@@ -45,7 +45,7 @@ void TopPanel::toggleMaximize(GLFWwindow* window) {
 }
 
 void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoTextureId,
-                      bool& showPreferences, bool& themeToggleRequested) {
+                      bool& showPreferences, bool& themeToggleRequested, bool& closeRequested) {
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
 
     // Yalnizca texture kimligini paylasir; ana TopPanel'in gorunumu ve
@@ -183,7 +183,7 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
 
     ImGui::SameLine(0, 0);
     if (barButton("##TopClose", Icon::Window_Close, WINDOW_BUTTON_WIDTH)) {
-        glfwSetWindowShouldClose(window, 1);
+        closeRequested = true;
     }
     ImGui::SetItemTooltip("Kapat");
 

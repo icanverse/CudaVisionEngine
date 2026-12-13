@@ -174,10 +174,19 @@ inline bool toolButton(const char* id, Icon icon, float iconSide, bool selected,
     return pressed;
 }
 
+// Yatay barda sonraki öğeyi aynı satıra, satırın üst kenarına koyar.
+// ImGui farklı FramePadding'li öğeleri (alan / ikon butonu) metin taban çizgisine
+// göre hizalayıp sonraki öğeleri aşağı kaydırdığı için yatay barlarda
+// ImGui::SameLine yerine bu kullanılır.
+inline void barNext(float spacing = -1.0f) {
+    ImGui::SameLine(0.0f, spacing);
+    ImGui::SetCursorPosY(ImGui::GetCursorStartPos().y);
+}
+
 // Yatay barda iki grup arasına ince dikey çizgi koyar.
 inline void barSeparator(float iconSide) {
     const float rowHeight = buttonSide(iconSide);
-    ImGui::SameLine(0.0f, ITEM_SPACING + 2.0f);
+    barNext(ITEM_SPACING + 2.0f);
 
     const ImVec2 position = ImGui::GetCursorScreenPos();
     ImGui::GetWindowDrawList()->AddLine(
@@ -186,7 +195,7 @@ inline void barSeparator(float iconSide) {
         Kui::SircaTheme::u32(Kui::SircaTheme::palette().border)
     );
     ImGui::Dummy(ImVec2(1.0f, rowHeight));
-    ImGui::SameLine(0.0f, ITEM_SPACING + 2.0f);
+    barNext(ITEM_SPACING + 2.0f);
 }
 
 // Bar içindeki kaydırıcı, sayı ve renk alanlarını ikon butonlarıyla aynı
@@ -234,15 +243,16 @@ inline bool colorSwatch(const char* id, float color[4]) {
     );
 }
 
-// Bar içinde tıklanamayan ikon (satıra ortalı).
+// Bar içinde tıklanamayan ikon (satıra ortalı); ardından barNext() uygular.
 inline void barIcon(Icon icon, float iconSide) {
     const float rowHeight = buttonSide(iconSide);
     const float side = iconSide * 0.85f;
-    const ImVec2 cursor = ImGui::GetCursorPos();
-    ImGui::SetCursorPosY(cursor.y + (rowHeight - side) * 0.5f);
-    iconImage(icon, ImVec2(side, side), Kui::SircaTheme::palette().textMuted);
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(cursor.y);
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(side, rowHeight));
+    const float top = position.y + (rowHeight - side) * 0.5f;
+    drawIcon(ImGui::GetWindowDrawList(), icon, ImVec2(position.x, top), ImVec2(position.x + side, top + side),
+             Kui::SircaTheme::u32(Kui::SircaTheme::palette().textMuted));
+    barNext();
 }
 
 // Yatay bar araç kutusunu açar: genişlik içeriğe göre, yükseklik sabittir.

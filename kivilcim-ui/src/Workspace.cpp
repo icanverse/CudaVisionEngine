@@ -61,6 +61,7 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
 
     if (ImGui::Begin(windowTitle.c_str(), nullptr, workspaceFlags)) {
         ImGuiViewport* workspaceViewport = ImGui::GetWindowViewport();
+        viewportId = workspaceViewport != nullptr ? workspaceViewport->ID : 0;
         GLFWwindow* workspaceWindow = workspaceViewport != nullptr
             ? static_cast<GLFWwindow*>(workspaceViewport->PlatformHandle) : nullptr;
 
@@ -100,13 +101,22 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         //   sağ      : Sağ Araç Paneli, Özellikler, Katmanlar
         // Tuval önce çizilir ki yüzen araç kutuları üstünde kalsın.
         additionalToolboxes.render(state, editorWidth, editorHeight);
-        quickInspectorToolbox.render(state, editorWidth, editorHeight);
-        quickToolbar.render(state, editorWidth, editorHeight);
+
+        // Üst barın sıcak tonu tuvalin üstüne erir (araç kutuları bunun da üstündedir).
+        const ImVec2 contentPos = ImGui::GetWindowPos();
+        WorkspaceTopPanel::drawBottomFade(ImGui::GetWindowDrawList(), contentPos.x, contentPos.x + editorWidth, contentPos.y);
+        // Araç çubukları Katmanlar › Araç Çubukları menüsünden gizlenip açılır.
+        const Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
+        if (toolbars.properties) quickInspectorToolbox.render(state, editorWidth, editorHeight);
+        if (toolbars.leftPanel) quickToolbar.render(state, editorWidth, editorHeight);
 
         const float margin = ToolboxUI::PANEL_MARGIN;
         const float iconSide = ToolboxUI::iconSide(editorHeight);
-        const float baseWidth = baseToolbox.render(state, ImVec2(margin, margin), iconSide);
-        contextToolbox.render(state, ImVec2(margin + baseWidth + margin * 0.75f, margin), iconSide);
+        const float baseWidth = toolbars.baseBar ? baseToolbox.render(state, ImVec2(margin, margin), iconSide) : 0.0f;
+        if (toolbars.contextBar) {
+            const float contextLeft = toolbars.baseBar ? margin + baseWidth + margin * 0.75f : margin;
+            contextToolbox.render(state, ImVec2(contextLeft, margin), iconSide);
+        }
 
         ImGui::EndChild();
         ImGui::PopStyleColor();

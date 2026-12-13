@@ -2,198 +2,422 @@
 #include "Data/WorkspaceStateData.h" // Kdata namespace'i ve struct'ları için
 #include "Theme/SircaTheme.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
 #include <string>
+
+namespace {
+
+constexpr float MIN_ZOOM = 0.10f;
+constexpr float MAX_ZOOM = 32.0f;
+constexpr float WHEEL_ZOOM_STEP = 1.10f;
+constexpr float BUTTON_ZOOM_STEP = 1.25f;
+constexpr float MIN_FIT_SIDE = 120.0f;     // serbest alan en az bu kadar
+constexpr float FADE_DISTANCE = 96.0f;     // ızgaranın serbest alan dışında sönme mesafesi
+constexpr float STATUS_MARGIN = 12.0f;
+
+ImVec2 toImVec(const Kutil::RoiPoint& point) {
+    return {point.x, point.y};
+}
+
+bool isPaintTool(Kdata::CanvasTool tool) {
+    return tool == Kdata::CanvasTool::BRUSH || tool == Kdata::CanvasTool::ERASE;
+}
+
+bool isSelectionTool(Kdata::CanvasTool tool) {
+    return tool == Kdata::CanvasTool::SELECT_RECTANGLE || tool == Kdata::CanvasTool::SELECT_FREE;
+}
+
+const char* toolHint(Kdata::CanvasTool tool) {
+    if (isSelectionTool(tool)) return "Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
+    if (tool == Kdata::CanvasTool::CROP) return "Tutamakları sürükle  ·  Enter: uygula  ·  Esc: vazgeç";
+    if (isPaintTool(tool)) return "Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır";
+    if (tool == Kdata::CanvasTool::MOVE) return "Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır";
+    if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return "Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç";
+    if (tool == Kdata::CanvasTool::TEXT) return "Tıkla: yeni metin  ·  Metne tıkla: düzenle  ·  Sürükle: taşı";
+    return "Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla";
+}
+
+} // namespace
 
 CanvasPanel::CanvasPanel() = default;
 CanvasPanel::~CanvasPanel() = default;
+
+void CanvasPanel::handleViewActions(Kdata::WorkspaceStateData* state) {
+    Kdata::ViewportData& view = state->viewport;
+    switch (state->tools.lastFiredAction) {
+        case Kdata::InstantAction::CANVAS_TURN_LEFT:
+            view.quarterTurns = (view.quarterTurns + 1) % 4;
+            break;
+        case Kdata::InstantAction::CANVAS_TURN_RIGHT:
+            view.quarterTurns = (view.quarterTurns + 3) % 4;
+            break;
+        case Kdata::InstantAction::CANVAS_ZOOM_IN:
+            view.zoomLevel = std::min(view.zoomLevel * BUTTON_ZOOM_STEP, MAX_ZOOM);
+            break;
+        case Kdata::InstantAction::CANVAS_ZOOM_OUT:
+            view.zoomLevel = std::max(view.zoomLevel / BUTTON_ZOOM_STEP, MIN_ZOOM);
+            break;
+        case Kdata::InstantAction::MIRROR_HORIZONTAL:
+            view.mirrorHorizontal = !view.mirrorHorizontal;
+            break;
+        case Kdata::InstantAction::MIRROR_VERTICAL:
+            view.mirrorVertical = !view.mirrorVertical;
+            break;
+        default:
+            return;
+    }
+    state->tools.lastFiredAction = Kdata::InstantAction::NONE;
+}
+
+Kutil::CanvasTransform CanvasPanel::makeTransform(const Kdata::WorkspaceStateData* state,
+                                                  const ImVec2& canvasMin, const ImVec2& canvasSize,
+                                                  bool showFullImage) {
+    const float imageWidth = static_cast<float>(std::max(state->project.projectWidth, 1));
+    const float imageHeight = static_cast<float>(std::max(state->project.projectHeight, 1));
+
+    // Kırpma aracı açıkken tamamı, değilse kırpılmış bölge görünür.
+    Kutil::ViewRect visible{0.0f, 0.0f, imageWidth, imageHeight};
+    if (!showFullImage && state->crop.isCropped()) {
+        visible = {state->crop.left * imageWidth, state->crop.top * imageHeight,
+                   state->crop.width() * imageWidth, state->crop.height() * imageHeight};
+    }
+
+    Kutil::CanvasView view;
+    view.zoom = state->viewport.zoomLevel;
+    view.panX = state->viewport.cameraPosX;
+    view.panY = state->viewport.cameraPosY;
+    view.quarterTurns = state->viewport.quarterTurns;
+    view.mirrorHorizontal = state->viewport.mirrorHorizontal;
+    view.mirrorVertical = state->viewport.mirrorVertical;
+
+    return Kutil::CanvasTransform(canvasMin.x, canvasMin.y, canvasSize.x, canvasSize.y,
+                                  imageWidth, imageHeight, visible, view);
+}
+
+void CanvasPanel::drawTexture(ImDrawList* drawList, unsigned int textureId, const Kutil::CanvasTransform& transform) {
+    if (textureId == 0) return;
+    const auto corners = transform.visibleCornersOnScreen();
+    const auto uv = transform.visibleCornersUv();
+    drawList->AddImageQuad(
+        (ImTextureID)(intptr_t)textureId,
+        toImVec(corners[0]), toImVec(corners[1]), toImVec(corners[2]), toImVec(corners[3]),
+        toImVec(uv[0]), toImVec(uv[1]), toImVec(uv[2]), toImVec(uv[3])
+    );
+}
 
 void CanvasPanel::render(
     Kdata::WorkspaceStateData* state,
     unsigned int compositeTextureId,
     float displayWidth,
     float displayHeight,
-    float leftInset,    // Kenar boşlukları çevredeki araç kutularına göre
-    float rightInset,   // WorkspaceToolboxes tarafından hesaplanır.
+    float leftInset,    // Araç kutularının kapladığı kenarlar: görüntü kalan serbest
+    float rightInset,   // alana sığdırılır ve ortalanır; tuvalin kendisi tüm alanı kaplar.
     float topInset,
     float bottomInset
 ) {
     if (!state) return;
 
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    handleViewActions(state);
 
-    // ==========================================
-    // 1. PANEL BOYUTU HESAPLAMA
-    // ==========================================
-    const float requestedWidth = displayWidth - leftInset - rightInset;
-    const float requestedHeight = displayHeight - topInset - bottomInset;
+    // ------------------------------------------------ alanlar
+    // Tuval çalışma alanının tamamıdır (kenar / çerçeve yok); serbest alan görüntünün sığdığı yerdir.
+    const ImVec2 contentMin = ImGui::GetWindowPos();
+    const ImVec2 contentSize(std::max(displayWidth, 1.0f), std::max(displayHeight, 1.0f));
+    const ImVec2 contentMax(contentMin.x + contentSize.x, contentMin.y + contentSize.y);
 
-    // Minimum boyut korumaları (Çok küçük ekranlarda çökmemesi için)
-    const float panelWidth = requestedWidth > 240.0f ? requestedWidth : 240.0f;
-    const float panelHeight = requestedHeight > 180.0f ? requestedHeight : 180.0f;
+    const ImVec2 fitMin(contentMin.x + leftInset, contentMin.y + topInset);
+    const ImVec2 fitSize(std::max(contentSize.x - leftInset - rightInset, MIN_FIT_SIDE),
+                         std::max(contentSize.y - topInset - bottomInset, MIN_FIT_SIDE));
+    const ImVec2 fitMax(fitMin.x + fitSize.x, fitMin.y + fitSize.y);
+    const ImVec2 fitCenter(fitMin.x + fitSize.x * 0.5f, fitMin.y + fitSize.y * 0.5f);
 
-    ImGui::SetCursorPos(ImVec2(leftInset, topInset));
+    ImGui::SetCursorScreenPos(contentMin);
+    ImGui::InvisibleButton("CanvasInteraction", contentSize);
+    const bool hovered = ImGui::IsItemHovered();      // araç kutularının üstünde false
+    const bool activated = ImGui::IsItemActivated();
+    const bool active = ImGui::IsItemActive();
+    const bool released = ImGui::IsItemDeactivated();
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.dockPanelBg);
-    ImGui::PushStyleColor(ImGuiCol_Border, palette.border);
+    const Kdata::CanvasTool tool = state->tools.activeCanvasTool;
+    const bool navigationTool = tool == Kdata::CanvasTool::NONE || tool == Kdata::CanvasTool::MOVE;
+    ImGuiIO& io = ImGui::GetIO();
 
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 8.0f));
-
-    ImGui::BeginChild(
-        "CanvasPanel",
-        ImVec2(panelWidth, panelHeight),
-        ImGuiChildFlags_Borders,
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
-    );
-
-    // Başlığı doğrudan state üzerinden okuyoruz
-    const std::string displayTitle = state->project.name.empty() ? "İsimsiz Proje" : state->project.name;
-
-    Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
-    ImGui::TextColored(palette.accent, "%s", displayTitle.c_str());
-    Kui::SircaTheme::popFont();
-
-    ImGui::SameLine();
-    // Zoom bilgisini Viewport'tan okuyoruz
-    ImGui::TextDisabled("%.0f%%", state->viewport.zoomLevel * 100.0f);
-
-    if (state->project.projectWidth > 0 && state->project.projectHeight > 0) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("·  %d × %d", state->project.projectWidth, state->project.projectHeight);
+    // ------------------------------------------------ gezinme
+    if (hovered && io.MouseWheel != 0.0f) {
+        // Yakınlaştırma imlecin altındaki noktayı sabit tutar.
+        const float target = std::clamp(
+            state->viewport.zoomLevel * (io.MouseWheel > 0.0f ? WHEEL_ZOOM_STEP : 1.0f / WHEEL_ZOOM_STEP),
+            MIN_ZOOM, MAX_ZOOM);
+        Kutil::CanvasView view;
+        view.zoom = state->viewport.zoomLevel;
+        view.panX = state->viewport.cameraPosX;
+        view.panY = state->viewport.cameraPosY;
+        const Kutil::CanvasView zoomed = Kutil::CanvasTransform::zoomAround(
+            view, target, io.MousePos.x, io.MousePos.y, fitCenter.x, fitCenter.y);
+        state->viewport.zoomLevel = zoomed.zoom;
+        state->viewport.cameraPosX = zoomed.panX;
+        state->viewport.cameraPosY = zoomed.panY;
     }
 
-    // Kısayol ipucu sağa yaslı
-    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
-    const char* hint = "Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla";
-    const float hintWidth = ImGui::CalcTextSize(hint).x;
-    ImGui::SameLine();
-    const float hintX = ImGui::GetContentRegionMax().x - hintWidth;
-    if (hintX > ImGui::GetCursorPosX() + 24.0f) {
-        ImGui::SetCursorPosX(hintX);
-        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-        ImGui::TextUnformatted(hint);
-        ImGui::PopStyleColor();
-    } else {
-        ImGui::NewLine();   // dar tuvalde ipucu gizlenir
+    if (hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
+        state->viewport.cameraPosX += io.MouseDelta.x;
+        state->viewport.cameraPosY += io.MouseDelta.y;
     }
-    Kui::SircaTheme::popFont();
 
-    ImGui::Separator();
+    // Taşıma aracı seçim varken pikselleri taşır; seçim yokken tuvali kaydırır.
+    const bool movesPixels = tool == Kdata::CanvasTool::MOVE && (state->selection.hasSelection() || movingPixels);
 
-    ImVec2 canvasSize = ImGui::GetContentRegionAvail();
-    if (canvasSize.x < 1.0f) canvasSize.x = 1.0f;
-    if (canvasSize.y < 1.0f) canvasSize.y = 1.0f;
-
-    const ImVec2 canvasMin = ImGui::GetCursorScreenPos();
-    const ImVec2 canvasMax(
-        canvasMin.x + canvasSize.x,
-        canvasMin.y + canvasSize.y
-    );
-
-    ImGui::InvisibleButton("CanvasInteraction", canvasSize);
-    const bool hovered = ImGui::IsItemHovered();
-
-    if (hovered) {
-        ImGuiIO& io = ImGui::GetIO();
-
-        // Etkileşimler doğrudan state->viewport verilerini günceller
-        if (io.MouseWheel != 0.0f) {
-            state->viewport.zoomLevel *= io.MouseWheel > 0.0f ? 1.10f : 0.90f;
-            if (state->viewport.zoomLevel < 0.10f) state->viewport.zoomLevel = 0.10f;
-            if (state->viewport.zoomLevel > 16.0f) state->viewport.zoomLevel = 16.0f;
-        }
-
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
+    if (navigationTool) {
+        // El aracı (ve araç seçilmemişken) sol tuşla da kaydırır.
+        if (!movesPixels && active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
             state->viewport.cameraPosX += io.MouseDelta.x;
             state->viewport.cameraPosY += io.MouseDelta.y;
         }
-
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             state->viewport.zoomLevel = 1.0f;
             state->viewport.cameraPosX = 0.0f;
             state->viewport.cameraPosY = 0.0f;
         }
+        if (hovered && tool == Kdata::CanvasTool::MOVE) {
+            ImGui::SetMouseCursor(movesPixels || active ? ImGuiMouseCursor_ResizeAll : ImGuiMouseCursor_Hand);
+        }
     }
 
+    // ------------------------------------------------ araçlar
+    const bool hasImage = compositeTextureId != 0 && state->project.projectWidth > 0 && state->project.projectHeight > 0;
+
+    if (hasImage) {
+        const Kutil::CanvasTransform fullTransform = makeTransform(state, fitMin, fitSize, true);
+        const Kutil::CanvasTransform croppedTransform = makeTransform(state, fitMin, fitSize, false);
+
+        if (isSelectionTool(tool)) {
+            selectionTool.update(*state, croppedTransform, activated, active, released);
+        } else if (selectionTool.isDragging()) {
+            selectionTool.cancel();
+        }
+        cropTool.update(*state, fullTransform, hovered, activated, active);
+        handlePaintInput(state, croppedTransform, isPaintTool(tool) && activated, active, released);
+        textTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TEXT && activated, active, released);
+        handleMoveInput(state, croppedTransform, movesPixels && activated, active, released);
+        magneticTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::SELECT_MAGNETIC && activated);
+    }
+
+    // ------------------------------------------------ çizim
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->PushClipRect(canvasMin, canvasMax, true);
+    drawList->PushClipRect(contentMin, contentMax, true);
 
-    // Arkadaki deseni çizen fonksiyon çağrısı (Pan verilerini state'den geçiriyoruz)
-    drawCheckerboard(drawList, canvasMin, canvasMax, state->viewport.cameraPosX, state->viewport.cameraPosY);
+    drawGrid(drawList, contentMin, contentMax, fitMin, fitMax, state->viewport.cameraPosX, state->viewport.cameraPosY);
 
-    // Eğer projenin bir genişliği/yüksekliği varsa ve motor bize bir doku (texture) verdiyse çiz
-    if (compositeTextureId != 0 && state->project.projectWidth > 0 && state->project.projectHeight > 0) {
-        const float fitX = canvasSize.x / static_cast<float>(state->project.projectWidth);
-        const float fitY = canvasSize.y / static_cast<float>(state->project.projectHeight);
-        const float fitScale = fitX < fitY ? fitX : fitY;
-        const float finalScale = fitScale * 0.92f * state->viewport.zoomLevel;
+    if (hasImage) {
+        // Kırpma aracı onaylandıysa bu karede kırpılmış görünüm çizilir.
+        const Kutil::CanvasTransform transform = makeTransform(state, fitMin, fitSize, cropTool.isEditing());
 
-        const ImVec2 imageSize(
-            static_cast<float>(state->project.projectWidth) * finalScale,
-            static_cast<float>(state->project.projectHeight) * finalScale
-        );
-        const ImVec2 imageMin(
-            canvasMin.x + (canvasSize.x - imageSize.x) * 0.5f + state->viewport.cameraPosX,
-            canvasMin.y + (canvasSize.y - imageSize.y) * 0.5f + state->viewport.cameraPosY
-        );
-        const ImVec2 imageMax(
-            imageMin.x + imageSize.x,
-            imageMin.y + imageSize.y
-        );
+        drawTexture(drawList, compositeTextureId, transform);
+        drawTexture(drawList, state->selection.overlayTextureId, transform);
 
-        drawList->AddImage(
-            (ImTextureID)(intptr_t)compositeTextureId,
-            imageMin,
-            imageMax,
-            ImVec2(0.0f, 1.0f),
-            ImVec2(1.0f, 0.0f)
-        );
-
+        selectionTool.draw(drawList, transform);
+        cropTool.draw(drawList, transform, contentMin, contentMax);
+        if (hovered && isPaintTool(tool)) drawBrushCursor(drawList, state, transform);
+        textTool.draw(drawList, *state, transform);
+        magneticTool.draw(drawList, *state, transform);
     } else {
         const char* emptyText = "Tuval boş veya görsel yüklenmedi";
         const ImVec2 textSize = ImGui::CalcTextSize(emptyText);
-        drawList->AddText(
-            ImVec2(
-                canvasMin.x + (canvasSize.x - textSize.x) * 0.5f,
-                canvasMin.y + (canvasSize.y - textSize.y) * 0.5f
-            ),
-            Kui::SircaTheme::u32(palette.textFaint),
-            emptyText
-        );
+        drawList->AddText(ImVec2(fitCenter.x - textSize.x * 0.5f, fitCenter.y - textSize.y * 0.5f),
+                          Kui::SircaTheme::u32(palette.textFaint), emptyText);
     }
 
+    drawStatus(drawList, state, fitMin, fitMax);
     drawList->PopClipRect();
-    ImGui::EndChild();
 
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
+    // Metin yazı alanı bir ImGui öğesidir; tuvalin üstünde, düzenlenen metnin yanında açılır.
+    if (hasImage) {
+        textTool.drawEditor(*state, makeTransform(state, fitMin, fitSize, false), contentMin, contentMax);
+    }
 }
 
-void CanvasPanel::drawCheckerboard(
-    ImDrawList* drawList,
-    const ImVec2& min,
-    const ImVec2& max,
-    float panX,
-    float panY
-) const {
-    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
-    drawList->AddRectFilled(min, max, Kui::SircaTheme::u32(palette.canvasBg));
+// Seçili pikselleri taşıma: kayma, sürüklemenin başından beri normalize fark olarak yazılır
+// (döndürülmüş / aynalanmış görünümde de görüntü eksenlerinde doğru).
+void CanvasPanel::handleMoveInput(Kdata::WorkspaceStateData* state, const Kutil::CanvasTransform& transform,
+                                  bool activated, bool active, bool released) {
+    Kdata::MoveInput& input = state->moveInput;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
 
-    constexpr float gridSize = 32.0f;
-    const ImU32 gridColor = Kui::SircaTheme::u32(palette.canvasGrid);
-
-    float offsetX = std::fmod(panX, gridSize);
-    float offsetY = std::fmod(panY, gridSize);
-    if (offsetX < 0) offsetX += gridSize;
-    if (offsetY < 0) offsetY += gridSize;
-
-    for (float x = min.x + offsetX; x < max.x; x += gridSize) {
-        drawList->AddLine(ImVec2(x, min.y), ImVec2(x, max.y), gridColor, 1.0f);
+    if (activated) {
+        movingPixels = true;
+        moveStartPoint = mouse;
+        input.began = true;
+        input.offsetX = 0.0f;
+        input.offsetY = 0.0f;
     }
-    for (float y = min.y + offsetY; y < max.y; y += gridSize) {
-        drawList->AddLine(ImVec2(min.x, y), ImVec2(max.x, y), gridColor, 1.0f);
+    if (!movingPixels) return;
+
+    const Kutil::RoiPoint start = transform.screenToNormalized({moveStartPoint.x, moveStartPoint.y});
+    const Kutil::RoiPoint now = transform.screenToNormalized({mouse.x, mouse.y});
+    input.offsetX = now.x - start.x;
+    input.offsetY = now.y - start.y;
+    input.active = active;
+
+    if (released || !active || state->tools.activeCanvasTool != Kdata::CanvasTool::MOVE) {
+        input.ended = true;
+        input.active = false;
+        movingPixels = false;
+    }
+}
+
+// Fırça noktaları normalize olarak yazılır; ekranda 1 pikselden kısa hareket atlanır.
+void CanvasPanel::handlePaintInput(Kdata::WorkspaceStateData* state, const Kutil::CanvasTransform& transform,
+                                   bool activated, bool active, bool released) {
+    Kdata::CanvasStroke& stroke = state->stroke;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const auto push = [&](const ImVec2& screen) {
+        stroke.points.push_back(transform.screenToNormalized({screen.x, screen.y}));
+        lastPaintPoint = screen;
+    };
+
+    if (activated) {
+        painting = true;
+        stroke.began = true;
+        stroke.tool = state->tools.activeCanvasTool;
+        push(mouse);
+        return;
+    }
+    if (!painting) return;
+
+    // Araç değişti ya da tuş bırakıldı: vuruş biter.
+    if (released || !active || !isPaintTool(state->tools.activeCanvasTool)) {
+        if (active) push(mouse);
+        stroke.ended = true;
+        painting = false;
+        return;
+    }
+
+    const float dx = mouse.x - lastPaintPoint.x;
+    const float dy = mouse.y - lastPaintPoint.y;
+    if (dx * dx + dy * dy >= 1.0f) push(mouse);
+}
+
+// Fırça ucunun ekrandaki boyutu: koyu gölgeli açık çember.
+void CanvasPanel::drawBrushCursor(ImDrawList* drawList, const Kdata::WorkspaceStateData* state,
+                                  const Kutil::CanvasTransform& transform) {
+    const bool erasing = state->tools.activeCanvasTool == Kdata::CanvasTool::ERASE;
+    const float radius = (erasing ? state->tools.eraseCtx.radius : state->tools.brushCtx.radius) * transform.pixelScale();
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const int segments = std::clamp(static_cast<int>(radius * 0.8f), 16, 96);
+
+    drawList->AddCircle(mouse, std::max(radius, 1.5f), IM_COL32(0, 0, 0, 150), segments, 2.5f);
+    drawList->AddCircle(mouse, std::max(radius, 1.5f), IM_COL32(255, 255, 255, 230), segments, 1.0f);
+    if (!erasing && state->tools.brushCtx.hardness < 0.99f && radius > 6.0f) {
+        // Sertlik yarıçapı (bu çemberin içi tam örtücü)
+        drawList->AddCircle(mouse, radius * state->tools.brushCtx.hardness, IM_COL32(255, 255, 255, 70), segments, 1.0f);
+    }
+}
+
+// Alt ortada bilgi hapı: proje adı, yakınlaştırma, görünen boyut ve araç ipucu.
+void CanvasPanel::drawStatus(ImDrawList* drawList, const Kdata::WorkspaceStateData* state,
+                             const ImVec2& fitMin, const ImVec2& fitMax) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
+    char info[160];
+    const std::string name = state->project.name.empty() ? "İsimsiz Proje" : state->project.name;
+    if (state->project.projectWidth > 0 && state->project.projectHeight > 0) {
+        const int shownWidth = static_cast<int>(std::lround(state->project.projectWidth * state->crop.width()));
+        const int shownHeight = static_cast<int>(std::lround(state->project.projectHeight * state->crop.height()));
+        std::snprintf(info, sizeof(info), "%.0f%%  ·  %d × %d%s", state->viewport.zoomLevel * 100.0f,
+                      shownWidth, shownHeight, state->crop.isCropped() ? "  ·  kırpıldı" : "");
+    } else {
+        std::snprintf(info, sizeof(info), "%.0f%%", state->viewport.zoomLevel * 100.0f);
+    }
+
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    const char* hint = toolHint(state->tools.activeCanvasTool);
+    const float gap = 14.0f;
+    const ImVec2 nameSize = ImGui::CalcTextSize(name.c_str());
+    const ImVec2 infoSize = ImGui::CalcTextSize(info);
+    const ImVec2 hintSize = ImGui::CalcTextSize(hint);
+
+    const float padding = 12.0f;
+    const float available = fitMax.x - fitMin.x - 2.0f * STATUS_MARGIN;
+    const float baseWidth = nameSize.x + gap + infoSize.x;
+    const bool showHint = baseWidth + gap + hintSize.x + 2.0f * padding <= available;
+    const float width = baseWidth + (showHint ? gap + hintSize.x : 0.0f) + 2.0f * padding;
+    if (width > available) {
+        Kui::SircaTheme::popFont();
+        return;   // dar alanda gizlenir
+    }
+
+    const float height = nameSize.y + 10.0f;
+    const ImVec2 pillMin((fitMin.x + fitMax.x - width) * 0.5f, fitMax.y - height - STATUS_MARGIN);
+    const ImVec2 pillMax(pillMin.x + width, pillMin.y + height);
+    drawList->AddRectFilled(pillMin, pillMax, Kui::SircaTheme::u32(Kui::SircaTheme::withAlpha(palette.toolboxBg, 0.82f)),
+                            height * 0.5f);
+    drawList->AddRect(pillMin, pillMax, Kui::SircaTheme::u32(palette.toolboxBorder), height * 0.5f);
+
+    float x = pillMin.x + padding;
+    const float y = pillMin.y + 5.0f;
+    drawList->AddText(ImVec2(x, y), Kui::SircaTheme::u32(palette.accent), name.c_str());
+    x += nameSize.x + gap;
+    drawList->AddText(ImVec2(x, y), Kui::SircaTheme::u32(palette.textMuted), info);
+    x += infoSize.x + gap;
+    if (showHint) drawList->AddText(ImVec2(x, y), Kui::SircaTheme::u32(palette.textFaint), hint);
+    Kui::SircaTheme::popFont();
+}
+
+// Izgara serbest alanda tam görünür, dışına doğru FADE_DISTANCE boyunca söner;
+// araç kutularının altında ve pencere kenarlarında çizgi kalmaz. Zemin çalışma
+// alanı penceresinin gradyanıdır (tuval ayrıca zemin boyamaz).
+void CanvasPanel::drawGrid(ImDrawList* drawList, const ImVec2& min, const ImVec2& max,
+                           const ImVec2& fitMin, const ImVec2& fitMax, float panX, float panY) const {
+    const ImVec4 gridColor = Kui::SircaTheme::palette().canvasGrid;
+    constexpr float GRID_SIZE = 32.0f;
+    constexpr float LINE_WIDTH = 1.0f;
+
+    // Bir koordinatın, serbest aralığa göre görünürlüğü (içeride 1, dışarıda doğrusal sönüm).
+    const auto visibility = [](float value, float low, float high) {
+        if (value >= low && value <= high) return 1.0f;
+        const float distance = value < low ? low - value : value - high;
+        return std::max(0.0f, 1.0f - distance / FADE_DISTANCE);
+    };
+    const auto color = [&gridColor](float alpha) {
+        return Kui::SircaTheme::u32(Kui::SircaTheme::withAlpha(gridColor, gridColor.w * alpha));
+    };
+
+    // Çizginin boyu boyunca: [kenar−sönüm, serbest başı] artan, serbest bölge sabit, sonra azalan.
+    const auto drawLine = [&](bool vertical, float position, float lineAlpha, float rangeLow, float rangeHigh,
+                              float limitLow, float limitHigh) {
+        if (lineAlpha <= 0.0f) return;
+        const float fadeStart = std::max(limitLow, rangeLow - FADE_DISTANCE);
+        const float fadeEnd = std::min(limitHigh, rangeHigh + FADE_DISTANCE);
+        const float segments[4] = {fadeStart, std::max(fadeStart, rangeLow), std::min(fadeEnd, rangeHigh), fadeEnd};
+        const float alphas[4] = {lineAlpha * visibility(segments[0], rangeLow, rangeHigh), lineAlpha,
+                                 lineAlpha, lineAlpha * visibility(segments[3], rangeLow, rangeHigh)};
+        for (int i = 0; i < 3; ++i) {
+            if (segments[i + 1] <= segments[i]) continue;
+            const ImU32 from = color(alphas[i]);
+            const ImU32 to = color(alphas[i + 1]);
+            if (vertical) {
+                drawList->AddRectFilledMultiColor(ImVec2(position, segments[i]), ImVec2(position + LINE_WIDTH, segments[i + 1]),
+                                                  from, from, to, to);
+            } else {
+                drawList->AddRectFilledMultiColor(ImVec2(segments[i], position), ImVec2(segments[i + 1], position + LINE_WIDTH),
+                                                  from, to, to, from);
+            }
+        }
+    };
+
+    float offsetX = std::fmod(panX, GRID_SIZE);
+    float offsetY = std::fmod(panY, GRID_SIZE);
+    if (offsetX < 0) offsetX += GRID_SIZE;
+    if (offsetY < 0) offsetY += GRID_SIZE;
+
+    for (float x = min.x + offsetX; x < max.x; x += GRID_SIZE) {
+        drawLine(true, x, visibility(x, fitMin.x, fitMax.x), fitMin.y, fitMax.y, min.y, max.y);
+    }
+    for (float y = min.y + offsetY; y < max.y; y += GRID_SIZE) {
+        drawLine(false, y, visibility(y, fitMin.y, fitMax.y), fitMin.x, fitMax.x, min.x, max.x);
     }
 }

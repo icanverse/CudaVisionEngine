@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace Kdata {
 
     enum class CanvasTool {
@@ -21,7 +23,9 @@ namespace Kdata {
         VECTOR_PATH,
         ERASER,
         TEXT_SIZE,
-        TEXT_COLOR
+        TEXT_COLOR,
+
+        SELECT_MAGNETIC         // manyetik kement (kenarlara yapışan seçim)
     };
 
     enum class AdjustmentTool {
@@ -44,6 +48,12 @@ namespace Kdata {
         LAYER_ADD, LAYER_DOWN,
         LAYER_LOCK, LAYER_VIS,
         LAYER_UP, LAYER_DELETE, LAYER_DUPLICATE,
+        LAYER_ADD_TEXT,         // Kdata::TextEditData::pendingX/Y konumunda metin katmanı
+
+        // Pano (seçim varsa yalnızca seçili alan; Kui::ClipboardPipeline işler)
+        CUT, PASTE,
+        COPY_TO_LAYER,          // Ctrl+J: seçimi yeni katmana kopyala
+        CUT_TO_LAYER,           // Ctrl+Shift+J: seçimi yeni katmana taşı
 
         ACCEPT_ACTION, CANCEL_ACTION,
 
@@ -58,13 +68,36 @@ namespace Kdata {
 
     enum class TextAlignment { LEFT, CENTER, RIGHT };
 
-    struct TextToolContext {
+    // Metnin biçimi: Metin Bar / Özellikler paneli ile metin katmanı aynı yapıyı paylaşır.
+    // Uzunluklar proje pikselidir; aralıklar font boyutuna oranlıdır.
+    struct TextStyle {
+        std::string fontFamily;             // boş: varsayılan (gömülü Inter)
         int fontSize = 24;
-        float textColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
         TextAlignment alignment = TextAlignment::LEFT;
-        int fontIndex = 0;
         bool isBold = false;
         bool isItalic = false;
+        bool isUnderline = false;
+        bool isStrikethrough = false;
+
+        float letterSpacing = 0.0f;         // harfler arası ek boşluk (font boyutunun oranı)
+        float lineSpacing = 1.0f;           // satır yüksekliği çarpanı
+
+        bool hasOutline = false;            // dış çizgi (kontur)
+        float outlineWidth = 2.0f;
+        float outlineColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+        bool hasShadow = false;
+        float shadowOffsetX = 3.0f;         // sağa
+        float shadowOffsetY = 3.0f;         // aşağı
+        float shadowBlur = 4.0f;
+        float shadowColor[4] = {0.0f, 0.0f, 0.0f, 0.6f};
+
+        bool operator==(const TextStyle&) const = default;
+    };
+
+    struct TextToolContext {
+        TextStyle style;
     };
 
     struct BrushToolContext {

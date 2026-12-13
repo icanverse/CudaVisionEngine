@@ -3,6 +3,7 @@
 #include "imgui.h"
 
 #include "Data/ToolRegistry.h"
+#include "Processing/LayerAdjustments.h"
 
 float QuickRightToolbox::getPanelWidth(float iconSide) {
     return ToolboxUI::buttonSide(iconSide) + ToolboxUI::PANEL_PADDING * 2.0f;
@@ -27,17 +28,23 @@ void QuickRightToolbox::render(Kdata::WorkspaceStateData* state, float displayWi
     ImGui::BeginChild("Sag Arac Kutusu", ImVec2(panelWidth, panelHeight), ImGuiChildFlags_Borders,
                       ToolboxUI::floatingPanelFlags());
 
+    // Ayarlar seçili katmana eklenir; fiziksel veya kilitli katmanda pasif.
+    const bool canAdjust = Kui::LayerAdjustments::canAdjust(state->layers);
+
     for (const auto& tool : availableTools) {
         const bool selected = (state->tools.activeAdjustment == tool.id);
 
+        ImGui::BeginDisabled(!canAdjust && !selected);
         if (ToolboxUI::toolButton(tool.name.c_str(), tool.icon, iconSide, selected, tool.tooltip.c_str())) {
             if (selected) {
-                state->tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+                Kui::LayerAdjustments::deselect(*state);
             } else {
-                state->tools.activeAdjustment = tool.id;
-                // Sağdaki ayarlara geçince sol araç bırakılır.
-                state->tools.activeCanvasTool = Kdata::CanvasTool::NONE;
+                Kui::LayerAdjustments::selectOrAdd(*state, tool.id);
             }
+        }
+        ImGui::EndDisabled();
+        if (!canAdjust) {
+            ImGui::SetItemTooltip("Seçili katmana ayar uygulanamaz (fiziksel veya kilitli katman)");
         }
     }
 

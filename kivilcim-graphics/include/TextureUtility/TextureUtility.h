@@ -52,6 +52,17 @@ public:
         int& outOriginalHeight
     );
 
+    // Piksel verisini PNG olarak yazar. Veri OpenGL satir duzenindedir (satir 0 alt
+    // kenar); dosyaya dogru yonde (ust kenar once) yazilir. loadFittedPixels ile
+    // okununca ayni satir duzeni geri gelir.
+    static bool savePixelsPng(
+        const std::string& path,
+        const unsigned char* pixels,
+        int width,
+        int height,
+        int channels
+    );
+
     // Hazir RGBA piksel verisini OpenGL texture'a yukler.
     // OpenGL context'inin aktif oldugu render thread'inde cagrilmalidir.
     static unsigned int createTextureFromPixels(

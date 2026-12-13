@@ -2,6 +2,8 @@
 #include "Data/WorkspaceStateData.h" // YENİ: Tek Gerçek Kaynak
 #include <functional>
 
+#include "imgui.h"
+
 #include "Layers/QuickBaseToolbox.h"
 #include "Layers/QuickContextToolbox.h"
 #include "Layers/QuickInspectorToolbox.h"
@@ -20,8 +22,12 @@ public:
         onClose = callback;
     }
 
+    // Çalışma alanının işletim sistemi penceresinin viewport kimliği (henüz çizilmediyse 0).
+    ImGuiID getViewportId() const { return viewportId; }
+
 private:
     std::function<void()> onClose;
+    ImGuiID viewportId = 0;
 
     // --- ARAYÜZ BİLEŞENLERİ (Alt paneller) ---
     WorkspaceTopPanel workspaceTopPanel;

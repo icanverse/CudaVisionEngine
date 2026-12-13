@@ -2,6 +2,7 @@
 #include <vector>
 #include <string>
 #include <functional>
+#include <unordered_map>
 #include <imgui.h>
 
 #include "Data/ProjectData.h"
@@ -63,6 +64,7 @@ private:
     char searchBuffer[128] = {};
     SortMode sortMode = SortMode::LAST_OPENED;
     bool showFavoritesOnly = false;
+    std::unordered_map<int, float> tileHover;   // proje id → hover animasyonu (0-1)
     bool showTrash = false;
 
     // --- Acilir pencere istekleri ---

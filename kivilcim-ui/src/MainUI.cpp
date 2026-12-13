@@ -3,12 +3,15 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "TextureUtility/TextureUtility.h"
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 
 #include "AssetsManager/IconManager.h"
 #include "Cuda/HardwareDetector.h"
 #include "Persistence/AppPaths.h"
 #include "Theme/SircaTheme.h"
+#include "Persistence/ProjectStore.h"
 #include "Persistence/KvlcmSerializer.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
@@ -24,6 +27,13 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     ImGui_ImplGlfw_InitForOpenGL(windowHandle, true);
     ImGui_ImplOpenGL3_Init("#version 130");
+
+    // Calisma alani penceresi ilk gosterilirken gorunmez acilsin (sonra belirir).
+    ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+    if (platformIO.Platform_ShowWindow != nullptr) {
+        backendShowWindow = platformIO.Platform_ShowWindow;
+        platformIO.Platform_ShowWindow = &MainUI::showPlatformWindow;
+    }
 
     IconManager::initialize();
 
@@ -106,10 +116,13 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     // ÇALIŞMA ALANINDAN "ANA EKRANA DÖN" SİNYALİ
     workspaceUI.setOnCloseCallback([this]() {
-        closeWorkspace();
+        beginWorkspaceClose();
     });
 
     rightPanel.setDefaultSaveDirectory(Kui::AppPaths::defaultProjectsDirectory());
+
+    // Işık katmanlarının aydınlatması birleştirmede okunur.
+    adjustmentPipeline.setLightingSource(&lightingPipeline);
 
     Kui::AppPaths::migrateLegacyFile(
         Kui::AppPaths::legacyDesktopFile("sirca_workspace.kvlcm-project-library"),
@@ -119,6 +132,9 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     // Ekrana birakilan dosyalar (ImGui GLFW backend'i drop callback'i kullanmaz)
     glfwSetDropCallback(windowHandle, &MainUI::onFilesDropped);
+
+    // Alt+F4 calisma alani acikken uygulamayi dogrudan kapatmaz.
+    glfwSetWindowCloseCallback(windowHandle, &MainUI::onWindowCloseRequested);
 }
 
 MainUI::~MainUI() {
@@ -145,14 +161,43 @@ void MainUI::openProject(int projectId) {
         return;
     }
 
+    // Kapanis animasyonu surerken proje secildi: calisma alani kapanmaz.
+    if (workspaceClosing) {
+        workspaceClosing = false;
+        if (GLFWwindow* workspace = workspaceWindow()) glfwSetWindowOpacity(workspace, 1.0f);
+    }
+
+    if (currentMode == AppMode::WORKSPACE) {
+        // Zaten acik olan proje: yalnizca calisma alanina geri donulur.
+        if (appState.project.id == projectId) {
+            hideStartScreen();
+            return;
+        }
+        // Baska projeye geciliyor: acik olanin degisiklikleri kaybolmasin.
+        if (workspaceHistory.isDirty()) {
+            saveWorkspaceProject();
+        }
+    }
+
     leftPanel.markProjectOpened(projectId);
+
+    // Calisma alani penceresi yeni acilacaksa belirerek gelir.
+    if (currentMode != AppMode::WORKSPACE) {
+        workspaceFade = 0.0f;
+    }
 
     depthLayerEditor.close();
     layerStack.release();
     adjustmentPipeline.release();
+    selectionPipeline.release();
+    paintPipeline.cancel();
+    textPipeline.reset();
+    clipboardPipeline.release();
+    magneticPipeline.reset();
+    lightingPipeline.reset();
 
     appState.resetState();
-    appState.tools.adjustmentCtx = Kdata::AdjustmentContext{};   // ayarlar henuz projeye kaydedilmiyor
+    appState.tools.adjustmentCtx = Kdata::AdjustmentContext{};   // eski genel ayar alani; ayarlar artik katmanlarda
     appState.project = *project;
 
     // Kutuphanedeki texture 256x144'luk thumbnail'dir. Calisma alaninda gorselin
@@ -172,12 +217,299 @@ void MainUI::openProject(int projectId) {
     if (adjustmentPipeline.isReady()) {
         layerStack.initialize(appState.layers, adjustmentPipeline.getProxyWidth(),
                               adjustmentPipeline.getProxyHeight(), appState.project.textureID);
-        adjustmentPipeline.render(appState.tools.adjustmentCtx, appState.layers, layerStack);
+
+        // Daha once kaydedilmis katmanlar, fiziksel katmanlar ve ayarlar geri yuklenir.
+        Kui::ProjectStore::load(appState, layerStack, adjustmentPipeline);
+
+        // Secim maskesi proxy boyutunda; yumusatma kaynak pikseli cinsinden.
+        selectionPipeline.initialize(adjustmentPipeline.getProxyWidth(), adjustmentPipeline.getProxyHeight(),
+                                     adjustmentPipeline.getOriginalWidth());
+
+        adjustmentPipeline.render(appState.layers, layerStack);
         appState.project.proxyID = adjustmentPipeline.getTextureId();
     }
 
+    workspaceHistory.reset(appState, layerStack);
+
     // Motoru "Çalışma (Editör)" moduna geçir!
     currentMode = AppMode::WORKSPACE;
+    hideStartScreen();
+}
+
+// =====================================================================
+// BASLANGIC PENCERESI / CENTIK
+// =====================================================================
+
+namespace {
+
+float easeInOutCubic(float t) {
+    return t < 0.5f ? 4.0f * t * t * t : 1.0f - std::pow(-2.0f * t + 2.0f, 3.0f) * 0.5f;
+}
+
+float smoothStep(float edge0, float edge1, float x) {
+    const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+constexpr float START_SCREEN_MORPH_SECONDS = 0.42f;
+constexpr float WORKSPACE_FADE_SECONDS = 0.35f;
+constexpr float WORKSPACE_CLOSE_SECONDS = 0.26f;
+constexpr float NOTCH_APPEAR_AT = 0.55f;    // kuculme bu noktayi gecince centik belirmeye baslar
+
+} // namespace
+
+void MainUI::showStartScreen() {
+    startScreenHadFocus = false;
+
+    if (startScreenPhase == StartScreenPhase::VISIBLE || startScreenPhase == StartScreenPhase::EXPANDING) {
+        return;
+    }
+
+    notchPanel.beginExit();
+
+    if (startScreenPhase == StartScreenPhase::HIDDEN) {
+        // Gizli pencere centigin yerinde, gorunmez halde acilir; oradan buyur.
+        const ImVec4 notch = NotchPanel::restingRect(workspaceUI.getViewportId());
+        glfwSetWindowOpacity(windowHandle, 0.0f);
+        glfwSetWindowPos(windowHandle, static_cast<int>(notch.x), static_cast<int>(notch.y));
+        glfwSetWindowSize(windowHandle, static_cast<int>(notch.z), static_cast<int>(notch.w));
+        glfwShowWindow(windowHandle);
+        startScreenMorph = 1.0f;
+    }
+
+    glfwFocusWindow(windowHandle);
+    startScreenPhase = StartScreenPhase::EXPANDING;
+}
+
+void MainUI::hideStartScreen() {
+    startScreenHadFocus = false;
+
+    if (startScreenPhase == StartScreenPhase::HIDDEN || startScreenPhase == StartScreenPhase::COLLAPSING) {
+        return;
+    }
+
+    if (startScreenPhase == StartScreenPhase::VISIBLE) {
+        // Animasyon icin pencere normal boyuta alinir; buyutulmusse ekrani kaplayan
+        // dikdortgenden baslar ve donuste yeniden buyutulur.
+        startScreenWasMaximized = glfwGetWindowAttrib(windowHandle, GLFW_MAXIMIZED) != 0;
+
+        ScreenRect current;
+        glfwGetWindowPos(windowHandle, &current.x, &current.y);
+        glfwGetWindowSize(windowHandle, &current.width, &current.height);
+
+        if (startScreenWasMaximized) {
+            glfwRestoreWindow(windowHandle);
+            glfwGetWindowPos(windowHandle, &startScreenRestoreRect.x, &startScreenRestoreRect.y);
+            glfwGetWindowSize(windowHandle, &startScreenRestoreRect.width, &startScreenRestoreRect.height);
+            glfwSetWindowPos(windowHandle, current.x, current.y);
+            glfwSetWindowSize(windowHandle, current.width, current.height);
+        } else {
+            startScreenRestoreRect = current;
+        }
+
+        startScreenRect = current;
+        startScreenMorph = 0.0f;
+        notchPanel.resetAnimation();
+    } else {
+        // Buyurken geri donuldu: centik yeniden belirir.
+        notchPanel.cancelExit();
+    }
+
+    appState.showPreferences = false;   // kuculen pencerenin icinde acik kalmasin
+    startScreenPhase = StartScreenPhase::COLLAPSING;
+}
+
+// Baslangic penceresi tam dikdortgen ile centik arasinda akar; solarak kuculur,
+// buyurken belirir. Animasyon bitince pencere gizlenir ve normal boyutuna donar.
+void MainUI::updateStartScreenTransition(float deltaTime) {
+    if (startScreenPhase != StartScreenPhase::COLLAPSING && startScreenPhase != StartScreenPhase::EXPANDING) {
+        return;
+    }
+
+    const float step = deltaTime / START_SCREEN_MORPH_SECONDS;
+    startScreenMorph = std::clamp(
+        startScreenMorph + (startScreenPhase == StartScreenPhase::COLLAPSING ? step : -step), 0.0f, 1.0f
+    );
+
+    const ImVec4 notch = NotchPanel::restingRect(workspaceUI.getViewportId());
+    const float eased = easeInOutCubic(startScreenMorph);
+    const auto mix = [eased](float from, float to) {
+        return static_cast<int>(std::lround(from + (to - from) * eased));
+    };
+
+    glfwSetWindowPos(windowHandle, mix(static_cast<float>(startScreenRect.x), notch.x),
+                     mix(static_cast<float>(startScreenRect.y), notch.y));
+    glfwSetWindowSize(windowHandle, std::max(1, mix(static_cast<float>(startScreenRect.width), notch.z)),
+                      std::max(1, mix(static_cast<float>(startScreenRect.height), notch.w)));
+    glfwSetWindowOpacity(windowHandle, 1.0f - smoothStep(0.2f, 0.85f, startScreenMorph));
+
+    if (startScreenPhase == StartScreenPhase::COLLAPSING && startScreenMorph >= 1.0f) {
+        glfwHideWindow(windowHandle);
+        glfwSetWindowPos(windowHandle, startScreenRestoreRect.x, startScreenRestoreRect.y);
+        glfwSetWindowSize(windowHandle, startScreenRestoreRect.width, startScreenRestoreRect.height);
+        glfwSetWindowOpacity(windowHandle, 1.0f);
+        startScreenPhase = StartScreenPhase::HIDDEN;
+    } else if (startScreenPhase == StartScreenPhase::EXPANDING && startScreenMorph <= 0.0f) {
+        glfwSetWindowOpacity(windowHandle, 1.0f);
+        if (startScreenWasMaximized) {
+            // Once normal konumuna doner ki "eski boyut" dogru calissin, sonra buyur.
+            glfwSetWindowPos(windowHandle, startScreenRestoreRect.x, startScreenRestoreRect.y);
+            glfwSetWindowSize(windowHandle, startScreenRestoreRect.width, startScreenRestoreRect.height);
+            glfwMaximizeWindow(windowHandle);
+            startScreenWasMaximized = false;
+        }
+        startScreenPhase = StartScreenPhase::VISIBLE;
+    }
+}
+
+// =====================================================================
+// CALISMA ALANI PENCERESININ BELIRMESI / SOLMASI
+// =====================================================================
+
+void (*MainUI::backendShowWindow)(ImGuiViewport*) = nullptr;
+ImGuiID MainUI::fadeInViewportId = 0;
+
+void MainUI::showPlatformWindow(ImGuiViewport* viewport) {
+    if (viewport->ID != 0 && viewport->ID == fadeInViewportId && viewport->PlatformHandle != nullptr) {
+        glfwSetWindowOpacity(static_cast<GLFWwindow*>(viewport->PlatformHandle), 0.0f);
+    }
+    if (backendShowWindow != nullptr) backendShowWindow(viewport);
+}
+
+void MainUI::updateWorkspaceFade(float deltaTime) {
+    GLFWwindow* workspace = workspaceWindow();
+
+    if (workspaceClosing) {
+        workspaceCloseProgress = std::min(1.0f, workspaceCloseProgress + deltaTime / WORKSPACE_CLOSE_SECONDS);
+        if (workspace != nullptr) {
+            glfwSetWindowOpacity(workspace, 1.0f - smoothStep(0.0f, 1.0f, workspaceCloseProgress));
+        }
+        return;
+    }
+
+    if (workspaceFade >= 1.0f) {
+        fadeInViewportId = 0;
+        return;
+    }
+
+    // Pencere olusana kadar (ilk kare) gosterilirken gorunmez kalmasi icin isaretlenir.
+    fadeInViewportId = workspaceUI.getViewportId();
+    if (workspace == nullptr) return;
+
+    workspaceFade = std::min(1.0f, workspaceFade + deltaTime / WORKSPACE_FADE_SECONDS);
+    glfwSetWindowOpacity(workspace, smoothStep(0.0f, 1.0f, workspaceFade));
+}
+
+void MainUI::beginWorkspaceClose() {
+    if (workspaceClosing) return;
+    workspaceClosing = true;
+    workspaceCloseProgress = 0.0f;
+    showStartScreen();
+}
+
+GLFWwindow* MainUI::workspaceWindow() const {
+    const ImGuiViewport* viewport = ImGui::FindViewportByID(workspaceUI.getViewportId());
+    return viewport != nullptr ? static_cast<GLFWwindow*>(viewport->PlatformHandle) : nullptr;
+}
+
+// Baslangic ekrani calisma alani acikken gosterildiyse, odak calisma alanina
+// gecince tekrar centige kuculur. Yalnizca odak gecisinde tetiklenir; ekran
+// yeni acildiginda odak henuz gelmediyse hemen kapanmaz.
+void MainUI::syncStartScreenWithFocus() {
+    const bool mainFocused = glfwGetWindowAttrib(windowHandle, GLFW_FOCUSED) != 0;
+
+    if (currentMode == AppMode::WORKSPACE && startScreenSettled() && startScreenHadFocus && !mainFocused &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        GLFWwindow* workspace = workspaceWindow();
+        if (workspace != nullptr && glfwGetWindowAttrib(workspace, GLFW_FOCUSED) != 0) {
+            hideStartScreen();
+        }
+    }
+    startScreenHadFocus = startScreenSettled() && mainFocused;
+}
+
+// =====================================================================
+// UYGULAMAYI KAPATMA
+// =====================================================================
+
+bool MainUI::pendingCloseRequest = false;
+
+void MainUI::onWindowCloseRequested(GLFWwindow* window) {
+    glfwSetWindowShouldClose(window, GLFW_FALSE);
+    pendingCloseRequest = true;
+}
+
+void MainUI::requestApplicationClose() {
+    if (currentMode != AppMode::WORKSPACE) {
+        glfwSetWindowShouldClose(windowHandle, GLFW_TRUE);
+        return;
+    }
+    // Calisma alani acik: onay baslangic ekraninda sorulur.
+    showStartScreen();
+    exitConfirmRequested = true;
+}
+
+void MainUI::renderExitConfirm() {
+    constexpr const char* POPUP_ID = "Uygulamayı kapat###KivilcimExitConfirm";
+    if (exitConfirmRequested) {
+        ImGui::OpenPopup(POPUP_ID);
+        exitConfirmRequested = false;
+    }
+
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    const ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowViewport(mainViewport->ID);
+    ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(440.0f, 0.0f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f, 20.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.popupBg);
+    ImGui::PushStyleColor(ImGuiCol_Border, palette.borderStrong);
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, 0.35f));
+
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+
+    if (ImGui::BeginPopupModal(POPUP_ID, nullptr, flags)) {
+        Kui::SircaTheme::pushFont(Kui::FontRole::TITLE);
+        ImGui::TextUnformatted("Çalışma alanı açık");
+        Kui::SircaTheme::popFont();
+
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::Text("\"%s\" projesi çalışma alanında açık. Uygulama kapatılırsa kaydedilmemiş "
+                    "değişiklikler otomatik olarak kaydedilir.", appState.project.name.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0.0f, 10.0f));
+
+        const ImVec2 buttonSize(140.0f, 34.0f);
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonSize.x * 2.0f - spacing);
+
+        if (ImGui::Button("Vazgeç", buttonSize) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, palette.accent);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
+        if (ImGui::Button("Kaydet ve kapat", buttonSize)) {
+            ImGui::CloseCurrentPopup();
+            closeWorkspace();   // kaydedilmemis degisiklik varsa kaydeder
+            glfwSetWindowShouldClose(windowHandle, GLFW_TRUE);
+        }
+        ImGui::PopStyleColor(4);
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(4);
 }
 
 void MainUI::savePreferences() {
@@ -190,10 +522,28 @@ void MainUI::toggleTheme() {
     savePreferences();
 }
 
+void MainUI::saveWorkspaceProject() {
+    if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
+    if (Kui::ProjectStore::save(appState, layerStack)) {
+        workspaceHistory.markSaved();
+    }
+}
+
 void MainUI::closeWorkspace() {
+    // Kaydedilmemis degisiklik varsa calisma alani kapanirken otomatik kaydedilir.
+    if (currentMode == AppMode::WORKSPACE && workspaceHistory.isDirty()) {
+        saveWorkspaceProject();
+    }
+    workspaceHistory.clear();
     depthLayerEditor.close();
     layerStack.release();
     adjustmentPipeline.release();
+    selectionPipeline.release();
+    paintPipeline.cancel();
+    textPipeline.reset();
+    clipboardPipeline.release();
+    magneticPipeline.reset();
+    lightingPipeline.reset();
 
     appState.project.proxyID = 0;
     appState.project.textureID = 0;
@@ -223,6 +573,40 @@ void MainUI::onFilesDropped(GLFWwindow* window, int count, const char** paths) {
     pendingDrop.screenX = static_cast<float>(windowX + cursorX);
     pendingDrop.screenY = static_cast<float>(windowY + cursorY);
     hasPendingDrop = true;
+}
+
+void MainUI::processWorkspaceInput() {
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput || appState.showPreferences ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING) {
+        return;   // editorun kendi kisayollari var
+    }
+
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::UNDO;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+               ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::REDO;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) {
+        appState.saveRequested = true;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
+        appState.selection.shapes.assign(1, Kutil::makeFullShape());
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
+        appState.selection.clear();
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::COPY;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::CUT;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::PASTE;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_J)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::CUT_TO_LAYER;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_J)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::COPY_TO_LAYER;
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && appState.selection.hasSelection()) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::ACTION_DELETE;
+    }
 }
 
 void MainUI::processStartScreenInput() {
@@ -274,7 +658,16 @@ void MainUI::renderPanels() {
         Kui::SircaTheme::apply(userPrefs.theme, Kui::ThemeSurface::WELCOME);
     }
 
-    if (currentMode == AppMode::START_SCREEN) {
+    if (pendingCloseRequest) {
+        pendingCloseRequest = false;
+        requestApplicationClose();
+    }
+
+    updateStartScreenTransition(io.DeltaTime);
+
+    // Gecis animasyonu surerken baslangic ekrani girdi almaz.
+    const bool startScreenFocused = glfwGetWindowAttrib(windowHandle, GLFW_FOCUSED) != 0;
+    if (startScreenSettled() && (currentMode == AppMode::START_SCREEN || startScreenFocused)) {
         processStartScreenInput();
     } else if (hasPendingDrop) {
         // Calisma alaninda surukle-birak henuz desteklenmiyor.
@@ -282,36 +675,111 @@ void MainUI::renderPanels() {
         pendingDrop.paths.clear();
     }
 
-    backgroundPanel.render(io.DisplaySize.x, io.DisplaySize.y);
-    bool themeToggleRequested = false;
-    topPanel.render(windowHandle, io.DisplaySize.x, logoTextureId, appState.showPreferences, themeToggleRequested);
-    if (themeToggleRequested) {
-        toggleTheme();
-    }
-    leftPanel.render(io.DisplaySize.x, io.DisplaySize.y);
+    // Baslangic penceresi gizliyken (centik modunda) paneller cizilmez; kuculurken
+    // pencere cok daraldiginda yalnizca arka plan sahnesi kalir.
+    constexpr float MIN_PANEL_WIDTH = 480.0f;
+    constexpr float MIN_PANEL_HEIGHT = 240.0f;
+    if (startScreenVisible() && io.DisplaySize.x >= MIN_PANEL_WIDTH && io.DisplaySize.y >= MIN_PANEL_HEIGHT) {
+        backgroundPanel.render(io.DisplaySize.x, io.DisplaySize.y);
+        bool themeToggleRequested = false;
+        bool closeRequested = false;
+        topPanel.render(windowHandle, io.DisplaySize.x, logoTextureId, appState.showPreferences,
+                        themeToggleRequested, closeRequested);
+        if (themeToggleRequested) {
+            toggleTheme();
+        }
+        if (closeRequested) {
+            requestApplicationClose();
+        }
+        leftPanel.render(io.DisplaySize.x, io.DisplaySize.y);
 
-    rightPanel.setUntitledName(leftPanel.getNextUntitledName());
-    rightPanel.render(io.DisplaySize.x, io.DisplaySize.y);
+        rightPanel.setUntitledName(leftPanel.getNextUntitledName());
+        rightPanel.render(io.DisplaySize.x, io.DisplaySize.y);
+
+        renderExitConfirm();
+    }
 
     // EĞER ÇALIŞMA ALANINDAYSAK, ONU DA ÇİZ
     if (currentMode == AppMode::WORKSPACE) {
-        // Menu ve panelden gelen katman islemleri, ardindan ayar + birlestirme
+        // Kisayollar, geri al / yinele, katman islemleri, ardindan ayar + birlestirme
         // (hicbir sey degismediyse render bir sey yapmaz).
+        processWorkspaceInput();
+        workspaceHistory.handleAction(appState, layerStack);
         layerStack.handleAction(appState, adjustmentPipeline);
-        adjustmentPipeline.render(appState.tools.adjustmentCtx, appState.layers, layerStack);
+        clipboardPipeline.handleAction(appState, layerStack, adjustmentPipeline, selectionPipeline);
+        if (appState.saveRequested) {
+            appState.saveRequested = false;
+            saveWorkspaceProject();
+        }
+        // Metin katmanlarının piksel hali (yalnızca içerik değişince yeniden üretilir).
+        textPipeline.update(appState, layerStack, appState.project.projectWidth);
+        lightingPipeline.update(appState, layerStack);
+        adjustmentPipeline.render(appState.layers, layerStack);
+        selectionPipeline.update(appState, io.DeltaTime);
 
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
         workspaceUI.render(&appState, io.DisplaySize.x, io.DisplaySize.y);
+        updateWorkspaceFade(io.DeltaTime);
+
+        // Tuvalin bu karedeki fırça / silgi noktaları piksel katmanına işlenir.
+        paintPipeline.update(appState, layerStack, selectionPipeline, appState.project.projectWidth);
+        clipboardPipeline.updateMove(appState, layerStack, adjustmentPipeline, selectionPipeline);
+        magneticPipeline.update(appState, adjustmentPipeline);
 
         depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
+        lightingEditor.render(appState, layerStack);
+
+        // Kare sonunda: durum degistiyse ve hicbir oge etkin degilse yeni geri alma adimi.
+        // Fiziksel Katman editoru acikken askiya alinir (kendi gecmisi var).
+        // Editörler açıkken geçmiş askıdadır; kapanınca tüm oturum tek adım olur.
+        workspaceHistory.setSuspended(appState.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH ||
+                                      appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING);
+        workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive());
 
         if (appState.themeToggleRequested) {
             appState.themeToggleRequested = false;
             toggleTheme();
         }
+
+        // Baslangic penceresinin yerini alan centik: pencere kuculup yaklasinca belirir,
+        // pencere buyurken geri cekilir.
+        const bool notchVisible =
+            startScreenPhase == StartScreenPhase::HIDDEN ||
+            (startScreenPhase == StartScreenPhase::COLLAPSING && startScreenMorph >= NOTCH_APPEAR_AT) ||
+            (startScreenPhase == StartScreenPhase::EXPANDING && !notchPanel.hasExited());
+        if (notchVisible && !workspaceClosing) {
+            const NotchPanel::Result notch = notchPanel.render(
+                workspaceUI.getViewportId(), logoTextureId, appState.project, leftPanel.getProjectStack()
+            );
+            if (notch.homeRequested) {
+                showStartScreen();
+            } else if (notch.openProjectId >= 0) {
+                notchOpenRequest = notch.openProjectId;
+            }
+        }
     }
 
-    preferencesPanel.render(appState.showPreferences, userPrefs);
+    // Tercihler, acildigi yuzeyin icinde acilir; calisma alaninin arkasina dusmez.
+    const bool startScreenLeaving =
+        startScreenPhase == StartScreenPhase::HIDDEN || startScreenPhase == StartScreenPhase::COLLAPSING;
+    const ImGuiID preferencesHost =
+        (currentMode == AppMode::WORKSPACE && startScreenLeaving) ? workspaceUI.getViewportId() : 0;
+    preferencesPanel.render(appState.showPreferences, userPrefs, preferencesHost);
+
+    syncStartScreenWithFocus();
+
+    // Calisma alani solup bitti: simdi gercekten kapanir.
+    if (workspaceClosing && workspaceCloseProgress >= 1.0f) {
+        workspaceClosing = false;
+        closeWorkspace();
+    }
+
+    // Centikten secilen proje kare sonunda acilir (bu karenin cizimi bitti).
+    if (notchOpenRequest >= 0) {
+        const int projectId = notchOpenRequest;
+        notchOpenRequest = -1;
+        openProject(projectId);
+    }
 }
 
 void MainUI::renderDrawData() {

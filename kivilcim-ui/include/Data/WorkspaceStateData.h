@@ -2,6 +2,7 @@
 #include "ProjectData.h"
 #include "LayerData.h"
 #include "MaskData.h"
+#include "RegionData.h"
 #include "ToolData.h"
 #include "EditorData.h"
 #include "ViewportData.h"
@@ -23,7 +24,12 @@ namespace Kdata {
         // 3. Etkileşim ve Araçlar (Kullanıcının O An Yaptıkları)
         ToolData tools;
         EditorData editors;
-        MaskData activeSelection;
+        SelectionData selection;        // aktif seçim (geri al / yinele geçmişine girer)
+        CropData crop;                  // tahribatsız kırpma (projeyle kaydedilir)
+        CanvasStroke stroke;            // tuvalin bu karedeki fırça / silgi girdisi (geçici)
+        TextEditData textEdit;          // metin aracının düzenlediği katman
+        MoveInput moveInput;            // taşıma aracının sürükleme girdisi (geçici)
+        MagneticLassoData magnetic;     // manyetik kement oturumu (geçici)
 
         // 4. Sistem ve Bellek (Motorun Arka Planı)
         HistoryData history;
@@ -33,6 +39,7 @@ namespace Kdata {
 
         bool showPreferences = false;
         bool themeToggleRequested = false;   // çalışma alanı üst barındaki tema butonu
+        bool saveRequested = false;          // Dosya > Kaydet / Ctrl+S (MainUI işler)
 
         // Proje ayağa kalktığında ilk verilerle başlatılır
         WorkspaceStateData()
@@ -59,10 +66,12 @@ namespace Kdata {
             layers.layers.clear();
 
             // Seçim ve Maskeleri Sıfırla
-            activeSelection.clear();
+            selection.clear();
+            crop.reset();
+            textEdit = TextEditData{};
 
             // (Opsiyonel olarak viewport ve history de burada sıfırlanabilir)
-            viewport.zoomLevel = 1.0f;
+            viewport = ViewportData{};
             history.currentStepIndex = -1;
         }
     };

@@ -26,6 +26,7 @@
 
 #include "stb_image.h"
 #include "stb_image_resize.h"
+#include "stb_image_write.h"
 
 namespace {
 
@@ -400,6 +401,27 @@ unsigned char* TextureUtility::loadFittedPixels(
     outWidth = targetWidth;
     outHeight = targetHeight;
     return fittedPixels;
+}
+
+bool TextureUtility::savePixelsPng(
+    const std::string& path,
+    const unsigned char* pixels,
+    int width,
+    int height,
+    int channels
+) {
+    if (pixels == nullptr || width <= 0 || height <= 0 || channels < 1 || channels > 4) {
+        return false;
+    }
+
+    stbi_flip_vertically_on_write(1);
+    const int written = stbi_write_png(path.c_str(), width, height, channels, pixels, width * channels);
+    stbi_flip_vertically_on_write(0);
+
+    if (!written) {
+        std::cerr << "[TextureUtility] PNG yazilamadi: " << path << std::endl;
+    }
+    return written != 0;
 }
 
 unsigned int TextureUtility::createTextureFromPixels(
