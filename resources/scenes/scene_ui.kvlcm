@@ -1,0 +1,17 @@
+# ==========================================
+# Kıvılcım Motoru - 2D UI (Arayüz) Test Sahnesi
+# ==========================================
+
+# Kamera tam merkezde, Z ekseninde geride, dümdüz ileri bakıyor
+CAMERA pos 0.0 0.0 0.0 rot 0.0 0.0 0.0
+# Arayüzün parlak görünmesi için tam karşıdan vuran beyaz ışık
+LIGHT pos 0.0 5.0 -50.0 color 0.9 0.3 0.0 int 0.3
+# ==========================================
+# ARAYÜZ (UI) OBJELERİ
+# ==========================================
+
+# Sağ Panel - Likit Cam Arka Planı
+# pos X: Ekranın sağına hizalamak için pozitif bir değer (Kamera sınırlarına göre ayarlanmalı)
+# pos Z: Kameraya yakın olması için -1.0 veya 0.0 gibi bir değer
+
+# mesh assets-graphics/models/Plane.obj mat assets-graphics/materials/LiquidGlass.kvlcm pos 5.76 -0.4 2.0 rot 0.0 0.0 0.0
