@@ -36,7 +36,14 @@ bool hasExtension(const std::string& pathUtf8, const char* extension) {
 bool isImageFile(const fs::path& path) {
     const std::u8string raw = path.extension().u8string();   // string() Windows'ta istisna atabilir
     const std::string extension = lower(std::string(raw.begin(), raw.end()));
-    return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga";
+    if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga" ||
+        extension == ".tif" || extension == ".tiff") {
+        return true;
+    }
+    // RAW (Kio::RawDecoder::extensions() ile aynı liste; betik modülü kivilcim-io'ya bağlı değil).
+    static const char* const RAW_EXTENSIONS[] = {".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".rwl", ".pef", ".srw", ".3fr", ".fff", ".iiq", ".erf", ".mrw", ".mos", ".kdc", ".dcr", ".x3f"};
+    return std::any_of(std::begin(RAW_EXTENSIONS), std::end(RAW_EXTENSIONS),
+                       [&extension](const char* candidate) { return extension == candidate; });
 }
 
 std::string formatExtension(const std::string& format) {
@@ -45,7 +52,8 @@ std::string formatExtension(const std::string& format) {
     if (name == "bmp") return ".bmp";
     if (name == "tga") return ".tga";
     if (name == "pdf") return ".pdf";
-    return ".png";
+    if (name == "tiff" || name == "tif" || name == "tiff16" || name == "tif16") return ".tif";
+    return ".png";   // png, png16
 }
 
 std::string formatNumber(double value) {
@@ -634,7 +642,7 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
                 destination /= name;
                 destination += formatExtension(format);
             }
-            if (!backend.save(target.image->handle, toUtf8(destination), format, static_cast<int>(number(2)), error)) {
+            if (!backend.save(target.image->handle, toUtf8(destination), format, static_cast<int>(number(2)), string(3), error)) {
                 return fail(expression.nameRange, "Kaydedilemedi: " + toUtf8(destination) + " (" + error + ")");
             }
             if (callbacks.print) callbacks.print("Kaydedildi: " + toUtf8(destination));

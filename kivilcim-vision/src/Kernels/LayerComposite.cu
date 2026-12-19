@@ -214,3 +214,27 @@ __global__ void applyLightingRgba(float* d_rgba, int width, int height,
         pixel[c] = pixel[c] + (lit - pixel[c]) * opacity;
     }
 }
+
+namespace {
+__device__ float lookupLut(const float* table, int size, float x) {
+    const float position = fminf(fmaxf(x, 0.0f), 1.0f) * (size - 1);
+    const int index = min(static_cast<int>(position), size - 2);
+    const float t = position - static_cast<float>(index);
+    return table[index] * (1.0f - t) + table[index + 1] * t;
+}
+} // namespace
+
+__global__ void applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,
+                                        const float* d_matrix, const float* d_encode, int lutSize) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    float* pixel = d_rgba + (static_cast<size_t>(y) * width + x) * 4;
+    const float r = lookupLut(d_decode, lutSize, pixel[0]);
+    const float g = lookupLut(d_decode + lutSize, lutSize, pixel[1]);
+    const float b = lookupLut(d_decode + 2 * lutSize, lutSize, pixel[2]);
+    const float* m = d_matrix;
+    pixel[0] = lookupLut(d_encode, lutSize, sqrtf(fmaxf(m[0] * r + m[1] * g + m[2] * b, 0.0f)));
+    pixel[1] = lookupLut(d_encode + lutSize, lutSize, sqrtf(fmaxf(m[3] * r + m[4] * g + m[5] * b, 0.0f)));
+    pixel[2] = lookupLut(d_encode + 2 * lutSize, lutSize, sqrtf(fmaxf(m[6] * r + m[7] * g + m[8] * b, 0.0f)));
+}

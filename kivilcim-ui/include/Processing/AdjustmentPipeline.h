@@ -8,6 +8,9 @@
 
 #include <cstdint>
 #include <memory>
+
+namespace Kutil { class TextRasterizer; }
+namespace Krender { class ColorProfile; }
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -45,11 +48,18 @@ namespace Kui {
     // Fiziksel (DEPTH) katmanlar birleştirmeye girmez; ışıklandırma verisidir.
     // Materyal katmanı o ana kadarki birleşimden RGBA8 bir katman üretir (MaterialPipeline)
     // ve piksel katmanı gibi opaklık / karışım moduyla birleştirilir.
+    //
+    // Ekransız mod (offscreen = true): GL dokusu kurulmaz; dışa aktarma için aynı belge
+    // herhangi bir çözünürlükte (ör. kaynağın tam boyutunda) üretilir. Metin katmanları bu boyutta
+    // ayarlarından yeniden çizilir (keskin); fırça / yapıştırma katmanları LayerStack'te proxy
+    // boyutunda saklandığından bu boyuta büyütülür.
     class AdjustmentPipeline {
     public:
         static constexpr int DEFAULT_PROXY_SIDE = 2048;
+        // Kaynak hangi boyutta olursa olsun küçültmeden yüklemek için maxProxySide.
+        static constexpr int FULL_RESOLUTION = 1 << 30;
 
-        AdjustmentPipeline();
+        explicit AdjustmentPipeline(bool offscreen = false);
         ~AdjustmentPipeline();
 
         AdjustmentPipeline(const AdjustmentPipeline&) = delete;
@@ -75,8 +85,15 @@ namespace Kui {
 
         // Ayarlanmış arka plan (float RGB, proxy boyutu). render() çağrılmadıysa nullptr.
         [[nodiscard]] const float* getAdjustedRgb() const;
-        // Değişmeyen proxy (VRAM'de RGB8, satır 0 alt kenar).
+        // Değişmeyen proxy (VRAM'de RGB8, satır 0 alt kenar). Derinlik tahmini için; işleme float kaynaktan yapılır.
         [[nodiscard]] const unsigned char* getSourcePixels() const { return sourcePixels.data(); }
+        // Kaynağın dosyadaki bit derinliği (8 / 16) ve gömülü ICC profili (yoksa boş).
+        [[nodiscard]] int getSourceBits() const { return sourceBits; }
+        [[nodiscard]] const std::vector<unsigned char>& getSourceIcc() const { return sourceIcc; }
+
+        // Ekran (monitör) profili: sRGB değilse önizleme GPU'da bu profile çevrilir; dışa aktarma etkilenmez.
+        // nullptr ya da sRGB eşdeğeri dönüşümü kapatır.
+        void setDisplayProfile(const Krender::ColorProfile* profile);
 
         // Birleştirilmiş görüntüyü CPU'ya kopyalar (float RGBA 0-1, proxy boyutu, satır 0 alt kenar).
         bool readComposite(std::vector<float>& rgba) const;
@@ -102,12 +119,17 @@ namespace Kui {
             bool operator==(const LayerSignature&) const = default;
         };
 
+        struct ScaledLayer {
+            Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // bu hattın boyutunda RGBA8
+            unsigned long long revision = ~0ULL;
+        };
+
         struct AdjustedLayer {
             Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // ayarlanmış RGBA8
             std::uint64_t signature = 0;
         };
 
-        bool uploadSource(const unsigned char* pixels, int width, int height, int sourceWidth, int sourceHeight);
+        bool uploadSource(const float* pixels, int width, int height, int sourceWidth, int sourceHeight);
         // Motorun güncel görüntüsüne (float RGB) ayar listesini uygular.
         void applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments);
         void applyAdjustment(const Kdata::LayerAdjustment& adjustment);
@@ -119,11 +141,24 @@ namespace Kui {
         const unsigned char* processPixelLayer(const Kdata::Layer& layer, const unsigned char* pixels,
                                                unsigned long long contentRevision);
         void composite(const Kdata::LayerData& layers, const LayerStack& layerStack);
+        // Katmanın bu hattın boyutundaki pikselleri (LayerStack proxy boyutundan farklıysa: metin yeniden
+        // çizilir, diğerleri büyütülür).
+        const unsigned char* layerPixels(const Kdata::Layer& layer, const LayerStack& layerStack);
 
+        bool offscreen = false;
+        std::unordered_map<int, ScaledLayer> scaledLayers;              // katman id → büyütülmüş piksel
+        std::unique_ptr<Kutil::TextRasterizer> textRasterizer;          // ekransız modda metin katmanları
         std::unique_ptr<EngineFactory> engine;
         std::unique_ptr<CudaDynamicTexture> displayTexture;
-        Kivilcim::Core::Cuda::CudaBuffer<unsigned char> sourcePixels;   // değişmeyen proxy (RGB bayt)
-        Kivilcim::Core::Cuda::CudaBuffer<float> compositeBuffer;        // birleştirilmiş RGBA
+        Kivilcim::Core::Cuda::CudaBuffer<unsigned char> sourcePixels;   // değişmeyen proxy (RGB bayt; derinlik için)
+        Kivilcim::Core::Cuda::CudaBuffer<float> sourceFloat;            // değişmeyen proxy (RGB float; işleme)
+        int sourceBits = 8;
+        std::vector<unsigned char> sourceIcc;
+        Kivilcim::Core::Cuda::CudaBuffer<float> compositeBuffer;        // birleştirilmiş RGBA (çalışma uzayı, sRGB)
+        Kivilcim::Core::Cuda::CudaBuffer<float> displayBuffer;          // ekran profiline çevrilmiş kopya
+        Kivilcim::Core::Cuda::CudaBuffer<float> displayDecode;          // ekran dönüşümü tabloları (boşsa dönüşüm yok)
+        Kivilcim::Core::Cuda::CudaBuffer<float> displayMatrix;
+        Kivilcim::Core::Cuda::CudaBuffer<float> displayEncode;
         Kivilcim::Core::Cuda::CudaBuffer<float> backgroundRgb;          // ayarlanmış arka plan
         std::unordered_map<int, AdjustedLayer> adjustedLayers;          // ayarlı piksel katmanları
         std::unordered_map<int, std::unique_ptr<Kutil::SelectionMask>> adjustmentMasks;   // ayar id → maske

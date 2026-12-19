@@ -23,6 +23,7 @@
 #endif
 
 #include "TextureUtility/TextureUtility.h"
+#include "Import/ImageReader.h"
 
 #include "stb_image.h"
 #include "stb_image_resize.h"
@@ -237,6 +238,40 @@ unsigned int TextureUtility::loadThumbnailFromFile(
     return textureID;
 }
 
+namespace {
+
+// Görseli Kio::ImageReader ile okuyup bayt tampona çevirir (stbi_image_free / free ile bırakılır).
+// maxSide > 0 ise uzun kenar ona küçültülerek okunur (RAW'da yarım boyut çözme: küçük resimler hızlı);
+// özgün boyut original* ile döner.
+unsigned char* decodeToBytes(const std::string& path, int channels, int& width, int& height, int maxSide = 0,
+                             int* originalWidth = nullptr, int* originalHeight = nullptr) {
+    Kio::FloatImage image;
+    std::string error;
+    int fullWidth = 0, fullHeight = 0;
+    const bool ok = maxSide > 0
+        ? Kio::ImageReader::readFitted(path, maxSide, channels, true, image, fullWidth, fullHeight, error)
+        : Kio::ImageReader::read(path, channels, true, image, error);
+    if (maxSide <= 0) { fullWidth = image.width; fullHeight = image.height; }
+    if (originalWidth != nullptr) *originalWidth = fullWidth;
+    if (originalHeight != nullptr) *originalHeight = fullHeight;
+    if (!ok) {
+        std::cerr << "[TextureUtility] Gorsel okunamadi: " << path << " (" << error << ")" << std::endl;
+        return nullptr;
+    }
+    const std::size_t count = image.pixels.size();
+    auto* bytes = static_cast<unsigned char*>(std::malloc(count));
+    if (bytes == nullptr) return nullptr;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float v = image.pixels[i] < 0.0f ? 0.0f : (image.pixels[i] > 1.0f ? 1.0f : image.pixels[i]);
+        bytes[i] = static_cast<unsigned char>(v * 255.0f + 0.5f);
+    }
+    width = image.width;
+    height = image.height;
+    return bytes;
+}
+
+} // namespace
+
 unsigned char* TextureUtility::loadResizedPixels(
     const std::string& path,
     int targetWidth,
@@ -261,15 +296,13 @@ unsigned char* TextureUtility::loadResizedPixels(
     int height = 0;
     int channels = 0;
 
-    stbi_set_flip_vertically_on_load(true);
-
-    unsigned char* sourcePixels = stbi_load(
-        path.c_str(),
-        &width,
-        &height,
-        &channels,
-        4
-    );
+    // Kio::ImageReader: TIFF ve 16 bit PNG de açılır, UTF-8 yol (satır 0 alt kenar).
+    // Hedefin iki katına kadar küçültülmüş okunur (kalite korunur, RAW küçük resimleri hızlı).
+    int originalWidth = 0;
+    int originalHeight = 0;
+    unsigned char* sourcePixels = decodeToBytes(path, 4, width, height, std::max(targetWidth, targetHeight) * 2,
+                                                &originalWidth, &originalHeight);
+    channels = 4;
 
     if (!sourcePixels) {
         std::cerr
@@ -322,8 +355,8 @@ unsigned char* TextureUtility::loadResizedPixels(
         return nullptr;
     }
 
-    outOriginalWidth = width;
-    outOriginalHeight = height;
+    outOriginalWidth = originalWidth;
+    outOriginalHeight = originalHeight;
     return resizedPixels;
 }
 
@@ -350,8 +383,8 @@ unsigned char* TextureUtility::loadFittedPixels(
     int height = 0;
     int fileChannels = 0;
 
-    stbi_set_flip_vertically_on_load(true);
-    unsigned char* sourcePixels = stbi_load(path.c_str(), &width, &height, &fileChannels, channels);
+    unsigned char* sourcePixels = decodeToBytes(path, channels, width, height);
+    fileChannels = channels;
 
     if (!sourcePixels) {
         std::cerr << "[TextureUtility] Gorsel yuklenemedi: " << path << std::endl;

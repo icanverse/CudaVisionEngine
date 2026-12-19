@@ -1,5 +1,7 @@
 #include "Export/ImageExporter.h"
 
+#include "Codec/ImageCodecs.h"
+
 #include "stb_image_resize.h"
 #include "stb_image_write.h"
 
@@ -36,6 +38,56 @@ bool writeFile(const std::string& pathUtf8, const std::vector<unsigned char>& by
         return false;
     }
     return true;
+}
+
+// 8 bit PNG'ye iCCP parçası ekler (IHDR'den hemen sonra).
+std::vector<unsigned char> embedPngIcc(const std::vector<unsigned char>& png, const std::vector<unsigned char>& icc) {
+    if (png.size() < 33) return png;
+    // IHDR: 8 bayt imza + 25 bayt parça. iCCP gövdesi encodePng16'nın ürettiğiyle aynı; oradan alınır.
+    RawImage probe;
+    probe.width = 1; probe.height = 1; probe.channels = 1; probe.bitsPerSample = 16;
+    probe.samples16 = {0};
+    probe.iccProfile = icc;
+    const std::vector<unsigned char> sample = ImageCodecs::encodePng16(probe, 0);
+    // sample: imza(8) + IHDR(25) + iCCP(...) + IDAT + IEND → iCCP parçasını kopyala
+    std::size_t at = 33;
+    std::vector<unsigned char> chunk;
+    while (at + 12 <= sample.size()) {
+        const std::uint32_t length = (static_cast<std::uint32_t>(sample[at]) << 24) | (sample[at + 1] << 16) |
+                                     (sample[at + 2] << 8) | sample[at + 3];
+        if (std::equal(sample.begin() + at + 4, sample.begin() + at + 8, "iCCP")) {
+            chunk.assign(sample.begin() + at, sample.begin() + at + 12 + length);
+            break;
+        }
+        at += 12 + length;
+    }
+    if (chunk.empty()) return png;
+    std::vector<unsigned char> out(png.begin(), png.begin() + 33);
+    out.insert(out.end(), chunk.begin(), chunk.end());
+    out.insert(out.end(), png.begin() + 33, png.end());
+    return out;
+}
+
+// JPEG'e APP2 ICC_PROFILE parçaları ekler (SOI'den hemen sonra; 65519 baytlık dilimler).
+std::vector<unsigned char> embedJpegIcc(const std::vector<unsigned char>& jpeg, const std::vector<unsigned char>& icc) {
+    if (jpeg.size() < 2) return jpeg;
+    constexpr std::size_t SLICE = 65519;
+    const std::size_t total = (icc.size() + SLICE - 1) / SLICE;
+    if (total == 0 || total > 255) return jpeg;
+    std::vector<unsigned char> out(jpeg.begin(), jpeg.begin() + 2);
+    for (std::size_t i = 0; i < total; ++i) {
+        const std::size_t begin = i * SLICE;
+        const std::size_t size = std::min(SLICE, icc.size() - begin);
+        const std::size_t length = size + 16;
+        out.insert(out.end(), {0xFF, 0xE2, static_cast<unsigned char>(length >> 8), static_cast<unsigned char>(length & 0xFF)});
+        const char* tag = "ICC_PROFILE";
+        out.insert(out.end(), tag, tag + 12);   // sondaki 0 dahil
+        out.push_back(static_cast<unsigned char>(i + 1));
+        out.push_back(static_cast<unsigned char>(total));
+        out.insert(out.end(), icc.begin() + begin, icc.begin() + begin + size);
+    }
+    out.insert(out.end(), jpeg.begin() + 2, jpeg.end());
+    return out;
 }
 
 // Tek sayfalık PDF: görüntü JPEG olarak gömülür.
@@ -325,6 +377,7 @@ const char* ImageExporter::extension(ExportFormat format) {
         case ExportFormat::JPEG: return ".jpg";
         case ExportFormat::BMP: return ".bmp";
         case ExportFormat::TGA: return ".tga";
+        case ExportFormat::TIFF: return ".tif";
         case ExportFormat::PDF: return ".pdf";
         case ExportFormat::PPTX: return ".pptx";
         case ExportFormat::ODP: return ".odp";
@@ -333,14 +386,22 @@ const char* ImageExporter::extension(ExportFormat format) {
 }
 
 bool ImageExporter::supportsTransparency(ExportFormat format) {
-    return format == ExportFormat::PNG || format == ExportFormat::TGA ||
+    return format == ExportFormat::PNG || format == ExportFormat::TGA || format == ExportFormat::TIFF ||
            format == ExportFormat::PPTX || format == ExportFormat::ODP;
+}
+
+bool ImageExporter::supportsIcc(ExportFormat format) {
+    return format == ExportFormat::PNG || format == ExportFormat::JPEG || format == ExportFormat::TIFF;
+}
+
+bool ImageExporter::supportsHighBitDepth(ExportFormat format) {
+    return format == ExportFormat::PNG || format == ExportFormat::TIFF;
 }
 
 bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sourceWidth, int sourceHeight,
                                 const CropRect& crop, ExportFormat format, int outputWidth, int outputHeight,
                                 int quality, bool keepTransparency, int dpi, const std::string& pathUtf8,
-                                std::string& error) {
+                                std::string& error, int bitDepth, const std::vector<unsigned char>& iccProfile) {
     if (sourceWidth <= 0 || sourceHeight <= 0 ||
         rgbaBottomUp.size() < static_cast<std::size_t>(sourceWidth) * sourceHeight * 4) {
         error = "Dışa aktarılacak görüntü hazır değil.";
@@ -358,6 +419,56 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
     const int bottom = std::clamp(static_cast<int>(std::lround(crop.bottom * sourceHeight)), top + 1, sourceHeight);
     const int cropWidth = right - left;
     const int cropHeight = bottom - top;
+
+    // TIFF ve 16 bit PNG: float'ta kırp, örnekle, düzleştir; sonra 8/16 bite nicemle.
+    if (format == ExportFormat::TIFF || (format == ExportFormat::PNG && bitDepth == 16)) {
+        std::vector<float> region(static_cast<std::size_t>(cropWidth) * cropHeight * 4);
+        for (int y = 0; y < cropHeight; ++y) {
+            const int sourceRow = sourceHeight - 1 - (top + y);
+            const float* in = &rgbaBottomUp[(static_cast<std::size_t>(sourceRow) * sourceWidth + left) * 4];
+            float* out = &region[static_cast<std::size_t>(y) * cropWidth * 4];
+            for (int i = 0; i < cropWidth * 4; ++i) out[i] = std::clamp(in[i], 0.0f, 1.0f);
+        }
+        std::vector<float> sized;
+        if (cropWidth == outputWidth && cropHeight == outputHeight) {
+            sized = std::move(region);
+        } else {
+            sized.resize(static_cast<std::size_t>(outputWidth) * outputHeight * 4);
+            if (!stbir_resize_float_generic(region.data(), cropWidth, cropHeight, 0, sized.data(), outputWidth, outputHeight, 0,
+                                            4, 3, 0, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT, STBIR_COLORSPACE_LINEAR, nullptr)) {
+                error = "Görüntü yeniden boyutlandırılamadı.";
+                return false;
+            }
+        }
+        const bool keepAlpha = keepTransparency;
+        RawImage raw;
+        raw.width = outputWidth;
+        raw.height = outputHeight;
+        raw.channels = keepAlpha ? 4 : 3;
+        raw.bitsPerSample = bitDepth == 16 ? 16 : 8;
+        raw.iccProfile = iccProfile;
+        const std::size_t count = static_cast<std::size_t>(outputWidth) * outputHeight;
+        const float maximum = raw.bitsPerSample == 16 ? 65535.0f : 255.0f;
+        if (raw.bitsPerSample == 16) raw.samples16.resize(count * raw.channels);
+        else raw.samples8.resize(count * raw.channels);
+        for (std::size_t i = 0; i < count; ++i) {
+            const float a = std::clamp(sized[i * 4 + 3], 0.0f, 1.0f);
+            for (int c = 0; c < raw.channels; ++c) {
+                float v = std::clamp(sized[i * 4 + c], 0.0f, 1.0f);
+                if (!keepAlpha) v = v * a + (1.0f - a);   // beyaz zemine düzleştir
+                const float q = v * maximum + 0.5f;
+                if (raw.bitsPerSample == 16) raw.samples16[i * raw.channels + c] = static_cast<std::uint16_t>(q);
+                else raw.samples8[i * raw.channels + c] = static_cast<std::uint8_t>(q);
+            }
+        }
+        const std::vector<unsigned char> encoded = format == ExportFormat::TIFF ? ImageCodecs::encodeTiff(raw, dpi)
+                                                                                : ImageCodecs::encodePng16(raw, dpi);
+        if (encoded.empty()) {
+            error = "Görüntü kodlanamadı.";
+            return false;
+        }
+        return writeFile(pathUtf8, encoded, error);
+    }
 
     // float RGBA (alt-üst) → RGBA8 (üst-alt)
     std::vector<unsigned char> cropped(static_cast<std::size_t>(cropWidth) * cropHeight * 4);
@@ -404,9 +515,11 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
         case ExportFormat::PNG:
             ok = stbi_write_png_to_func(appendBytes, &bytes, outputWidth, outputHeight, components, pixels.data(),
                                         outputWidth * components);
+            if (ok && !iccProfile.empty()) bytes = embedPngIcc(bytes, iccProfile);
             break;
         case ExportFormat::JPEG:
             ok = stbi_write_jpg_to_func(appendBytes, &bytes, outputWidth, outputHeight, components, pixels.data(), jpegQuality);
+            if (ok && !iccProfile.empty()) bytes = embedJpegIcc(bytes, iccProfile);
             break;
         case ExportFormat::BMP:
             ok = stbi_write_bmp_to_func(appendBytes, &bytes, outputWidth, outputHeight, components, pixels.data());
@@ -434,6 +547,8 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
             }
             break;
         }
+        case ExportFormat::TIFF:
+            break;   // yukarıda yazıldı
     }
     if (!ok || bytes.empty()) {
         error = "Görüntü kodlanamadı.";

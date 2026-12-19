@@ -10,6 +10,10 @@ file(GLOB_RECURSE IO_SOURCES CONFIGURE_DEPENDS
 if(NOT KIVILCIM_VIDEO)
     list(FILTER IO_SOURCES EXCLUDE REGEX "/src/Video/")
 endif()
+# Pencere hedefleri (GLFW + OpenGL) yalnızca arayüzlü derlemede.
+if(NOT KIVILCIM_ARAYUZ)
+    list(FILTER IO_SOURCES EXCLUDE REGEX "/src/Glfw[^/]*\\.cpp$")
+endif()
 
 # Klasör boşsa hata vermemesi için dummy dosya kontrolü
 if(NOT IO_SOURCES)
@@ -34,10 +38,17 @@ target_include_directories(kivilcim-io PUBLIC
 
 target_link_libraries(kivilcim-io PUBLIC
         kivilcim-core
-        glfw
-        OpenGL::GL
         CUDA::cuda_driver
 )
+if(KIVILCIM_ARAYUZ)
+    target_link_libraries(kivilcim-io PUBLIC glfw OpenGL::GL)
+endif()
+
+# RAW okuma (LibRaw, kök CMake'te KIVILCIM_RAW)
+if(KIVILCIM_RAW)
+    target_link_libraries(kivilcim-io PRIVATE kivilcim-libraw)
+    target_compile_definitions(kivilcim-io PRIVATE KIVILCIM_RAW=1)
+endif()
 
 # stb_image*.h (third_party/stb, public domain)
 target_include_directories(kivilcim-io PUBLIC "${CMAKE_SOURCE_DIR}/third_party/stb")

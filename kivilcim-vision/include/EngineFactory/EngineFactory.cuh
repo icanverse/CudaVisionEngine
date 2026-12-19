@@ -79,6 +79,9 @@ public:
 
     EngineFactory& uploadFrame(const unsigned char* cpuData);
     void downloadFrame(unsigned char* cpuData);
+    // Float (0-1, sınırlanmamış) görüntü: 16 bit kaynaklar hassasiyet kaybı olmadan taşınır.
+    EngineFactory& uploadFrameFloat(const float* cpuData);
+    void downloadFrameFloat(float* cpuData);
 
     void initTextureMemory(
         cudaArray_t& targetArray,

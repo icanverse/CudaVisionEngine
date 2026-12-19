@@ -5,12 +5,14 @@ cmake_minimum_required(VERSION 3.28)
 # project() çağrısından ÖNCE olmalı
 # =========================================================================
 
-if(WIN32)
-    set(CMAKE_CUDA_COMPILER
-            "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0/bin/nvcc.exe")
-elseif(UNIX)
-    set(CMAKE_CUDA_COMPILER
-            "/usr/local/cuda/bin/nvcc")
+# nvcc yolu sabit değil: -DCMAKE_CUDA_COMPILER ya da CUDACXX verilirse o kullanılır; yoksa
+# CUDA_PATH (Windows kurulumu tanımlar), /usr/local/cuda (Linux, JetPack) ve PATH aranır.
+if(NOT DEFINED CMAKE_CUDA_COMPILER AND NOT DEFINED ENV{CUDACXX})
+    find_program(KIVILCIM_NVCC nvcc
+            HINTS "$ENV{CUDA_PATH}/bin" "$ENV{CUDA_HOME}/bin" "/usr/local/cuda/bin")
+    if(KIVILCIM_NVCC)
+        set(CMAKE_CUDA_COMPILER "${KIVILCIM_NVCC}")
+    endif()
 endif()
 
 # Mimari seçimi:
@@ -51,9 +53,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
+# Arayüz (CudaVisionEngine: GLFW + OpenGL + ImGui). Kapalıyken yalnızca KivilcimHeadless derlenir;
+# ekransız sunucularda (H100, DGX) GLFW / OpenGL / X11 gerekmez.
+option(KIVILCIM_ARAYUZ "Arayüzü (GLFW, OpenGL, ImGui) derle; kapalıysa yalnızca başsız motor" ON)
+
 # Temel Sistem Bağımlılıkları
 find_package(CUDAToolkit REQUIRED)
-find_package(OpenGL REQUIRED)
+if(KIVILCIM_ARAYUZ)
+    find_package(OpenGL REQUIRED)
+    message(STATUS "Kivilcim: arayuz ACIK")
+else()
+    message(STATUS "Kivilcim: arayuz KAPALI (yalnizca KivilcimHeadless)")
+endif()
 
 # =========================================================================
 # BAĞIMLILIKLARIN İNDİRİLMESİ (FetchContent)
@@ -61,6 +72,7 @@ find_package(OpenGL REQUIRED)
 include(FetchContent)
 
 # 1. GLFW (Arayüz ve Pencere Yönetimi İçin)
+if(KIVILCIM_ARAYUZ)
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -70,6 +82,7 @@ FetchContent_Declare(
         GIT_TAG 3.3.8
 )
 FetchContent_MakeAvailable(glfw)
+endif()
 
 # 2. FFmpeg (video çözme: Demuxer, NvDecoder, NetworkStream, video benchmark'ı)
 # Ana uygulama ve KivilcimHeadless FFmpeg kullanmaz; video parçaları bu seçeneğin arkasındadır.
@@ -98,6 +111,41 @@ if(KIVILCIM_VIDEO)
     message(STATUS "Kivilcim: video parcalari ACIK (FFmpeg + NVDEC)")
 else()
     message(STATUS "Kivilcim: video parcalari KAPALI (-DKIVILCIM_VIDEO=ON ile acilir)")
+endif()
+
+# 3. LibRaw (fotoğraf makinesi RAW dosyaları: CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG ...)
+# Kaynak koddan statik derlenir. Lisans: LGPL-2.1 / CDDL-1.0 çift lisans; statik bağlama için
+# CDDL-1.0 seçildi (dosya düzeyinde copyleft: LibRaw dosyaları kendi lisansında kalır).
+# İsteğe bağlı parçalar kapalı: zlib (Deflate DNG), libjpeg (kayıplı DNG), RawSpeed, DNG SDK.
+option(KIVILCIM_RAW "RAW okumayı (LibRaw) derle" ON)
+
+if(KIVILCIM_RAW)
+    # Sürümü değiştirirken sürüm ve SHA256'yı birlikte güncelleyin.
+    set(KIVILCIM_LIBRAW_VERSION "0.22.3")
+    set(KIVILCIM_LIBRAW_SHA256 "7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c")
+    FetchContent_Declare(
+            libraw
+            URL "https://github.com/LibRaw/LibRaw/archive/refs/tags/${KIVILCIM_LIBRAW_VERSION}.tar.gz"
+            URL_HASH SHA256=${KIVILCIM_LIBRAW_SHA256}
+    )
+    FetchContent_MakeAvailable(libraw)   # LibRaw'ın CMakeLists'i yok: yalnızca kaynak indirilir
+    file(GLOB_RECURSE KIVILCIM_LIBRAW_SOURCES "${libraw_SOURCE_DIR}/src/*.cpp")
+    list(FILTER KIVILCIM_LIBRAW_SOURCES EXCLUDE REGEX "_ph\\.cpp$")   # başka dosyalarca içerilenler
+    add_library(kivilcim-libraw STATIC ${KIVILCIM_LIBRAW_SOURCES})
+    target_include_directories(kivilcim-libraw PUBLIC "${libraw_SOURCE_DIR}")
+    target_compile_definitions(kivilcim-libraw
+            PUBLIC LIBRAW_NODLL
+            PRIVATE LIBRAW_BUILDLIB _CRT_SECURE_NO_WARNINGS)
+    set_target_properties(kivilcim-libraw PROPERTIES CXX_STANDARD 17 POSITION_INDEPENDENT_CODE ON)
+    if(MSVC)
+        target_compile_options(kivilcim-libraw PRIVATE /W0 /EHsc)
+    else()
+        target_compile_options(kivilcim-libraw PRIVATE -w)
+        target_link_libraries(kivilcim-libraw PRIVATE m)
+    endif()
+    message(STATUS "Kivilcim: RAW okuma ACIK (LibRaw ${KIVILCIM_LIBRAW_VERSION})")
+else()
+    message(STATUS "Kivilcim: RAW okuma KAPALI")
 endif()
 
 # =========================================================================
@@ -131,7 +179,10 @@ add_subdirectory(kivilcim-lighting)
 add_subdirectory(kivilcim-nodegraph)
 add_subdirectory(kivilcim-io)
 add_subdirectory(kivilcim-script)
+add_subdirectory(kivilcim-render)
 add_subdirectory(kivilcim-headless)
-add_subdirectory(kivilcim-graphics)
-add_subdirectory(kivilcim-ui)
+if(KIVILCIM_ARAYUZ)
+    add_subdirectory(kivilcim-graphics)
+    add_subdirectory(kivilcim-ui)
+endif()
 add_subdirectory(kivilcim-test)

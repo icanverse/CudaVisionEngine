@@ -20,6 +20,8 @@
 #include "Persistence/KvlcmSerializer.h"
 #include "Persistence/FileDialogs.h"
 #include "Export/ImageExporter.h"
+#include "Render/ColorProfile.h"
+#include "Platform/DisplayProfile.h"
 #include "Dialogs/DialogFrame.h"
 #include <ctime>
 #include "TextureUtility/CudaDynamicTexture.cuh"
@@ -133,6 +135,24 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
     // Işık katmanlarının aydınlatması birleştirmede okunur.
     adjustmentPipeline.setLightingSource(&lightingPipeline);
     adjustmentPipeline.setMaterialSource(&materialPipeline);
+
+    // Renk yönetimi: monitör profili sRGB değilse önizleme o profile çevrilir.
+    {
+        std::string profilePath;
+        const std::vector<unsigned char> displayIcc = Kcore::DisplayProfile::primaryIcc(&profilePath);
+        Krender::ColorProfile displayProfile;
+        std::string profileError;
+        if (displayIcc.empty()) {
+            std::cout << "[Renk] Ekran profili yok, sRGB kabul edildi\n";
+        } else if (!Krender::ColorProfile::parse(displayIcc, displayProfile, profileError)) {
+            std::cout << "[Renk] Ekran profili kullanılamadı (" << profileError << "): " << profilePath << "\n";
+        } else if (displayProfile.isSrgbEquivalent()) {
+            std::cout << "[Renk] Ekran profili sRGB: " << profilePath << "\n";
+        } else {
+            adjustmentPipeline.setDisplayProfile(&displayProfile);
+            std::cout << "[Renk] Önizleme ekran profiline çevriliyor: " << displayProfile.name << " (" << profilePath << ")\n";
+        }
+    }
 
     Kui::AppPaths::migrateLegacyFile(
         Kui::AppPaths::legacyDesktopFile("sirca_workspace.kvlcm-project-library"),
@@ -590,10 +610,37 @@ void MainUI::exportImage() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
     const Kdata::ExportContext& context = appState.editors.exportCtx;
 
+    // Belge kaynağın tam çözünürlüğünde yeniden üretilir (ekransız ikinci hat). Ekrandaki proxy
+    // yalnızca önizlemedir. Tam boyut kurulamazsa (ör. VRAM yetmezse) proxy birleşimiyle devam edilir.
     std::vector<float> composite;
-    if (!adjustmentPipeline.readComposite(composite)) {
-        exportDialog.reportResult(false, "Görüntü hazır değil, birazdan tekrar deneyin.");
-        return;
+    int compositeWidth = 0;
+    int compositeHeight = 0;
+    bool fullResolution = false;
+    {
+        Kui::AdjustmentPipeline full(true);
+        full.setLightingSource(&lightingPipeline);
+        full.setMaterialSource(&materialPipeline);
+        const bool loaded = !appState.project.imagePath.empty()
+            ? full.loadSource(appState.project.imagePath, Kui::AdjustmentPipeline::FULL_RESOLUTION)
+            : full.loadSolidColor(appState.project.projectWidth, appState.project.projectHeight, appState.project.bgColor,
+                                  Kui::AdjustmentPipeline::FULL_RESOLUTION);
+        if (loaded) {
+            full.render(appState.layers, layerStack);
+            if (full.readComposite(composite)) {
+                compositeWidth = full.getProxyWidth();
+                compositeHeight = full.getProxyHeight();
+                fullResolution = true;
+            }
+        }
+    }
+    if (!fullResolution) {
+        std::cerr << "[Sirca UI] Tam cozunurlukte uretilemedi, proxy ile disa aktariliyor.\n";
+        if (!adjustmentPipeline.readComposite(composite)) {
+            exportDialog.reportResult(false, "Görüntü hazır değil, birazdan tekrar deneyin.");
+            return;
+        }
+        compositeWidth = adjustmentPipeline.getProxyWidth();
+        compositeHeight = adjustmentPipeline.getProxyHeight();
     }
 
     std::error_code error;
@@ -604,12 +651,25 @@ void MainUI::exportImage() {
     const std::string path = Kui::ExportDialog::outputPath(appState);
     const Kio::ImageExporter::CropRect crop{appState.crop.left, appState.crop.top, appState.crop.right, appState.crop.bottom};
 
+    // Renk: çalışma uzayından (sRGB) çıktı profiline çevrilir, profil dosyaya gömülür. ICC taşımayan
+    // biçimler sRGB yazılır.
+    const auto outputProfile = Kio::ImageExporter::supportsIcc(context.format)
+        ? static_cast<Krender::ColorManagement::OutputProfile>(std::clamp(context.outputProfile, 0, 2))
+        : Krender::ColorManagement::OutputProfile::SRGB;
+    Krender::ColorManagement::toOutput(composite.data(), static_cast<std::size_t>(compositeWidth) * compositeHeight, 4,
+                                       outputProfile);
+    const Krender::ColorProfile outputColor = Krender::ColorManagement::output(outputProfile);
+    const std::vector<unsigned char>& outputIcc = outputColor.iccBytes();
+
     std::string message;
-    const bool ok = Kio::ImageExporter::exportImage(composite, adjustmentPipeline.getProxyWidth(),
-                                                    adjustmentPipeline.getProxyHeight(), crop, context.format,
+    const bool ok = Kio::ImageExporter::exportImage(composite, compositeWidth, compositeHeight, crop, context.format,
                                                     width, height, context.quality, context.keepTransparency,
-                                                    std::max(1, appState.project.resolution), path, message);
-    if (ok) message = "Kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
+                                                    std::max(1, appState.project.resolution), path, message,
+                                                    context.bitDepth, outputIcc);
+    if (ok) {
+        message = "Kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
+        if (!fullResolution) message += " (önizleme çözünürlüğünde)";
+    }
     exportDialog.reportResult(ok, message);
 }
 

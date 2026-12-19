@@ -8,10 +8,12 @@
 #include "Depth/HeuristicDepthEstimator.h"
 #include "EngineFactory/EngineFactory.cuh"
 #include "Export/ImageExporter.h"
+#include "Import/ImageReader.h"
 #include "Lighting/LightingRenderer.h"
 #include "OperationWrapper.cuh"
+#include "Render/AdjustmentRegistry.h"
+#include "Render/ColorProfile.h"
 #include "Text/TextRasterizer.h"
-#include "stb_image.h"
 #include "stb_image_resize.h"
 
 #include <algorithm>
@@ -34,14 +36,18 @@ using Kscript::ImageHandle;
 using Kscript::NO_IMAGE;
 
 constexpr int CHANNELS = 3;
-constexpr float WHITE_BALANCE_SCALE = 0.15f / 100.0f;   // AdjustmentPipeline ile aynı
 
 std::filesystem::path fromUtf8(const std::string& text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
-Kio::ExportFormat exportFormat(std::string name) {
+// Biçim adı; "png16" ve "tiff16" 16 bit yazar (bitDepth).
+Kio::ExportFormat exportFormat(std::string name, int& bitDepth) {
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    bitDepth = 8;
+    if (name == "png16") { bitDepth = 16; return Kio::ExportFormat::PNG; }
+    if (name == "tiff16" || name == "tif16") { bitDepth = 16; return Kio::ExportFormat::TIFF; }
+    if (name == "tiff" || name == "tif") return Kio::ExportFormat::TIFF;
     if (name == "jpeg" || name == "jpg") return Kio::ExportFormat::JPEG;
     if (name == "bmp") return Kio::ExportFormat::BMP;
     if (name == "tga") return Kio::ExportFormat::TGA;
@@ -138,29 +144,23 @@ EngineFactory& CudaImageBackend::engineFor(int width, int height) {
 }
 
 ImageHandle CudaImageBackend::load(const std::string& pathUtf8, std::string& error) {
-    // UTF-8 yol: dosya akışla okunur (stb'nin fopen'ı Türkçe karakterli yolu açamaz).
-    std::ifstream file(fromUtf8(pathUtf8), std::ios::binary);
-    if (!file) {
-        error = "dosya açılamadı";
-        return NO_IMAGE;
-    }
-    const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    int width = 0, height = 0, components = 0;
-    unsigned char* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &components, CHANNELS);
-    if (pixels == nullptr) {
-        error = stbi_failure_reason() ? stbi_failure_reason() : "çözülemedi";
-        return NO_IMAGE;
-    }
+    // Float okuma (16 bit PNG / TIFF tam hassasiyet); UTF-8 yol.
+    Kio::FloatImage decoded;
+    if (!Kio::ImageReader::read(pathUtf8, CHANNELS, false, decoded, error)) return NO_IMAGE;
+    // Renk yönetimi: gömülü profil çalışma uzayına (sRGB) çevrilir; kayıtta sRGB profili gömülür.
+    std::string colorNote;
+    Krender::ColorManagement::toWorkingSpace(decoded.pixels.data(), static_cast<std::size_t>(decoded.width) * decoded.height,
+                                             CHANNELS, decoded.iccProfile, colorNote);
     Image image;
-    image.width = width;
-    image.height = height;
-    image.rgb.assign(pixels, pixels + static_cast<std::size_t>(width) * height * CHANNELS);
-    stbi_image_free(pixels);
+    image.width = decoded.width;
+    image.height = decoded.height;
+    image.rgb = std::move(decoded.pixels);
+    image.icc = Krender::ColorProfile::srgb().iccBytes();
     return store(std::move(image));
 }
 
 bool CudaImageBackend::save(ImageHandle handle, const std::string& pathUtf8, const std::string& format, int quality,
-                            std::string& error) {
+                            const std::string& profile, std::string& error) {
     const Image* image = find(handle);
     if (image == nullptr) {
         error = "geçersiz resim";
@@ -169,19 +169,36 @@ bool CudaImageBackend::save(ImageHandle handle, const std::string& pathUtf8, con
     // Kio::ImageExporter float RGBA, alt satır önce bekler.
     std::vector<float> rgba(static_cast<std::size_t>(image->width) * image->height * 4);
     for (int y = 0; y < image->height; ++y) {
-        const unsigned char* in = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
+        const float* in = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
         float* out = &rgba[static_cast<std::size_t>(image->height - 1 - y) * image->width * 4];
         for (int x = 0; x < image->width; ++x) {
-            out[x * 4 + 0] = in[x * 3 + 0] / 255.0f;
-            out[x * 4 + 1] = in[x * 3 + 1] / 255.0f;
-            out[x * 4 + 2] = in[x * 3 + 2] / 255.0f;
+            out[x * 4 + 0] = in[x * 3 + 0];
+            out[x * 4 + 1] = in[x * 3 + 1];
+            out[x * 4 + 2] = in[x * 3 + 2];
             out[x * 4 + 3] = 1.0f;
         }
     }
     std::error_code ignored;
     std::filesystem::create_directories(fromUtf8(pathUtf8).parent_path(), ignored);
-    return Kio::ImageExporter::exportImage(rgba, image->width, image->height, {}, exportFormat(format), image->width,
-                                           image->height, quality, false, 72, pathUtf8, error);
+    int bitDepth = 8;
+    const Kio::ExportFormat target = exportFormat(format, bitDepth);
+
+    // Renk: çalışma uzayından (sRGB) istenen profile; ICC taşımayan biçimler sRGB kalır.
+    std::string profileName = profile;
+    for (char& c : profileName) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    using Output = Krender::ColorManagement::OutputProfile;
+    Output output = Output::SRGB;
+    if (profileName == "p3" || profileName == "displayp3") output = Output::DISPLAY_P3;
+    else if (profileName == "adobergb" || profileName == "adobe") output = Output::ADOBE_RGB;
+    else if (!profileName.empty() && profileName != "srgb") {
+        error = "bilinmeyen profil: " + profile + " (srgb, p3, adobergb)";
+        return false;
+    }
+    if (!Kio::ImageExporter::supportsIcc(target)) output = Output::SRGB;
+    Krender::ColorManagement::toOutput(rgba.data(), static_cast<std::size_t>(image->width) * image->height, 4, output);
+    const Krender::ColorProfile outputColor = Krender::ColorManagement::output(output);
+    return Kio::ImageExporter::exportImage(rgba, image->width, image->height, {}, target, image->width,
+                                           image->height, quality, false, 72, pathUtf8, error, bitDepth, outputColor.iccBytes());
 }
 
 ImageHandle CudaImageBackend::copy(ImageHandle handle) {
@@ -209,28 +226,35 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
             error = "önceki resimle boyut farklı";
             return false;
         }
-        vision.uploadFrame(previous->rgb.data());
+        vision.uploadFrameFloat(previous->rgb.data());
         vision.applyOpticalFlowLucasKanade(1.0f);
     }
 
-    vision.uploadFrame(image.rgb.data());
+    vision.uploadFrameFloat(image.rgb.data());
+
+    // Ayarlar: çalışma alanıyla aynı kayıt defteri (Krender::AdjustmentRegistry). Betik komutu ayarın tek
+    // parametresini verir; diğerleri etkisiz değerinde kalır.
+    const auto adjust = [&](const char* id, std::initializer_list<std::pair<int, float>> values) {
+        const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(id);
+        Krender::AdjustmentValues parameters = definition->neutralValues();
+        for (const auto& [index, value] : values) parameters[index] = value;
+        definition->apply(vision, parameters);
+    };
+    namespace Ids = Krender::AdjustmentIds;
 
     switch (command) {
-        case CommandId::BRIGHTNESS:    vision.applyBrightnessRgb(number(0)); break;
-        case CommandId::CONTRAST:      vision.applyContrastRgb(number(0), 0.5f); break;
-        case CommandId::SATURATION:    vision.rgbToHsv().applySaturation(number(0)).hsvToRgb(); break;
-        case CommandId::HUE:           vision.rgbToHsv().applyHueShift(number(0)).hsvToRgb(); break;
-        case CommandId::EXPOSURE:      vision.applyExposure(number(0)); break;
-        case CommandId::GAMMA:         vision.applyGammaRgb(1.0f / std::fmax(number(0), 0.01f)); break;   // kaydırıcıyla aynı yön
-        case CommandId::WHITE_BALANCE:
-            if (number(0) != 0.0f) vision.applyTemperature(number(0) * WHITE_BALANCE_SCALE);
-            if (number(1) != 0.0f) vision.applyTint(number(1) * WHITE_BALANCE_SCALE);
-            break;
-        case CommandId::SHADOWS:       vision.applyShadowsHighlightsRgb(number(0), 0.0f); break;
-        case CommandId::HIGHLIGHTS:    vision.applyShadowsHighlightsRgb(0.0f, number(0)); break;
-        case CommandId::BLUR:          vision.applyBoxBlur(static_cast<int>(std::lround(number(0)))); break;
+        case CommandId::BRIGHTNESS:    adjust(Ids::BRIGHTNESS_CONTRAST, {{0, number(0)}}); break;
+        case CommandId::CONTRAST:      adjust(Ids::BRIGHTNESS_CONTRAST, {{1, number(0)}}); break;
+        case CommandId::SATURATION:    adjust(Ids::HUE_SATURATION, {{1, number(0)}}); break;
+        case CommandId::HUE:           adjust(Ids::HUE_SATURATION, {{0, number(0)}}); break;
+        case CommandId::EXPOSURE:      adjust(Ids::EXPOSURE_GAMMA, {{0, number(0)}}); break;
+        case CommandId::GAMMA:         adjust(Ids::EXPOSURE_GAMMA, {{1, number(0)}}); break;
+        case CommandId::WHITE_BALANCE: adjust(Ids::COLOR_BALANCE, {{0, number(0)}, {1, number(1)}}); break;
+        case CommandId::SHADOWS:       adjust(Ids::SHADOWS_HIGHLIGHTS, {{0, number(0)}}); break;
+        case CommandId::HIGHLIGHTS:    adjust(Ids::SHADOWS_HIGHLIGHTS, {{1, number(0)}}); break;
+        case CommandId::BLUR:          adjust(Ids::BLUR_SHARPEN, {{0, number(0)}}); break;
         case CommandId::GAUSSIAN_BLUR: vision.applyGaussianBlur5x5(); break;
-        case CommandId::SHARPEN:       vision.applySharpen(number(0)); break;
+        case CommandId::SHARPEN:       adjust(Ids::BLUR_SHARPEN, {{1, number(0)}}); break;
         case CommandId::EMBOSS:        vision.applyEmboss(); break;
         case CommandId::RETINEX:       vision.applyRetinexFast(number(0)); break;
         case CommandId::EDGES:         vision.applyEdgeDetection(); break;
@@ -265,7 +289,7 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
             std::vector<float> values;
             depth.download(values);
             for (std::size_t i = 0; i < values.size(); ++i) {
-                const unsigned char value = static_cast<unsigned char>(std::clamp(values[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+                const float value = std::clamp(values[i], 0.0f, 1.0f);
                 image.rgb[i * 3 + 0] = image.rgb[i * 3 + 1] = image.rgb[i * 3 + 2] = value;
             }
             return true;
@@ -275,7 +299,7 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
             return false;
     }
 
-    vision.downloadFrame(image.rgb.data());
+    vision.downloadFrameFloat(image.rgb.data());
     return true;
 }
 
@@ -306,8 +330,8 @@ ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const
         const float amount = coverage[i];
         if (amount <= 0.0f) continue;
         for (int c = 0; c < CHANNELS; ++c) {
-            unsigned char& out = source->rgb[i * CHANNELS + c];
-            out = static_cast<unsigned char>(out * (1.0f - amount) + processed->rgb[i * CHANNELS + c] * amount + 0.5f);
+            float& out = source->rgb[i * CHANNELS + c];
+            out = out * (1.0f - amount) + processed->rgb[i * CHANNELS + c] * amount;
         }
     }
     release(working);
@@ -336,6 +360,7 @@ ImageHandle CudaImageBackend::applyUnmasked(CommandId command, ImageHandle handl
                 return NO_IMAGE;
             }
             Image cropped;
+            cropped.icc = source->icc;
             cropped.width = right - left;
             cropped.height = bottom - top;
             cropped.rgb.resize(static_cast<std::size_t>(cropped.width) * cropped.height * CHANNELS);
@@ -356,11 +381,12 @@ ImageHandle CudaImageBackend::applyUnmasked(CommandId command, ImageHandle handl
                 return NO_IMAGE;
             }
             Image scaled;
+            scaled.icc = source->icc;
             scaled.width = width;
             scaled.height = height;
             scaled.rgb.resize(static_cast<std::size_t>(width) * height * CHANNELS);
-            stbir_resize_uint8_srgb(source->rgb.data(), source->width, source->height, 0, scaled.rgb.data(), width, height, 0,
-                                    CHANNELS, STBIR_ALPHA_CHANNEL_NONE, 0);
+            stbir_resize_float(source->rgb.data(), source->width, source->height, 0, scaled.rgb.data(), width, height, 0,
+                               CHANNELS);
             *source = std::move(scaled);
             return handle;
         }
@@ -370,17 +396,17 @@ ImageHandle CudaImageBackend::applyUnmasked(CommandId command, ImageHandle handl
                 error = "harmanlanacak resim yok";
                 return NO_IMAGE;
             }
-            std::vector<unsigned char> matched;
-            const unsigned char* other = overlay->rgb.data();
+            std::vector<float> matched;
+            const float* other = overlay->rgb.data();
             if (overlay->width != source->width || overlay->height != source->height) {
                 matched.resize(source->rgb.size());
-                stbir_resize_uint8_srgb(overlay->rgb.data(), overlay->width, overlay->height, 0, matched.data(), source->width,
-                                        source->height, 0, CHANNELS, STBIR_ALPHA_CHANNEL_NONE, 0);
+                stbir_resize_float(overlay->rgb.data(), overlay->width, overlay->height, 0, matched.data(), source->width,
+                                   source->height, 0, CHANNELS);
                 other = matched.data();
             }
             const float amount = std::clamp(static_cast<float>(arguments.numbers.size() > 1 ? arguments.numbers[1] : 0.5), 0.0f, 1.0f);
             for (std::size_t i = 0; i < source->rgb.size(); ++i) {
-                source->rgb[i] = static_cast<unsigned char>(source->rgb[i] * (1.0f - amount) + other[i] * amount + 0.5f);
+                source->rgb[i] = source->rgb[i] * (1.0f - amount) + other[i] * amount;
             }
             return handle;
         }
@@ -417,12 +443,12 @@ bool CudaImageBackend::composeText(ImageHandle handle, const Kscript::TextSpec& 
     }
     for (int y = 0; y < image->height; ++y) {
         const unsigned char* in = &rgba[static_cast<std::size_t>(image->height - 1 - y) * image->width * 4];
-        unsigned char* out = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
+        float* out = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
         for (int x = 0; x < image->width; ++x) {
             const float alpha = in[x * 4 + 3] / 255.0f;
             if (alpha <= 0.0f) continue;
             for (int c = 0; c < CHANNELS; ++c) {
-                out[x * 3 + c] = static_cast<unsigned char>(out[x * 3 + c] * (1.0f - alpha) + in[x * 4 + c] * alpha + 0.5f);
+                out[x * 3 + c] = out[x * 3 + c] * (1.0f - alpha) + (in[x * 4 + c] / 255.0f) * alpha;
             }
         }
     }
@@ -461,11 +487,15 @@ std::unique_ptr<Kdepth::DepthLayerDocument> CudaImageBackend::buildDepth(const K
                 error = "tahmin için resim yok";
                 return nullptr;
             }
+            // Derinlik belgesi RGB8 kaynak ister (alt satır önce).
             std::vector<unsigned char> flipped(image->rgb.size());
-            const std::size_t rowBytes = static_cast<std::size_t>(image->width) * CHANNELS;
+            const std::size_t rowValues = static_cast<std::size_t>(image->width) * CHANNELS;
             for (int y = 0; y < image->height; ++y) {
-                std::copy_n(&image->rgb[static_cast<std::size_t>(y) * rowBytes], rowBytes,
-                            &flipped[static_cast<std::size_t>(image->height - 1 - y) * rowBytes]);
+                const float* in = &image->rgb[static_cast<std::size_t>(y) * rowValues];
+                unsigned char* out = &flipped[static_cast<std::size_t>(image->height - 1 - y) * rowValues];
+                for (std::size_t i = 0; i < rowValues; ++i) {
+                    out[i] = static_cast<unsigned char>(std::clamp(in[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+                }
             }
             source.resizeDiscard(flipped.size());
             source.copyFromHost(flipped.data(), flipped.size());
@@ -554,10 +584,10 @@ bool CudaImageBackend::illuminate(ImageHandle handle, const Kscript::DepthSpec& 
         const std::size_t pixels = static_cast<std::size_t>(image->width) * image->height;
         std::vector<float> rgba(pixels * 4);
         for (int y = 0; y < image->height; ++y) {
-            const unsigned char* in = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
+            const float* in = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
             float* out = &rgba[static_cast<std::size_t>(image->height - 1 - y) * image->width * 4];
             for (int x = 0; x < image->width; ++x) {
-                for (int c = 0; c < 3; ++c) out[x * 4 + c] = in[x * 3 + c] / 255.0f;
+                for (int c = 0; c < 3; ++c) out[x * 4 + c] = in[x * 3 + c];
                 out[x * 4 + 3] = 1.0f;
             }
         }
@@ -569,11 +599,9 @@ bool CudaImageBackend::illuminate(ImageHandle handle, const Kscript::DepthSpec& 
         buffer.copyToHost(rgba.data(), rgba.size());
         for (int y = 0; y < image->height; ++y) {
             const float* in = &rgba[static_cast<std::size_t>(image->height - 1 - y) * image->width * 4];
-            unsigned char* out = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
+            float* out = &image->rgb[static_cast<std::size_t>(y) * image->width * CHANNELS];
             for (int x = 0; x < image->width; ++x) {
-                for (int c = 0; c < 3; ++c) {
-                    out[x * 3 + c] = static_cast<unsigned char>(std::clamp(in[x * 4 + c], 0.0f, 1.0f) * 255.0f + 0.5f);
-                }
+                for (int c = 0; c < 3; ++c) out[x * 3 + c] = in[x * 4 + c];
             }
         }
         return true;
@@ -604,8 +632,8 @@ ImageHandle CudaImageBackend::depthToImage(const Kscript::DepthSpec& depth, Imag
             const float v = 1.0f - (y + 0.5f) / result.height;
             for (int x = 0; x < result.width; ++x) {
                 const float value = sampleBilinear(values, sourceWidth, sourceHeight, (x + 0.5f) / result.width, v);
-                const unsigned char gray = static_cast<unsigned char>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
-                unsigned char* pixel = &result.rgb[(static_cast<std::size_t>(y) * result.width + x) * CHANNELS];
+                const float gray = std::clamp(value, 0.0f, 1.0f);
+                float* pixel = &result.rgb[(static_cast<std::size_t>(y) * result.width + x) * CHANNELS];
                 pixel[0] = pixel[1] = pixel[2] = gray;
             }
         }

@@ -16,7 +16,8 @@ namespace Kheadless {
 
     // Betik komutlarını GPU'da (EngineFactory) yürüten görüntü arka ucu.
     //
-    // Resimler CPU'da RGB8 (üst satır önce) tutulur; her komut için resim
+    // Resimler CPU'da float RGB (0-1, üst satır önce) tutulur: 16 bit PNG / TIFF kaynaklar
+    // hassasiyet kaybı olmadan işlenir ve png16 / tiff16 ile 16 bit yazılır. Her komut için resim
     // motora yüklenir, işlenir ve geri indirilir. Motor resim boyutuna göre
     // kurulur ve boyut değişmedikçe yeniden kullanılır. Ayarların anlamı
     // çalışma alanıyla aynıdır (AdjustmentPipeline): parlaklık / kontrast /
@@ -36,7 +37,7 @@ namespace Kheadless {
 
         Kscript::ImageHandle load(const std::string& pathUtf8, std::string& error) override;
         bool save(Kscript::ImageHandle image, const std::string& pathUtf8, const std::string& format, int quality,
-                  std::string& error) override;
+                  const std::string& profile, std::string& error) override;
         Kscript::ImageHandle copy(Kscript::ImageHandle image) override;
         void release(Kscript::ImageHandle image) override;
         Kscript::ImageHandle apply(Kscript::CommandId command, Kscript::ImageHandle image,
@@ -51,7 +52,8 @@ namespace Kheadless {
         struct Image {
             int width = 0;
             int height = 0;
-            std::vector<unsigned char> rgb;    // width × height × 3, üst satır önce
+            std::vector<float> rgb;            // width × height × 3, 0-1, üst satır önce
+            std::vector<unsigned char> icc;    // kaynağın gömülü ICC profili (kayıtta korunur)
         };
 
         std::map<Kscript::ImageHandle, Image> images;

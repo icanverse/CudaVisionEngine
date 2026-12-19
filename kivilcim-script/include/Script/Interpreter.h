@@ -35,8 +35,9 @@ namespace Kscript {
         virtual ~ImageBackend() = default;
 
         virtual ImageHandle load(const std::string& pathUtf8, std::string& error) = 0;
+        // profile: "srgb" (boş da sRGB), "p3", "adobergb".
         virtual bool save(ImageHandle image, const std::string& pathUtf8, const std::string& format, int quality,
-                          std::string& error) = 0;
+                          const std::string& profile, std::string& error) = 0;
         virtual ImageHandle copy(ImageHandle image) = 0;
         virtual void release(ImageHandle image) = 0;
 

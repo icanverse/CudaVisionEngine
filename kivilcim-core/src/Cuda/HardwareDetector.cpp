@@ -17,7 +17,10 @@
 // Projede zaten CUDA Toolkit include path'i tanımlı olduğu için doğrudan dahil ediyoruz.
 #include <cuda_runtime.h>
 
+// GLFW yalnızca arayüzlü derlemede (KIVILCIM_ARAYUZ) vardır; başsız derlemede monitör bilgisi boş kalır.
+#ifdef KIVILCIM_GLFW
 #include <GLFW/glfw3.h>
+#endif
 
 namespace Kcore {
 
@@ -403,6 +406,7 @@ namespace Kcore {
         // Sistemdeki tüm monitörleri listele
         // GLFW - cross-platform
         // ---------------------------------------------------------------
+#ifdef KIVILCIM_GLFW
         void detectMonitors(HardwareInfoData& info) {
 
             int monitorCount = 0;
@@ -439,6 +443,7 @@ namespace Kcore {
                 info.monitors.push_back(m);
             }
         }
+#endif // KIVILCIM_GLFW
 
 
         // ---------------------------------------------------------------
@@ -750,6 +755,7 @@ namespace Kcore {
         // GLFW üzerinden
         // ===============================================================
 
+#ifdef KIVILCIM_GLFW
         if (window != nullptr) {
 
             int w, h;
@@ -824,6 +830,9 @@ namespace Kcore {
 
         // Tüm bağlı monitörlerin listesi.
         detectMonitors(info);
+#else
+        (void)window;
+#endif // KIVILCIM_GLFW
 
 
         // ===============================================================

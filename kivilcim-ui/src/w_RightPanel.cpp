@@ -1,4 +1,5 @@
 #include "w_RightPanel.h"
+#include "Codec/RawDecoder.h"
 #include "w_TopPanel.h"
 #include "imgui.h"
 
@@ -68,7 +69,7 @@ const CanvasPreset PRESETS[] = {
 constexpr int PRESET_COUNT = static_cast<int>(sizeof(PRESETS) / sizeof(PRESETS[0]));
 constexpr int CUSTOM_PRESET = PRESET_COUNT - 1;
 
-const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".tga" };
+const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff" };
 
 std::string lowerExtension(const std::string& path) {
     std::string extension = std::filesystem::path(path).extension().string();
@@ -81,7 +82,8 @@ std::string lowerExtension(const std::string& path) {
 bool isSupportedImage(const std::string& path) {
     const std::string extension = lowerExtension(path);
     return std::any_of(std::begin(IMAGE_EXTENSIONS), std::end(IMAGE_EXTENSIONS),
-                       [&extension](const char* candidate) { return extension == candidate; });
+                       [&extension](const char* candidate) { return extension == candidate; }) ||
+           Kio::RawDecoder::isRawExtension(extension);
 }
 
 std::string fileStem(const std::string& path) {
@@ -103,7 +105,8 @@ void sectionLabel(const char* text) {
         ZeroMemory(&ofn, sizeof(ofn));
         ofn.lStructSize = sizeof(ofn);
         ofn.hwndOwner = NULL;
-        ofn.lpstrFilter = "Gorsel Dosyalari\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0Tum Dosyalar\0*.*\0";
+        ofn.lpstrFilter = "Gorsel Dosyalari\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.tif;*.tiff;*.dng;*.cr2;*.cr3;*.crw;*.nef;*.nrw;*.arw;*.srf;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.srw;*.3fr;*.fff;*.iiq;*.erf;*.mrw;*.mos;*.kdc;*.dcr;*.x3f\0"
+                          "RAW Dosyalari\0*.dng;*.cr2;*.cr3;*.crw;*.nef;*.nrw;*.arw;*.srf;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.srw;*.3fr;*.fff;*.iiq;*.erf;*.mrw;*.mos;*.kdc;*.dcr;*.x3f\0Tum Dosyalar\0*.*\0";
         ofn.lpstrFile = filename;
         ofn.nMaxFile = MAX_PATH;
         ofn.lpstrTitle = "Gorselden Proje Olustur";

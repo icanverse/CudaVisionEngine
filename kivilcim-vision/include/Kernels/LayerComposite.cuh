@@ -47,4 +47,9 @@ __global__ void applyLightingRgba(float* d_rgba, int width, int height,
                                   const float* d_shade, const float* d_specular, int lightWidth, int lightHeight,
                                   float opacity);
 
+// Matris/TRC renk dönüşümü (RGBA, alfa korunur): çözme LUT'u → 3x3 matris → kodlama LUT'u (sqrt(doğrusal) dizinli).
+// d_decode / d_encode: kanal başına lutSize öğe (R, G, B ardışık), d_matrix: 9 öğe satır düzeni.
+__global__ void applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,
+                                        const float* d_matrix, const float* d_encode, int lutSize);
+
 #endif // KIVILCIM_VISION_KERNELS_LAYERCOMPOSITE_CUH

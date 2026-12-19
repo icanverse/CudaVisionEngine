@@ -76,6 +76,7 @@ target_link_libraries(CudaVisionEngine PRIVATE
         kivilcim-headless
         kivilcim-graphics
         kivilcim-vision
+        kivilcim-render
         glfw
         OpenGL::GL
 )

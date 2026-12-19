@@ -118,18 +118,35 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
 
     // Format: üstte görsel, altta belge / sunum (seçili olmayan satırda seçim görünmez).
     DialogFrame::fieldLabel("Görsel");
-    static const char* const imageFormats[] = {"PNG", "JPEG", "BMP", "TGA"};
+    static const char* const imageFormats[] = {"PNG", "JPEG", "BMP", "TGA", "TIFF"};
+    static const Kdata::ExportFormat imageValues[] = {Kdata::ExportFormat::PNG, Kdata::ExportFormat::JPEG,
+                                                      Kdata::ExportFormat::BMP, Kdata::ExportFormat::TGA,
+                                                      Kdata::ExportFormat::TIFF};
     static const char* const documentFormats[] = {"PDF", "PPTX", "ODP"};
-    const int format = static_cast<int>(context.format);
-    int imageFormat = format <= static_cast<int>(Kdata::ExportFormat::TGA) ? format : -1;
-    if (DialogFrame::segmented("##ExportImageFormat", &imageFormat, imageFormats, 4, fieldWidth)) {
-        context.format = static_cast<Kdata::ExportFormat>(imageFormat);
+    static const Kdata::ExportFormat documentValues[] = {Kdata::ExportFormat::PDF, Kdata::ExportFormat::PPTX,
+                                                         Kdata::ExportFormat::ODP};
+    int imageFormat = -1;
+    for (int i = 0; i < 5; ++i) if (context.format == imageValues[i]) imageFormat = i;
+    if (DialogFrame::segmented("##ExportImageFormat", &imageFormat, imageFormats, 5, fieldWidth)) {
+        context.format = imageValues[imageFormat];
     }
     DialogFrame::fieldLabel("Belge ve sunum");
-    const int firstDocument = static_cast<int>(Kdata::ExportFormat::PDF);
-    int documentFormat = format >= firstDocument ? format - firstDocument : -1;
+    int documentFormat = -1;
+    for (int i = 0; i < 3; ++i) if (context.format == documentValues[i]) documentFormat = i;
     if (DialogFrame::segmented("##ExportDocumentFormat", &documentFormat, documentFormats, 3, fieldWidth)) {
-        context.format = static_cast<Kdata::ExportFormat>(firstDocument + documentFormat);
+        context.format = documentValues[documentFormat];
+    }
+    if (Kio::ImageExporter::supportsHighBitDepth(context.format)) {
+        DialogFrame::fieldLabel("Bit derinliği");
+        static const char* const depths[] = {"8 bit", "16 bit"};
+        int depth = context.bitDepth == 16 ? 1 : 0;
+        if (DialogFrame::segmented("##ExportBitDepth", &depth, depths, 2, fieldWidth)) context.bitDepth = depth == 1 ? 16 : 8;
+    }
+    if (Kio::ImageExporter::supportsIcc(context.format)) {
+        DialogFrame::fieldLabel("Renk profili");
+        static const char* const profiles[] = {"sRGB", "Display P3", "Adobe RGB"};
+        int profile = std::clamp(context.outputProfile, 0, 2);
+        if (DialogFrame::segmented("##ExportProfile", &profile, profiles, 3, fieldWidth)) context.outputProfile = profile;
     }
     if (context.format == Kdata::ExportFormat::PPTX || context.format == Kdata::ExportFormat::ODP) {
         SircaTheme::pushFont(FontRole::SMALL);

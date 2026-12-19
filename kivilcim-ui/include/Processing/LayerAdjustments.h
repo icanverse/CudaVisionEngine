@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_PROCESSING_LAYERADJUSTMENTS_H
 
 #include "Data/WorkspaceStateData.h"
+#include "Render/AdjustmentRegistry.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -157,6 +158,33 @@ namespace Kui {
                 if (a.hasMask()) mix(Kutil::selectionSignature(a.maskShapes, a.maskFeather));
             }
             return hash;
+        }
+
+        // Ayarın kayıt defterindeki kimliği (Krender::AdjustmentRegistry); bilinmeyen türde boş.
+        static const char* registryId(Kdata::AdjustmentTool type) {
+            switch (type) {
+                case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST: return Krender::AdjustmentIds::BRIGHTNESS_CONTRAST;
+                case Kdata::AdjustmentTool::COLOR_BALANCE:       return Krender::AdjustmentIds::COLOR_BALANCE;
+                case Kdata::AdjustmentTool::EXPOSURE_GAMMA:      return Krender::AdjustmentIds::EXPOSURE_GAMMA;
+                case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:  return Krender::AdjustmentIds::SHADOWS_HIGHLIGHTS;
+                case Kdata::AdjustmentTool::HUE_SATURATION:      return Krender::AdjustmentIds::HUE_SATURATION;
+                case Kdata::AdjustmentTool::BLUR_SHARPEN:        return Krender::AdjustmentIds::BLUR_SHARPEN;
+                default:                                         return "";
+            }
+        }
+
+        // Ayarın parametreleri, kayıt defterindeki tanımın sırasıyla.
+        static Krender::AdjustmentValues registryValues(const Kdata::LayerAdjustment& adjustment) {
+            const Kdata::AdjustmentContext& a = adjustment.params;
+            switch (adjustment.type) {
+                case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST: return {a.brightness, a.contrast, 0.0f, 0.0f};
+                case Kdata::AdjustmentTool::COLOR_BALANCE:       return {a.temperature, a.tint, 0.0f, 0.0f};
+                case Kdata::AdjustmentTool::EXPOSURE_GAMMA:      return {a.exposure, a.gamma, 0.0f, 0.0f};
+                case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:  return {a.shadows, a.highlights, 0.0f, 0.0f};
+                case Kdata::AdjustmentTool::HUE_SATURATION:      return {a.hue, a.saturation, a.lightness, 0.0f};
+                case Kdata::AdjustmentTool::BLUR_SHARPEN:        return {a.blur, a.sharpen, 0.0f, 0.0f};
+                default:                                         return {};
+            }
         }
 
         static bool hasVisible(const std::vector<Kdata::LayerAdjustment>& adjustments) {

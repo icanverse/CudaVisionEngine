@@ -223,6 +223,27 @@ void EngineFactory::downloadFrame(unsigned char* cpuData) {
     byteScratchBuffer.copyToHost(cpuData, totalElementCount);
 }
 
+EngineFactory& EngineFactory::uploadFrameFloat(const float* cpuData) {
+    if (cpuData == nullptr) {
+        throw std::invalid_argument("uploadFrameFloat received a null source.");
+    }
+    Kivilcim::Core::Cuda::throwIfFailed(
+        cudaMemcpy(d_data, cpuData, totalElementCount * sizeof(float), cudaMemcpyHostToDevice),
+        "uploadFrameFloat"
+    );
+    return *this;
+}
+
+void EngineFactory::downloadFrameFloat(float* cpuData) {
+    if (cpuData == nullptr) {
+        throw std::invalid_argument("downloadFrameFloat received a null destination.");
+    }
+    Kivilcim::Core::Cuda::throwIfFailed(
+        cudaMemcpy(cpuData, d_data, totalElementCount * sizeof(float), cudaMemcpyDeviceToHost),
+        "downloadFrameFloat"
+    );
+}
+
 EngineFactory& EngineFactory::loadFromVRAM(
     unsigned char* sourceDeviceData
 ) {

@@ -1,4 +1,5 @@
 #include "Processing/ScriptGenerator.h"
+#include "Export/ImageExporter.h"
 
 #include "Persistence/FileDialogs.h"
 #include "Persistence/ProjectStore.h"
@@ -74,8 +75,10 @@ const Kdata::Layer* background(const Kdata::WorkspaceStateData& state) {
     return nullptr;
 }
 
-const char* formatName(Kdata::ExportFormat format) {
+const char* formatName(Kdata::ExportFormat format, int bitDepth) {
     switch (format) {
+        case Kdata::ExportFormat::PNG: return bitDepth == 16 ? "png16" : "png";
+        case Kdata::ExportFormat::TIFF: return bitDepth == 16 ? "tiff16" : "tiff";
         case Kdata::ExportFormat::JPEG: return "jpeg";
         case Kdata::ExportFormat::BMP: return "bmp";
         case Kdata::ExportFormat::TGA: return "tga";
@@ -468,10 +471,12 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
 
     // Tek resim: projenin görseli
     const std::string save = name(CommandId::SAVE, language) + "(";
-    std::string saveArguments = "\"" + std::string(formatName(exportSettings.format)) + "\"";
-    if (exportSettings.format == Kdata::ExportFormat::JPEG || exportSettings.format == Kdata::ExportFormat::PDF) {
+    std::string saveArguments = "\"" + std::string(formatName(exportSettings.format, exportSettings.bitDepth)) + "\"";
+    const bool withProfile = exportSettings.outputProfile > 0 && Kio::ImageExporter::supportsIcc(exportSettings.format);
+    if (exportSettings.format == Kdata::ExportFormat::JPEG || exportSettings.format == Kdata::ExportFormat::PDF || withProfile) {
         saveArguments += ", " + std::to_string(exportSettings.quality);
     }
+    if (withProfile) saveArguments += exportSettings.outputProfile == 1 ? ", \"p3\"" : ", \"adobergb\"";
     const std::string target = english ? "output" : "hedef";
     out += declaration(ValueType::IMAGE, image, language) + call(CommandId::READ, language, {quoteText(imagePath)}) + "\n";
     out += target + " = " + quoteText(outputFolder) + "\n";

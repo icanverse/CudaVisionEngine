@@ -6,9 +6,14 @@
 
 namespace Kio {
 
-    enum class ExportFormat { PNG = 0, JPEG = 1, BMP = 2, TGA = 3, PDF = 4, PPTX = 5, ODP = 6 };
+    // Değerler projelerde saklanır: yeni biçim sona eklenir.
+    enum class ExportFormat { PNG = 0, JPEG = 1, BMP = 2, TGA = 3, PDF = 4, PPTX = 5, ODP = 6, TIFF = 7 };
 
-    // Birleştirilmiş görüntüyü dosyaya yazar (CPU): PNG, JPEG, BMP, TGA, PDF, PPTX, ODP.
+    // Birleştirilmiş görüntüyü dosyaya yazar (CPU): PNG, JPEG, BMP, TGA, TIFF, PDF, PPTX, ODP.
+    //
+    // Bit derinliği (bitDepth): PNG ve TIFF 8 ya da 16 bit yazılır; 16 bitte yeniden örnekleme ve
+    // düzleştirme float'ta yapılır (8 bite hiç inilmez). Diğer biçimler her zaman 8 bittir.
+    // iccProfile verilirse PNG (iCCP), TIFF (34675) ve JPEG'e (APP2) gömülür.
     //
     // Girdi birleştirme tamponudur: float RGBA (0-1), satır 0 ALT kenar. Önce
     // normalize kırpma bölgesi alınır, sonra hedef boyuta alfa ağırlıklı sRGB
@@ -32,9 +37,14 @@ namespace Kio {
         static bool exportImage(const std::vector<float>& rgbaBottomUp, int sourceWidth, int sourceHeight,
                                 const CropRect& crop, ExportFormat format, int outputWidth, int outputHeight,
                                 int quality, bool keepTransparency, int dpi, const std::string& pathUtf8,
-                                std::string& error);
+                                std::string& error, int bitDepth = 8,
+                                const std::vector<unsigned char>& iccProfile = {});
 
         [[nodiscard]] static const char* extension(ExportFormat format);
+        // Biçim ICC profili gömebiliyor mu (PNG, JPEG, TIFF).
+        [[nodiscard]] static bool supportsIcc(ExportFormat format);
+        // Biçim 16 bit yazabiliyor mu (PNG, TIFF).
+        [[nodiscard]] static bool supportsHighBitDepth(ExportFormat format);
         [[nodiscard]] static bool supportsTransparency(ExportFormat format);
     };
 

@@ -9,8 +9,13 @@
 #include "Processing/LightingPipeline.h"
 #include "Processing/MaterialPipeline.h"
 #include "Processing/SelectionPipeline.h"
+#include "Render/AdjustmentRegistry.h"
+#include "Render/ColorProfile.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "TextureUtility/TextureUtility.h"
+#include "stb_image_resize.h"
+#include "Import/ImageReader.h"
+#include "Text/TextRasterizer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,20 +28,10 @@ namespace Kui {
 
 namespace {
 
-// Arayüz kaydırıcılarından kernel parametrelerine dönüşüm.
-// Sıcaklık ve ton arayüzde -100..100'dür; kernel kanala doğrudan ekler (0..1).
-constexpr float TEMPERATURE_SCALE = 0.15f / 100.0f;
-constexpr float TINT_SCALE = 0.15f / 100.0f;
-constexpr float EPSILON = 1e-4f;
-
-bool isNot(float value, float neutral) {
-    return std::fabs(value - neutral) > EPSILON;
-}
-
 
 } // namespace
 
-AdjustmentPipeline::AdjustmentPipeline() = default;
+AdjustmentPipeline::AdjustmentPipeline(bool offscreen) : offscreen(offscreen) {}
 
 AdjustmentPipeline::~AdjustmentPipeline() {
     release();
@@ -45,23 +40,24 @@ AdjustmentPipeline::~AdjustmentPipeline() {
 bool AdjustmentPipeline::loadSource(const std::string& imagePath, int maxProxySide) {
     release();
 
-    int width = 0;
-    int height = 0;
+    // Float okuma: 16 bit PNG / TIFF hassasiyet kaybı olmadan gelir (satır 0 alt kenar).
+    Kio::FloatImage image;
     int sourceWidth = 0;
     int sourceHeight = 0;
-    unsigned char* pixels = TextureUtility::loadFittedPixels(
-        imagePath, maxProxySide, CHANNELS, width, height, sourceWidth, sourceHeight
-    );
-
-    if (pixels == nullptr) {
+    std::string error;
+    if (!Kio::ImageReader::readFitted(imagePath, maxProxySide, CHANNELS, true, image, sourceWidth, sourceHeight, error)) {
+        std::cerr << "[AdjustmentPipeline] Gorsel okunamadi: " << imagePath << " (" << error << ")\n";
         return false;
     }
-
-    const bool loaded = uploadSource(pixels, width, height, sourceWidth, sourceHeight);
-
-    // CPU kopyası artık gerekmez; orijinal VRAM'de.
-    std::free(pixels);
-    return loaded;
+    // Renk yönetimi: gömülü profil varsa çalışma uzayına (sRGB) çevrilir.
+    std::string colorNote;
+    Krender::ColorManagement::toWorkingSpace(image.pixels.data(), static_cast<std::size_t>(image.width) * image.height,
+                                             CHANNELS, image.iccProfile, colorNote);
+    if (!colorNote.empty()) std::cout << "[AdjustmentPipeline] Renk: " << colorNote << "\n";
+    if (!uploadSource(image.pixels.data(), image.width, image.height, sourceWidth, sourceHeight)) return false;
+    sourceBits = image.sourceBits;
+    sourceIcc = std::move(image.iccProfile);
+    return true;
 }
 
 bool AdjustmentPipeline::loadSolidColor(int canvasWidth, int canvasHeight, const float rgb[3], int maxProxySide) {
@@ -73,29 +69,33 @@ bool AdjustmentPipeline::loadSolidColor(int canvasWidth, int canvasHeight, const
     const int width = std::max(1, static_cast<int>(canvasWidth * scale + 0.5));
     const int height = std::max(1, static_cast<int>(canvasHeight * scale + 0.5));
 
-    std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * CHANNELS);
+    std::vector<float> pixels(static_cast<std::size_t>(width) * height * CHANNELS);
     for (std::size_t i = 0; i < pixels.size(); i += CHANNELS) {
-        for (int c = 0; c < CHANNELS; ++c) {
-            pixels[i + c] = static_cast<unsigned char>(std::clamp(rgb[c], 0.0f, 1.0f) * 255.0f + 0.5f);
-        }
+        for (int c = 0; c < CHANNELS; ++c) pixels[i + c] = std::clamp(rgb[c], 0.0f, 1.0f);
     }
 
     return uploadSource(pixels.data(), width, height, canvasWidth, canvasHeight);
 }
 
-bool AdjustmentPipeline::uploadSource(const unsigned char* pixels, int width, int height,
+bool AdjustmentPipeline::uploadSource(const float* pixels, int width, int height,
                                       int sourceWidth, int sourceHeight) {
     try {
-        const std::size_t byteCount =
+        const std::size_t count =
             static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * CHANNELS;
 
-        sourcePixels.resizeDiscard(byteCount);
-        sourcePixels.copyFromHost(pixels, byteCount);
+        sourceFloat.resizeDiscard(count);
+        sourceFloat.copyFromHost(pixels, count);
+        std::vector<unsigned char> bytes(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            bytes[i] = static_cast<unsigned char>(std::clamp(pixels[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+        sourcePixels.resizeDiscard(count);
+        sourcePixels.copyFromHost(bytes.data(), count);
         compositeBuffer.resizeDiscard(static_cast<std::size_t>(width) * height * 4);
         backgroundRgb.resizeDiscard(static_cast<std::size_t>(width) * height * CHANNELS);
 
         engine = std::make_unique<EngineFactory>(width, height, CHANNELS);
-        displayTexture = std::make_unique<CudaDynamicTexture>(width, height);
+        if (!offscreen) displayTexture = std::make_unique<CudaDynamicTexture>(width, height);
     } catch (const std::exception& error) {
         std::cerr << "[AdjustmentPipeline] Kaynak yuklenemedi: " << error.what() << "\n";
         release();
@@ -121,9 +121,13 @@ void AdjustmentPipeline::release() {
     displayTexture.reset();
     engine.reset();
     sourcePixels.reset();
+    sourceFloat.reset();
+    sourceBits = 8;
+    sourceIcc.clear();
     compositeBuffer.reset();
     backgroundRgb.reset();
     adjustedLayers.clear();
+    scaledLayers.clear();
     adjustmentMasks.clear();
     maskScratch.reset();
     backgroundSignature = 0;
@@ -138,7 +142,7 @@ void AdjustmentPipeline::release() {
 }
 
 bool AdjustmentPipeline::isReady() const {
-    return engine != nullptr && displayTexture != nullptr && !sourcePixels.empty();
+    return engine != nullptr && (offscreen || displayTexture != nullptr) && !sourcePixels.empty();
 }
 
 bool AdjustmentPipeline::readComposite(std::vector<float>& rgba) const {
@@ -195,11 +199,36 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
         hasRendered = true;
 
         composite(layers, layerStack);
-        return displayTexture->updateFromDeviceData(compositeBuffer.data(), 4, 1.0f);
+        if (offscreen) return true;
+        if (displayDecode.empty()) return displayTexture->updateFromDeviceData(compositeBuffer.data(), 4, 1.0f);
+        // Ekran profili: birleştirilmiş görüntünün kopyası monitör uzayına çevrilir.
+        if (displayBuffer.size() != compositeBuffer.size()) displayBuffer.resizeDiscard(compositeBuffer.size());
+        displayBuffer.copyFromDevice(compositeBuffer);
+        OperationWrapper::applyColorTransformRgba(displayBuffer.data(), proxyWidth, proxyHeight, displayDecode.data(),
+                                                  displayMatrix.data(), displayEncode.data(),
+                                                  Krender::ColorTransform::LUT_SIZE);
+        return displayTexture->updateFromDeviceData(displayBuffer.data(), 4, 1.0f);
     } catch (const std::exception& error) {
         std::cerr << "[AdjustmentPipeline] Isleme basarisiz: " << error.what() << "\n";
         return false;
     }
+}
+
+void AdjustmentPipeline::setDisplayProfile(const Krender::ColorProfile* profile) {
+    if (profile == nullptr || profile->isSrgbEquivalent()) {
+        displayDecode.reset();
+        displayMatrix.reset();
+        displayEncode.reset();
+        displayBuffer.reset();
+        return;
+    }
+    const Krender::ColorTransform transform(Krender::ColorProfile::srgb(), *profile);
+    displayDecode.resizeDiscard(transform.decodeTable().size());
+    displayDecode.copyFromHost(transform.decodeTable().data(), transform.decodeTable().size());
+    displayMatrix.resizeDiscard(9);
+    displayMatrix.copyFromHost(transform.matrix().data(), 9);
+    displayEncode.resizeDiscard(transform.encodeTable().size());
+    displayEncode.copyFromHost(transform.encodeTable().data(), transform.encodeTable().size());
 }
 
 void AdjustmentPipeline::processBackground(const Kdata::Layer* background) {
@@ -210,7 +239,7 @@ void AdjustmentPipeline::processBackground(const Kdata::Layer* background) {
     if (hasRendered && signature == backgroundSignature) return;
 
     // Her seferinde değişmeyen orijinalden başlanır (tahribatsız).
-    engine->loadFromVRAM(sourcePixels.data());
+    engine->updateDeviceData(sourceFloat.data());
     applyAdjustments(adjustments);
     backgroundRgb.copyFromDevice(engine->getDeviceData(), backgroundRgb.size());
     backgroundSignature = signature;
@@ -259,6 +288,11 @@ void AdjustmentPipeline::composite(const Kdata::LayerData& layers, const LayerSt
                                         [&](const Kdata::Layer& layer) { return layer.id == it->first; });
         it = exists ? std::next(it) : adjustedLayers.erase(it);
     }
+    for (auto it = scaledLayers.begin(); it != scaledLayers.end();) {
+        const bool exists = std::any_of(layers.layers.begin(), layers.layers.end(),
+                                        [&](const Kdata::Layer& layer) { return layer.id == it->first; });
+        it = exists ? std::next(it) : scaledLayers.erase(it);
+    }
 
     // Alttan üste: yalnızca görünür piksel katmanları.
     for (const Kdata::Layer& layer : layers.layers) {
@@ -289,7 +323,7 @@ void AdjustmentPipeline::composite(const Kdata::LayerData& layers, const LayerSt
         const bool hasPixels = layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT;
         if (layer.isBackground || !layer.isVisible || !hasPixels) continue;
 
-        const unsigned char* pixels = layerStack.getPixels(layer.id);
+        const unsigned char* pixels = layerPixels(layer, layerStack);
         if (pixels == nullptr) continue;
 
         const unsigned char* adjusted = processPixelLayer(layer, pixels, layerStack.getContentRevision());
@@ -297,6 +331,48 @@ void AdjustmentPipeline::composite(const Kdata::LayerData& layers, const LayerSt
                                               std::clamp(layer.opacity, 0.0f, 1.0f),
                                               static_cast<int>(layer.blendMode));
     }
+}
+
+const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, const LayerStack& layerStack) {
+    const int layerId = layer.id;
+    const unsigned char* pixels = layerStack.getPixels(layerId);
+    if (pixels == nullptr) return nullptr;
+    const int stackWidth = layerStack.getWidth();
+    const int stackHeight = layerStack.getHeight();
+    if (stackWidth == proxyWidth && stackHeight == proxyHeight) return pixels;
+    if (stackWidth <= 0 || stackHeight <= 0) return nullptr;
+
+    ScaledLayer& scaled = scaledLayers[layerId];
+    if (!scaled.pixels.empty() && scaled.revision == layerStack.getContentRevision()) return scaled.pixels.data();
+
+    // Metin: bu boyutta ayarlarından yeniden çizilir (TextPipeline ile aynı ölçek: proje pikseli → tampon).
+    if (layer.type == Kdata::LayerType::TEXT) {
+        if (!textRasterizer) textRasterizer = std::make_unique<Kutil::TextRasterizer>();
+        const Kdata::TextContent& content = layer.text;
+        const float projectToBuffer = originalWidth > 0 ? static_cast<float>(proxyWidth) / originalWidth : 1.0f;
+        std::vector<unsigned char> rgba;
+        Kutil::TextLayout layout;
+        if (textRasterizer->render(content.text, content.x, content.y, content.boxWidth, content.style, proxyWidth,
+                                   proxyHeight, projectToBuffer, rgba, layout)) {
+            scaled.pixels.resizeDiscard(rgba.size());
+            scaled.pixels.copyFromHost(rgba.data(), rgba.size());
+            scaled.revision = layerStack.getContentRevision();
+            return scaled.pixels.data();
+        }
+        // Font yüklenemezse proxy büyütülür.
+    }
+
+    // Fırça / yapıştırma: proxy boyutundaki katman bu hattın boyutuna büyütülür (alfa ağırlıklı).
+
+    std::vector<unsigned char> source(static_cast<std::size_t>(stackWidth) * stackHeight * 4);
+    cudaMemcpy(source.data(), pixels, source.size(), cudaMemcpyDeviceToHost);
+    std::vector<unsigned char> resized(static_cast<std::size_t>(proxyWidth) * proxyHeight * 4);
+    stbir_resize_uint8_generic(source.data(), stackWidth, stackHeight, 0, resized.data(), proxyWidth, proxyHeight, 0, 4, 3,
+                               0, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT, STBIR_COLORSPACE_LINEAR, nullptr);
+    scaled.pixels.resizeDiscard(resized.size());
+    scaled.pixels.copyFromHost(resized.data(), resized.size());
+    scaled.revision = layerStack.getContentRevision();
+    return scaled.pixels.data();
 }
 
 void AdjustmentPipeline::applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments) {
@@ -345,56 +421,9 @@ void AdjustmentPipeline::pruneAdjustmentMasks(const Kdata::LayerData& layers) {
 }
 
 void AdjustmentPipeline::applyAdjustment(const Kdata::LayerAdjustment& adjustment) {
-    EngineFactory& vision = *engine;
-    const Kdata::AdjustmentContext& a = adjustment.params;
-
-    // Parlaklık, kontrast, gölge/ışık ve gama RGB'de yapılır: HSV'de yalnızca V
-    // değişince siyaha yakın piksellerin kararsız S/H değerleri renkli lekeye
-    // dönüşür (JPEG'in karanlık bloklarında gri yama + renkli benek).
-    switch (adjustment.type) {
-        case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
-            if (isNot(a.brightness, 0.0f)) vision.applyBrightnessRgb(a.brightness);
-            if (isNot(a.contrast, 1.0f))   vision.applyContrastRgb(a.contrast, 0.5f);
-            break;
-
-        case Kdata::AdjustmentTool::COLOR_BALANCE:
-            if (isNot(a.temperature, 0.0f)) vision.applyTemperature(a.temperature * TEMPERATURE_SCALE);
-            if (isNot(a.tint, 0.0f))        vision.applyTint(a.tint * TINT_SCALE);
-            break;
-
-        case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
-            if (isNot(a.exposure, 0.0f)) vision.applyExposure(a.exposure);
-            // Kernel c^gamma uygular; kaydırıcı sağa gittikçe aydınlatsın diye tersi verilir.
-            if (isNot(a.gamma, 1.0f))    vision.applyGammaRgb(1.0f / std::fmax(a.gamma, 0.01f));
-            break;
-
-        case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
-            if (isNot(a.shadows, 0.0f) || isNot(a.highlights, 0.0f)) {
-                vision.applyShadowsHighlightsRgb(a.shadows, a.highlights);
-            }
-            break;
-
-        case Kdata::AdjustmentTool::HUE_SATURATION:
-            // HSV yalnızca renk işlemleri için
-            if (isNot(a.hue, 0.0f) || isNot(a.saturation, 1.0f) || isNot(a.lightness, 1.0f)) {
-                vision.rgbToHsv();
-                if (isNot(a.hue, 0.0f))        vision.applyHueShift(a.hue);
-                if (isNot(a.saturation, 1.0f)) vision.applySaturation(a.saturation);
-                if (isNot(a.lightness, 1.0f))  vision.applyLightness(a.lightness);
-                vision.hsvToRgb();
-            }
-            break;
-
-        case Kdata::AdjustmentTool::BLUR_SHARPEN: {
-            const int blurRadius = static_cast<int>(std::lround(a.blur));
-            if (blurRadius > 0)         vision.applyBoxBlur(blurRadius);
-            if (isNot(a.sharpen, 0.0f)) vision.applySharpen(a.sharpen);
-            break;
-        }
-
-        default:
-            break;
-    }
+    // Ayarın anlamı (parametre dönüşümleri, adım sırası, etkisiz değerler) kayıt defterinde tek yerde.
+    Krender::AdjustmentRegistry::apply(*engine, LayerAdjustments::registryId(adjustment.type),
+                                       LayerAdjustments::registryValues(adjustment));
 }
 
 } // namespace Kui

@@ -51,9 +51,13 @@ std::vector<Command> buildCommands() {
         function(CommandId::PRINT, C::INPUT_OUTPUT, "yaz", "print", {{"deger", "value", T::ANY, false, 0.0}}, T::NONE,
                  "Değeri çıktı paneline yazar.", "Writes a value to the output panel."),
         method(CommandId::SAVE, C::INPUT_OUTPUT, T::IMAGE, "kaydet", "save",
-               {text("hedef", "target"), text("format", "format", true), number("kalite", "quality", 92.0)}, T::IMAGE, true,
-               "Resmi kaydeder. Hedef klasörse aynı dosya adıyla yazılır. Format: png, jpeg, bmp, tga, pdf.",
-               "Saves the image. If the target is a folder the original file name is kept. Format: png, jpeg, bmp, tga, pdf."),
+               {text("hedef", "target"), text("format", "format", true), number("kalite", "quality", 92.0),
+                text("profil", "profile", true)},
+               T::IMAGE, true,
+               "Resmi kaydeder. Hedef klasörse aynı dosya adıyla yazılır. Format: png, png16, jpeg, bmp, tga, tiff, tiff16, pdf "
+               "(png16 / tiff16: 16 bit). Profil: srgb (varsayılan), p3, adobergb; png / jpeg / tiff'e gömülür.",
+               "Saves the image. If the target is a folder the original file name is kept. Format: png, png16, jpeg, bmp, tga, "
+               "tiff, tiff16, pdf (png16 / tiff16: 16 bit). Profile: srgb (default), p3, adobergb; embedded in png / jpeg / tiff."),
 
         // ---------------------------------------------------------------- ayarlar
         adjustment(CommandId::BRIGHTNESS, C::ADJUSTMENT, "parlak", "brightness", {number("miktar", "amount", 0.0, false)},

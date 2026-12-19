@@ -90,3 +90,13 @@ void OperationWrapper::applyLightingRgba(float* d_rgba, int width, int height,
 
     checkKernelError("Apply lighting");
 }
+
+void OperationWrapper::applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,
+                                               const float* d_matrix, const float* d_encode, int lutSize) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::applyColorTransformRgba<<<gridSize, blockSize>>>(d_rgba, width, height, d_decode, d_matrix, d_encode, lutSize);
+
+    checkKernelError("Apply color transform");
+}

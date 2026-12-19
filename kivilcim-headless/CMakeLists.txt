@@ -43,6 +43,7 @@ target_link_libraries(kivilcim-headless
         kivilcim-depth
         kivilcim-lighting
         kivilcim-io
+        kivilcim-render
         CUDA::cudart
 )
 

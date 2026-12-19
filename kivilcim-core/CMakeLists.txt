@@ -17,6 +17,8 @@ add_library(kivilcim-core STATIC
         src/Platform/FatalDialog.cpp
         include/Platform/Resources.h
         src/Platform/Resources.cpp
+        include/Platform/DisplayProfile.h
+        src/Platform/DisplayProfile.cpp
 )
 
 # Kullanıcıya gösterilen Türkçe metinler UTF-8 olarak derlenir (sistem kod sayfasından bağımsız).
@@ -38,9 +40,17 @@ target_include_directories(kivilcim-core
 target_link_libraries(kivilcim-core
     PUBLIC
         CUDA::cudart
-    PRIVATE
-        glfw
 )
+
+# HardwareDetector'ın monitör bilgisi GLFW ister; başsız derlemede (KIVILCIM_ARAYUZ=OFF) GLFW yoktur.
+if(WIN32)
+    target_link_libraries(kivilcim-core PRIVATE gdi32)   # GetICMProfileW (DisplayProfile)
+endif()
+
+if(KIVILCIM_ARAYUZ)
+    target_link_libraries(kivilcim-core PRIVATE glfw)
+    target_compile_definitions(kivilcim-core PRIVATE KIVILCIM_GLFW=1)
+endif()
 
 set_target_properties(kivilcim-core PROPERTIES
     CUDA_STANDARD 20
