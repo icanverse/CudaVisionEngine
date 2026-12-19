@@ -272,7 +272,7 @@ struct IconUV {
 };
 
 // Tum arayuz ikonlari tek bir mipmap'li atlas texture'indan cizilir.
-// Atlas ve yerlesimi lib-assets/icons/build_icons.py ile uretilir.
+// Atlas ve yerlesimi resources/icons/build_icons.py ile uretilir.
 class IconManager {
 public:
     static void initialize();

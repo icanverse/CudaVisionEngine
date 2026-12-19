@@ -82,3 +82,6 @@ target_link_libraries(CudaVisionEngine PRIVATE
 
 # NVRTC DLL'leri (Materyal grafiği) programın yanına
 knode_copy_runtime(CudaVisionEngine)
+
+# Fontlar, ikon atlası, imleç, logo, sahneler -> exe/resources
+kivilcim_copy_resources(CudaVisionEngine)

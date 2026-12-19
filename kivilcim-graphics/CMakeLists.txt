@@ -25,7 +25,7 @@ target_include_directories(kivilcim-graphics
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
 
         PRIVATE
-        "${CMAKE_SOURCE_DIR}/lib"
+        "${CMAKE_SOURCE_DIR}/third_party/stb"
 )
 
 # OpenGL'e ve Çekirdeğe bağlı

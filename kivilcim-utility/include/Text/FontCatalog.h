@@ -33,8 +33,8 @@ namespace Kutil {
     public:
         static constexpr const char* DEFAULT_FAMILY = "Inter";
 
-        // Gömülü Inter "lib-assets/font/Inter/static/" altında, bu köke göredir
-        // (varsayılan: çalışma dizini). İlk families() çağrısından önce verilmelidir.
+        // Gömülü Inter "font/Inter/static/" altında, bu köke göredir
+        // (varsayılan: Kcore::Resources::root()). İlk families() çağrısından önce verilmelidir.
         static void setAssetRoot(const std::filesystem::path& root);
 
         static const std::vector<FontFamily>& families();

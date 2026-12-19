@@ -48,6 +48,15 @@ namespace Kui {
             return (homeDirectory() / "Documents" / "KivilcimProjects").string();
         }
 
+        // Materyal grafiklerinin (.kvlcm-materyal) varsayilan klasoru: Belgeler/KivilcimProjects/Materyaller
+        // (yoksa olusturulur).
+        static std::string defaultMaterialsDirectory() {
+            const std::filesystem::path directory = homeDirectory() / "Documents" / "KivilcimProjects" / "Materyaller";
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            return directory.string();
+        }
+
         // Eski surumler dosyalari Masaustu'ne yaziyordu.
         static std::string legacyDesktopFile(const std::string& fileName) {
             return (homeDirectory() / "Desktop" / fileName).string();

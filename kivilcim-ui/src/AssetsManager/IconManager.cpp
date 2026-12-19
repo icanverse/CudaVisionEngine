@@ -1,6 +1,7 @@
 #include "AssetsManager/IconManager.h"
 
 #include "AssetsManager/IconAtlasLayout.h"
+#include "Platform/Resources.h"
 #include "TextureUtility/TextureUtility.h"
 
 #include "imgui_impl_opengl3_loader.h"
@@ -14,14 +15,15 @@ void IconManager::initialize() {
     int atlasWidth = 0;
     int atlasHeight = 0;
 
+    const std::string atlasPath = Kcore::Resources::pathUtf8(Kui::ICON_ATLAS_PATH);
     atlasTexture = TextureUtility::loadMipmappedTextureFromFile(
-        Kui::ICON_ATLAS_PATH,
+        atlasPath.c_str(),
         atlasWidth,
         atlasHeight
     );
 
     if (atlasTexture == 0) {
-        std::cout << "[IconManager - HATA] Ikon atlasi yuklenemedi: " << Kui::ICON_ATLAS_PATH << "\n";
+        std::cout << "[IconManager - HATA] Ikon atlasi yuklenemedi: " << atlasPath << "\n";
         return;
     }
 

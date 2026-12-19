@@ -81,7 +81,7 @@ namespace Kui {
     class SircaTheme {
     public:
         // ImGui context'i oluşturulduktan sonra bir kez çağrılır.
-        // Fontlar lib-assets/font/Inter/static altından yüklenir; dosya yoksa ImGui'nin
+        // Fontlar resources/font/Inter/static altından yüklenir; dosya yoksa ImGui'nin
         // varsayılan fontu kullanılır.
         static void loadFonts();
 

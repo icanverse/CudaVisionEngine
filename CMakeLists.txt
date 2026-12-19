@@ -101,6 +101,26 @@ else()
 endif()
 
 # =========================================================================
+# ÇALIŞMA ZAMANI VARLIKLARI
+# resources/ altındaki çalışma zamanı dosyalarını exe'nin yanına (resources/) kopyalar;
+# yalnızca değişenler kopyalanır. Kod bunları Kcore::Resources ile bulur. sirca_kus/ gibi
+# tanıtım dosyaları çalışma zamanında gerekmediği için kopyalanmaz.
+# =========================================================================
+function(kivilcim_copy_resources target)
+    set(src "${CMAKE_SOURCE_DIR}/resources")
+    set(dst "$<TARGET_FILE_DIR:${target}>/resources")
+    add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${dst}/icons"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/font" "${dst}/font"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/cursor" "${dst}/cursor"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/scenes" "${dst}/scenes"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/icons/sirca_icons_atlas.png" "${dst}/icons/"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/logo.png" "${src}/KAYNAKLAR.md" "${dst}/"
+            COMMENT "Calisma zamani varliklari kopyalaniyor (${target})"
+    )
+endfunction()
+
+# =========================================================================
 # MODÜLLERİN (SUBDIRECTORIES) EKLENMESİ
 # =========================================================================
 add_subdirectory(kivilcim-core)

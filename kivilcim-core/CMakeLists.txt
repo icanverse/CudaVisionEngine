@@ -15,6 +15,8 @@ add_library(kivilcim-core STATIC
         src/Cuda/GpuProbe.cu
         include/Platform/FatalDialog.h
         src/Platform/FatalDialog.cpp
+        include/Platform/Resources.h
+        src/Platform/Resources.cpp
 )
 
 # Kullanıcıya gösterilen Türkçe metinler UTF-8 olarak derlenir (sistem kod sayfasından bağımsız).

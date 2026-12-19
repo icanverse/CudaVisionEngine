@@ -2,6 +2,7 @@
 
 #include "Dialogs/DialogFrame.h"
 #include "Layers/ToolboxIconButton.h"
+#include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
@@ -37,7 +38,6 @@ constexpr int MAX_THUMBS = 48;                // şerit: 160 × 7680
 constexpr float THUMB_DRAW = 88.0f;
 constexpr float PIN_RADIUS = 4.5f;
 constexpr int PORT_SLOTS = 32;                 // pin kimliği: düğüm × 64 + (çıkış ? 32 : 0) + port
-constexpr const char* DEFAULT_FOLDER = "assets/assets-graphics/materials";
 constexpr Knode::Language LANGUAGE = Knode::Language::TURKISH;
 
 // --------------------------------------------------------------- kimlik kodlama
@@ -175,7 +175,7 @@ void NodeGraphEditor::newGraph() {
 }
 
 void NodeGraphEditor::openGraph() {
-    const std::string path = FileDialogs::openFile(filePath.empty() ? DEFAULT_FOLDER : filePath, "Materyal grafiği aç",
+    const std::string path = FileDialogs::openFile(filePath.empty() ? AppPaths::defaultMaterialsDirectory() : filePath, "Materyal grafiği aç",
                                                    "Kıvılcım materyali", Knode::MaterialFile::EXTENSION);
     if (path.empty()) return;
     Knode::NodeGraph loaded;
@@ -193,7 +193,7 @@ void NodeGraphEditor::openGraph() {
 bool NodeGraphEditor::saveGraph(bool saveAs) {
     std::string path = filePath;
     if (saveAs || path.empty()) {
-        const std::string suggestion = std::string(DEFAULT_FOLDER) + "/" + FileDialogs::sanitizeFileName(graph.name) +
+        const std::string suggestion = AppPaths::defaultMaterialsDirectory() + "/" + FileDialogs::sanitizeFileName(graph.name) +
                                        Knode::MaterialFile::EXTENSION;
         path = FileDialogs::saveFile(filePath.empty() ? suggestion : filePath, "Materyal grafiğini kaydet",
                                      "Kıvılcım materyali", Knode::MaterialFile::EXTENSION);

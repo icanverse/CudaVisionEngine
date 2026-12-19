@@ -44,12 +44,6 @@ int ScriptRunner::runFile(const std::string& scriptPathUtf8, const Options& opti
         return 2;
     }
     const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    {
-        // Gömülü Inter (lib-assets) başlangıç klasörüne göredir; betik klasörüne geçmeden sabitlenir.
-        std::error_code error;
-        static const bool assetRootSet = (Kutil::FontCatalog::setAssetRoot(std::filesystem::current_path(error)), true);
-        (void)assetRootSet;
-    }
     ScopedDirectory directory(path.parent_path());
     return runSource(source, scriptPathUtf8, options);
 }

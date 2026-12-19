@@ -64,3 +64,6 @@ if(WIN32)
     # CommandLineToArgvW (UTF-8 argümanlar)
     target_link_libraries(KivilcimHeadless PRIVATE shell32)
 endif()
+
+# Metin katmanı fontları -> exe/resources
+kivilcim_copy_resources(KivilcimHeadless)

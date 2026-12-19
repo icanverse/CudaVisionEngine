@@ -9,7 +9,7 @@
 
 #include "GLFW/glfw3.h"
 #include "imgui.h"
-#include "lib/stb_image.h"
+#include "stb_image.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -38,6 +38,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 // kivilcim-core
 #include "Cuda/GpuCheck.h"
 #include "Platform/FatalDialog.h"
+#include "Platform/Resources.h"
 
 // kivilcim-ui
 #include "MainUI.h"
@@ -110,9 +111,10 @@ void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
     int height = 0;
     int channels = 0;
 
+    const std::string cursorPath = Kcore::Resources::pathUtf8("cursor/classic20.png");
     ImagePixels pixels(
         stbi_load(
-            "lib-assets/cursor/classic20.png",
+            cursorPath.c_str(),
             &width,
             &height,
             &channels,
@@ -124,7 +126,7 @@ void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
     if (!pixels) {
         std::cerr
             << "[Kivilcim] Uyari: Ozel imlec yuklenemedi: "
-            << "lib-assets/cursor/classic20.png\n";
+            << cursorPath << "\n";
         return;
     }
 
@@ -184,7 +186,7 @@ int main() {
 
         std::cout << "[Kivilcim] Sahne yukleniyor...\n";
         Scene scene =
-            SceneBuilder::build("assets-graphics/scenes/scene_ui.kvlcm");
+            SceneBuilder::build(Kcore::Resources::pathUtf8("scenes/scene_ui.kvlcm"));
 
         ParticleSystem particleSystem(PARTICLE_COUNT);
 

@@ -1,5 +1,7 @@
 #include "Theme/SircaTheme.h"
 
+#include "Platform/Resources.h"
+
 #include <filesystem>
 #include <iostream>
 #include <system_error>
@@ -13,7 +15,7 @@ constexpr float BODY_SIZE = 15.0f;
 constexpr float TITLE_SIZE = 21.0f;
 constexpr float SMALL_SIZE = 13.0f;
 
-const char* FONT_DIRECTORY = "lib-assets/font/Inter/static/";
+const char* FONT_DIRECTORY = "font/Inter/static/";   // resources/ altında
 
 ImFont* regularFont = nullptr;
 ImFont* mediumFont = nullptr;
@@ -145,7 +147,7 @@ const ThemePalette DARK_PALETTE = makeDarkPalette();
 const ThemePalette LIGHT_PALETTE = makeLightPalette();
 
 ImFont* loadFont(const char* fileName) {
-    const std::string path = std::string(FONT_DIRECTORY) + fileName;
+    const std::string path = Kcore::Resources::pathUtf8(std::string(FONT_DIRECTORY) + fileName);
 
     std::error_code error;
     if (!std::filesystem::exists(path, error)) {

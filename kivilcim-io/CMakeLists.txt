@@ -39,8 +39,8 @@ target_link_libraries(kivilcim-io PUBLIC
         CUDA::cuda_driver
 )
 
-# stb_image*.h (lib/ klasöründe)
-target_include_directories(kivilcim-io PUBLIC "${CMAKE_SOURCE_DIR}/lib")
+# stb_image*.h (third_party/stb, public domain)
+target_include_directories(kivilcim-io PUBLIC "${CMAKE_SOURCE_DIR}/third_party/stb")
 
 # =========================================================================
 # FFMPEG & NVDEC BAĞLANTISI (yalnızca KIVILCIM_VIDEO açıkken)

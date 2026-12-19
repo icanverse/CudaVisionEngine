@@ -3,6 +3,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
 #include "Processing/LayerAdjustments.h"
+#include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
 
 #ifdef _WIN32
@@ -326,7 +327,7 @@ bool WorkspaceTopPanel::render(
             ImGui::SetItemTooltip("Fiziksel katmanın derinliğiyle sahneyi yeniden aydınlatır (yeni Işık katmanı).");
             // Materyal katmanı: .kvlcm-materyal dosyasının kopyası; seçim varsa maske olur.
             if (ImGui::MenuItem("Materyal katmanı...")) {
-                const std::string path = Kui::FileDialogs::openFile("assets/assets-graphics/materials", "Materyal seç",
+                const std::string path = Kui::FileDialogs::openFile(Kui::AppPaths::defaultMaterialsDirectory(), "Materyal seç",
                                                                     "Kıvılcım materyali", ".kvlcm-materyal");
                 if (!path.empty()) {
                     Kdata::NodeGraphContext& request = state->editors.nodeGraphCtx;

@@ -1,4 +1,5 @@
 #include "MainUI.h"
+#include "Platform/Resources.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -45,7 +46,7 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     IconManager::initialize();
 
-    logoTextureId = TextureUtility::loadTextureFromFile("lib-assets/logo.png");
+    logoTextureId = TextureUtility::loadTextureFromFile(Kcore::Resources::pathUtf8("logo.png").c_str());
 
     // ==========================================
     // AKILLI DONANIM TESPİTİ VE AYAR YÜKLEME

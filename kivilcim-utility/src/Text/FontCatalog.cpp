@@ -1,5 +1,7 @@
 #include "Text/FontCatalog.h"
 
+#include "Platform/Resources.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -14,7 +16,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* INTER_DIRECTORY = "lib-assets/font/Inter/static/";
+constexpr const char* INTER_DIRECTORY = "font/Inter/static/";   // resources/ altında
 
 // Bir yüzün tablolarından okunan bilgiler.
 struct FaceInfo {
@@ -220,7 +222,7 @@ FontFace pick(const std::vector<const FaceInfo*>& faces, bool italic, bool wantB
 }
 
 fs::path& assetRoot() {
-    static fs::path root;
+    static fs::path root = Kcore::Resources::root();
     return root;
 }
 

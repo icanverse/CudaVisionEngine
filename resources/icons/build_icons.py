@@ -8,7 +8,7 @@ sirca_icons.py ve sirca_icons_ext.py icindeki tanimlardan su ciktilari uretir:
 
 Kullanim (proje kokunden):
     pip install svgpathtools cairosvg pillow
-    python lib-assets/icons/build_icons.py
+    python resources/icons/build_icons.py
 
 Atlas duzeni:
   - Her hucre CELL_SIZE x CELL_SIZE piksel, ikon hucrenin ortasinda ICON_SIZE piksel.
@@ -40,7 +40,7 @@ ATLAS_PATH = HERE / "sirca_icons_atlas.png"
 HEADER_PATH = PROJECT_ROOT / "kivilcim-ui" / "include" / "AssetsManager" / "IconAtlasLayout.h"
 
 HEADER_TEMPLATE = """\
-// Bu dosya lib-assets/icons/build_icons.py tarafindan uretilir. Elle duzenlemeyin.
+// Bu dosya resources/icons/build_icons.py tarafindan uretilir. Elle duzenlemeyin.
 #ifndef KIVILCIM_UI_ASSETSMANAGER_ICONATLASLAYOUT_H
 #define KIVILCIM_UI_ASSETSMANAGER_ICONATLASLAYOUT_H
 
@@ -54,7 +54,7 @@ namespace Kui {{
         int row;
     }};
 
-    inline constexpr const char* ICON_ATLAS_PATH = "lib-assets/icons/sirca_icons_atlas.png";
+    inline constexpr const char* ICON_ATLAS_PATH = "icons/sirca_icons_atlas.png";   // resources/ altinda
 
     inline constexpr int ICON_ATLAS_COLUMNS = {columns};
     inline constexpr int ICON_ATLAS_ROWS = {rows};
