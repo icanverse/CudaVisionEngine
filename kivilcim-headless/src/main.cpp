@@ -1,12 +1,17 @@
 // Kıvılcım başsız motor: betik dosyasını arayüz olmadan çalıştırır.
 //
-//   KivilcimHeadless betik.kvlcm-betik [--en]
+//   KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]
 //
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
+// --gpu N: N numaralı NVIDIA kartını kullan (varsayılan: en güçlü kart).
+//
+// Çıkış kodları: 0 başarı, 2 kullanım ya da betik hatası, 3 uygun GPU yok.
 
+#include "Cuda/GpuCheck.h"
 #include "Headless/ScriptRunner.h"
 
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -47,14 +52,36 @@ int main(int argc, char** argv) {
 #endif
     std::string script;
     Kheadless::ScriptRunner::Options options;
-    for (const std::string& argument : utf8Arguments(argc, argv)) {
+    int gpu = -1;
+    bool help = false;
+    const std::vector<std::string> arguments = utf8Arguments(argc, argv);
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
+        const std::string& argument = arguments[i];
         if (argument == "--en") options.language = Kscript::Language::ENGLISH;
-        else if (argument == "-h" || argument == "--help") script.clear();
+        else if (argument == "-h" || argument == "--help") help = true;
+        else if (argument == "--gpu") {
+            const std::string value = i + 1 < arguments.size() ? arguments[++i] : "";
+            char* end = nullptr;
+            const long number = std::strtol(value.c_str(), &end, 10);
+            if (value.empty() || *end != '\0' || number < 0) {
+                std::cerr << "--gpu bir kart numarası bekler (0, 1, ...).\n";
+                return 2;
+            }
+            gpu = static_cast<int>(number);
+        }
         else script = argument;
     }
-    if (script.empty()) {
-        std::cout << "Kullanim: KivilcimHeadless betik.kvlcm-betik [--en]\n";
+    if (script.empty() || help) {
+        std::cout << "Kullanim: KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]\n";
         return 2;
     }
+
+    const bool english = options.language == Kscript::Language::ENGLISH;
+    const Kcore::GpuSelection selection = Kcore::GpuCheck::select(Kcore::GpuPolicy::MOST_CAPABLE, gpu);
+    if (!selection.ok()) {
+        std::cerr << Kcore::GpuCheck::message(selection, english) << "\n";
+        return 3;
+    }
+    std::cout << Kcore::GpuCheck::message(selection, english) << "\n";
     return Kheadless::ScriptRunner::runFile(script, options);
 }

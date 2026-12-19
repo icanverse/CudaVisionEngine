@@ -10,7 +10,18 @@ add_library(kivilcim-core STATIC
         include/Cuda/HardwareDetector.h
         src/Cuda/HardwareDetector.cpp
         include/Cuda/HardwareDetector.h
+        include/Cuda/GpuCheck.h
+        src/Cuda/GpuCheck.cpp
+        src/Cuda/GpuProbe.cu
+        include/Platform/FatalDialog.h
+        src/Platform/FatalDialog.cpp
 )
+
+# Kullanıcıya gösterilen Türkçe metinler UTF-8 olarak derlenir (sistem kod sayfasından bağımsız).
+if(MSVC)
+    set_source_files_properties(src/Cuda/GpuCheck.cpp src/Platform/FatalDialog.cpp
+            PROPERTIES COMPILE_OPTIONS "/utf-8")
+endif()
 
 add_library(Kivilcim::Core ALIAS kivilcim-core)
 

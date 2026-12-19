@@ -35,6 +35,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "GlfwInteropTarget.h"
 #include "kivilcim-graphics/include/SceneBuilder.h"
 
+// kivilcim-core
+#include "Cuda/GpuCheck.h"
+#include "Platform/FatalDialog.h"
+
 // kivilcim-ui
 #include "MainUI.h"
 #include "Theme/SircaTheme.h"
@@ -143,6 +147,17 @@ void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
 
 int main() {
     try {
+        // GPU denetimi pencere acilmadan yapilir: uygun kart yoksa kullaniciya nedenini
+        // ve ne yapacagini anlatan bir ileti kutusu gosterilir. Uygun kart etkin yapilir;
+        // birden fazla NVIDIA kart varsa ekrani suren kart secilir (CUDA-OpenGL birlikte calisir).
+        std::cout << "[Kivilcim] CUDA aygiti hazirlaniyor...\n";
+        const Kcore::GpuSelection gpu = Kcore::GpuCheck::select(Kcore::GpuPolicy::DISPLAY_FIRST);
+        if (!gpu.ok()) {
+            Kcore::FatalDialog::show(Kcore::FatalDialog::gpuTitle(), Kcore::GpuCheck::message(gpu));
+            return 3;
+        }
+        std::cout << "[Kivilcim] " << Kcore::GpuCheck::message(gpu) << "\n";
+
         std::cout << "[Kivilcim] Pencere olusturuluyor...\n";
 
         GlfwInteropTarget target(
@@ -154,10 +169,6 @@ int main() {
 
         CursorHandle customCursor(target.getWindow());
         loadCustomCursor(target.getWindow(), customCursor);
-
-        std::cout << "[Kivilcim] CUDA aygiti hazirlaniyor...\n";
-        checkCuda(cudaSetDevice(0), "cudaSetDevice");
-        checkCuda(cudaFree(nullptr), "CUDA context initialization");
 
         EngineFactory visionEngine(
             WINDOW_WIDTH,
@@ -342,13 +353,10 @@ int main() {
 
         return 0;
     } catch (const std::exception& error) {
-        std::cerr
-            << "\n[Kivilcim] Kritik hata: "
-            << error.what()
-            << '\n';
+        Kcore::FatalDialog::show(Kcore::FatalDialog::startupTitle(), error.what());
         return 1;
     } catch (...) {
-        std::cerr << "\n[Kivilcim] Bilinmeyen kritik hata.\n";
+        Kcore::FatalDialog::show(Kcore::FatalDialog::startupTitle(), "Bilinmeyen kritik hata.");
         return 1;
     }
 }
