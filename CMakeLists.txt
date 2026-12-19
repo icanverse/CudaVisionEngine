@@ -6,18 +6,38 @@ cmake_minimum_required(VERSION 3.28)
 # =========================================================================
 
 if(WIN32)
-
     set(CMAKE_CUDA_COMPILER
             "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0/bin/nvcc.exe")
-    set(CMAKE_CUDA_ARCHITECTURES 89)
-
 elseif(UNIX)
-
     set(CMAKE_CUDA_COMPILER
             "/usr/local/cuda/bin/nvcc")
-    set(CMAKE_CUDA_ARCHITECTURES 87)
-
 endif()
+
+# Mimari seçimi:
+#   -DCMAKE_CUDA_ARCHITECTURES=...   elle verilirse her zaman o kullanılır.
+#   KIVILCIM_CUDA_DAGITIM=OFF        (varsayılan, geliştirme) derleyen makinedeki GPU ("native").
+#                                    GPU'suz makinede elle mimari ya da dağıtım seçeneği gerekir.
+#   KIVILCIM_CUDA_DAGITIM=ON         dağıtım listesi:
+#     x64  : 75 (RTX 20), 80 (A100), 86 (RTX 30), 89 (RTX 40), 90 (H100), 120 (RTX 50) makine kodu
+#            + compute_90 PTX: B200 (100), Thor (110) ve sonraki kartlar ilk açılışta PTX'ten derlenir.
+#     arm64: 87 (Jetson Orin), 90 (Grace Hopper), 121 (DGX Spark) makine kodu
+#            + compute_87 PTX (Thor ve sonrası).
+# Makine kodu yalnızca aynı ana sürümün aynı ya da daha yeni alt sürümünde çalışır (sm_80 -> 8.6, 8.9);
+# PTX yalnızca kendi sürümünden yeni kartlarda çalışır.
+option(KIVILCIM_CUDA_DAGITIM "CUDA kodunu dağıtım mimari listesiyle derle" OFF)
+
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    if(KIVILCIM_CUDA_DAGITIM)
+        if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+            set(CMAKE_CUDA_ARCHITECTURES "87;90-real;121-real")
+        else()
+            set(CMAKE_CUDA_ARCHITECTURES "75-real;80-real;86-real;89-real;90;120-real")
+        endif()
+    else()
+        set(CMAKE_CUDA_ARCHITECTURES native)
+    endif()
+endif()
+message(STATUS "Kivilcim: CUDA mimarileri = ${CMAKE_CUDA_ARCHITECTURES}")
 # =========================================================================
 # PROJE
 # =========================================================================
