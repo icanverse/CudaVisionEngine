@@ -1,6 +1,5 @@
 # CMake Build Klasörleri
-cmake-build-debug/
-cmake-build-release/
+cmake-build*/
 build/
 bin/
 assets/
