@@ -12,13 +12,44 @@ klasörlerinde kalır (ikisi de `.gitignore`'da).
 | `logo.png` | Sırça logosu, proje sahibi yapay zekâ aracıyla ürettirdi | Projeye ait; kullanılan aracın kullanım koşulları geçerli |
 | `cursor/classic20.png`, `cursor/classic32.png` | İmleç, proje sahibi yapay zekâ aracıyla ürettirdi | Projeye ait; kullanılan aracın kullanım koşulları geçerli |
 | `scenes/scene_ui.kvlcm` | Başlangıç ekranı sahnesi | Projeye ait |
-| `ornek/kivilcim_imza_1080p.png` | İmza ve örnek görsel (1920×1080), `ornek/imza_uret.py` ile tamamen prosedürel üretildi | Projeye ait |
-| `ornek/imza_uret.py` | Görsel üreticisi (Python, numpy + Pillow) | Projeye ait |
+| `sirca_kus/` | Sırça kuşu: imza görseli (proje sahibi Gemini ile ürettirdi), Blender modeli ve videosu (`sirca_kus_uret.py` ile prosedürel) | Projeye ait; imza görselinde Gemini koşulları geçerli |
+
+### sirca_kus/
+Sırça hem cam hem bir kuş adı. İmza görseli, proje sahibinin Gemini ile ürettiği görseldir
+(aşağıdaki `referans/`). Blender modeli ve videosu bu görsele göre betikle kurulur: kehribar cam
+gövde (göğüs sarı-altın, baş tepesi ve sırt kırmızı-turuncu), koyu kırmızı ve kat kat tüylerden
+kanatlar, açık renkli uzun kuyruk. Uçuşta kuşun çevresinde akan kıvılcım şeritleri ve parçacıklar
+dolanır. Blender tarafındaki her şey (sahne, bokeh, kıvılcımlar dahil) betikle üretilir; dış varlık
+kullanılmaz.
+
+| Dosya | İçerik |
+| --- | --- |
+| `sirca_kus_uret.py` | Üretici betik: model, malzeme, animasyon, kıvılcım akışları, sahne, render |
+| `sirca_kus_ucus_1080p.png` | Uçuş pozundan tek kare, 1920×1080 |
+| `sirca_kus_dongu_1080p.mp4` | Kesintisiz dönen 2 saniyelik kanat çırpma videosu, kıvılcım akışlarıyla, 1080p 30 fps |
+| `dongu_512/kus_####.png` | Şeffaf zeminli 512×512 kare dizisi (60 kare, kıvılcımlar dahil); başlangıç ekranı için |
+| `sirca_kus.glb` | Uçuş pozu, animasyonlu glTF (yüksek detay) |
+| `sirca_kus_tunek.glb` | Tünek pozu (kanatlar kapalı), kuş + cam dal + yapraklar, statik glTF |
+| `sirca_kus.obj` | Uçuş pozu, ~26 bin üçgene sadeleştirilmiş statik model (Kıvılcım'ın OBJ okuyucusu üçgen bekler; motorda BVH olmadığı için hafif tutuldu) |
+| `sirca_kus_ucus.blend`, `sirca_kus_tunek.blend` | Blender kaynak dosyaları |
+| `sirca_kus_imza_gemini_1080p.png` | İmza görseli, 1920×1080: `referans/sirca_kus_gemini_169_kivilcim.jpg` (meşe dalı, kıvılcım akışları) küçültüldü, sağ alttaki görünür filigran çevre dokusuyla kapatıldı | Projeye ait; Gemini koşulları geçerli, SynthID içerir |
+| `referans/sirca_kus_gemini_169_kivilcim.jpg` | Proje sahibinin Gemini ile ürettiği revize 16:9 sürüm (2000×1125): meşe dalı, dala sarılan kıvılcım akışları | Projeye ait; Gemini koşulları geçerli |
+| `referans/sirca_kus_gemini_169.jpg` | Proje sahibinin Gemini ile ürettiği 16:9 sürüm (2000×1125), çayır sahnesi | Projeye ait; Gemini koşulları geçerli |
+| `referans/genislet.py` | Kare görseli 16:9'a genişletme betiği (eski yol; artık gerekmiyor) | Projeye ait |
+| `referans/sirca_kus_gemini.webp` | Proje sahibinin Gemini ile ürettiği Sırça kuşu görseli (752×753); stil hedefi ve geçici imza | Projeye ait; Google Gemini kullanım koşulları geçerli, görünür filigran ve SynthID içerir |
+| `cam_tuy/` | Önceki yüzeyli "Cam Tüy" sürümü (ikon diliyle uyumlu alternatif): kendi betiği, modeli ve görseli |
+
+Yeniden üretmek için (proje kökünden; Blender 4.2 gerekir, adımlar isteğe bağlı):
+
+```text
+blender -b -P resources/sirca_kus/sirca_kus_uret.py -- resources/sirca_kus model,ucus_kare,video,dongu
+```
+
+Aynı tohumla aynı sonuç çıkar. Render NVIDIA OptiX ile yapılır, yoksa CUDA ya da CPU kullanılır.
+`imza` adımı Blender'da tünek pozunu çizer (`sirca_kus_imza_1080p.png`); asıl imza Gemini görseli olduğu
+için varsayılan olarak çalıştırılmaz. Hızlı deneme için sona `onizleme` eklenir (960×540, düşük örnek).
 
 ## Notlar
 - Şimdilik kopya: Kod hâlâ `lib-assets/` ve `assets/` yollarını kullanıyor. Faz 0'daki "varlık
   yolları" adımında kod bu klasöre geçirilecek.
-- İmza görselinde bilerek derinlik ipuçları var: uzaklaştıkça pus ve odak bulanıklığı artıyor,
-  nesneler yukarı çıkıyor; alçak ve arkadan gelen güneş uzun gölgeler düşürüyor. Bu yüzden
-  görsel Fiziksel Katman ve Sanal Işık için de test görseli olarak kullanılabilir.
-  Yeniden üretmek için: `python resources/ornek/imza_uret.py` (aynı tohumla aynı görsel çıkar).
+- Başlangıç ekranındaki canlı kuş için `dongu_512/` kareleri hazır; uygulamaya bağlanması ayrı bir adım.
