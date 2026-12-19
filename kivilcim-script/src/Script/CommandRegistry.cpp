@@ -1,0 +1,365 @@
+#include "Script/CommandRegistry.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+
+namespace Kscript {
+
+namespace {
+
+using K = CommandKind;
+using C = CommandCategory;
+using T = ValueType;
+
+Parameter number(const char* turkish, const char* english, double fallback, bool optional = true) {
+    return {turkish, english, T::NUMBER, optional, fallback};
+}
+Parameter text(const char* turkish, const char* english, bool optional = false) {
+    return {turkish, english, T::STRING, optional, 0.0};
+}
+Parameter mask() {
+    return {"maske", "mask", T::MASK, true, 0.0};
+}
+Parameter points() {
+    return {"noktalar", "points", T::NUMBER, false, 0.0, true};
+}
+
+// Resim ayarı / filtresi: isteğe bağlı maske son argümandır.
+Command adjustment(CommandId id, C category, const char* turkish, const char* english, std::vector<Parameter> parameters,
+                   const char* docTurkish, const char* docEnglish) {
+    parameters.push_back(mask());
+    return {id, K::METHOD, category, T::IMAGE, turkish, english, std::move(parameters), T::IMAGE, true, docTurkish, docEnglish};
+}
+
+Command method(CommandId id, C category, T target, const char* turkish, const char* english, std::vector<Parameter> parameters,
+               T returns, bool mutates, const char* docTurkish, const char* docEnglish) {
+    return {id, K::METHOD, category, target, turkish, english, std::move(parameters), returns, mutates, docTurkish, docEnglish};
+}
+
+Command function(CommandId id, C category, const char* turkish, const char* english, std::vector<Parameter> parameters,
+                 T returns, const char* docTurkish, const char* docEnglish) {
+    return {id, K::FUNCTION, category, T::NONE, turkish, english, std::move(parameters), returns, false, docTurkish, docEnglish};
+}
+
+std::vector<Command> buildCommands() {
+    return {
+        // ---------------------------------------------------------------- giriş / çıkış
+        function(CommandId::READ, C::INPUT_OUTPUT, "oku", "read", {text("yol", "path")}, T::IMAGE,
+                 "Dosyadan resim okur; .kdepth dosyası fiziksel katman olarak okunur.",
+                 "Reads an image from a file; a .kdepth file is read as a depth layer."),
+        function(CommandId::PRINT, C::INPUT_OUTPUT, "yaz", "print", {{"deger", "value", T::ANY, false, 0.0}}, T::NONE,
+                 "Değeri çıktı paneline yazar.", "Writes a value to the output panel."),
+        method(CommandId::SAVE, C::INPUT_OUTPUT, T::IMAGE, "kaydet", "save",
+               {text("hedef", "target"), text("format", "format", true), number("kalite", "quality", 92.0)}, T::IMAGE, true,
+               "Resmi kaydeder. Hedef klasörse aynı dosya adıyla yazılır. Format: png, jpeg, bmp, tga, pdf.",
+               "Saves the image. If the target is a folder the original file name is kept. Format: png, jpeg, bmp, tga, pdf."),
+
+        // ---------------------------------------------------------------- ayarlar
+        adjustment(CommandId::BRIGHTNESS, C::ADJUSTMENT, "parlak", "brightness", {number("miktar", "amount", 0.0, false)},
+                   "Parlaklık ekler (-1 … 1, 0 etkisiz).", "Adds brightness (-1 … 1, 0 = none)."),
+        adjustment(CommandId::CONTRAST, C::ADJUSTMENT, "kontrast", "contrast", {number("carpan", "factor", 1.0, false)},
+                   "Kontrast çarpanı (0 … 2, 1 etkisiz).", "Contrast factor (0 … 2, 1 = none)."),
+        adjustment(CommandId::SATURATION, C::ADJUSTMENT, "doygunluk", "saturation", {number("carpan", "factor", 1.0, false)},
+                   "Doygunluk çarpanı (0 … 2, 1 etkisiz).", "Saturation factor (0 … 2, 1 = none)."),
+        adjustment(CommandId::HUE, C::ADJUSTMENT, "ton", "hue", {number("derece", "degrees", 0.0, false)},
+                   "Renk tonunu kaydırır (-180 … 180 derece).", "Shifts the hue (-180 … 180 degrees)."),
+        adjustment(CommandId::EXPOSURE, C::ADJUSTMENT, "pozlama", "exposure", {number("ev", "ev", 0.0, false)},
+                   "Pozlama (EV, -5 … 5).", "Exposure (EV, -5 … 5)."),
+        adjustment(CommandId::GAMMA, C::ADJUSTMENT, "gama", "gamma", {number("gama", "gamma", 1.0, false)},
+                   "Gama düzeltmesi (0.1 … 3, 1 etkisiz).", "Gamma correction (0.1 … 3, 1 = none)."),
+        adjustment(CommandId::WHITE_BALANCE, C::ADJUSTMENT, "beyazDenge", "whiteBalance",
+                   {number("sicaklik", "temperature", 0.0, false), number("renk", "tint", 0.0)},
+                   "Beyaz dengesi: sıcaklık ve yeşil-mor renk tonu (-100 … 100).", "White balance: temperature and green-magenta tint (-100 … 100)."),
+        adjustment(CommandId::SHADOWS, C::ADJUSTMENT, "koyuAlan", "shadows", {number("miktar", "amount", 0.0, false)},
+                   "Koyu alanları açar / koyulaştırır (-1 … 1).", "Lifts or deepens shadows (-1 … 1)."),
+        adjustment(CommandId::HIGHLIGHTS, C::ADJUSTMENT, "parlakAlan", "highlights", {number("miktar", "amount", 0.0, false)},
+                   "Parlak alanları bastırır / artırır (-1 … 1).", "Recovers or boosts highlights (-1 … 1)."),
+
+        // ---------------------------------------------------------------- filtreler
+        adjustment(CommandId::BLUR, C::FILTER, "flu", "blur", {number("yaricap", "radius", 2.0)},
+                   "Kutu bulanıklığı (yarıçap piksel).", "Box blur (radius in pixels)."),
+        adjustment(CommandId::GAUSSIAN_BLUR, C::FILTER, "gaussFlu", "gaussianBlur", {}, "5×5 Gauss bulanıklığı.", "5×5 Gaussian blur."),
+        adjustment(CommandId::SHARPEN, C::FILTER, "keskin", "sharpen", {number("miktar", "amount", 1.0)},
+                   "Keskinleştirir (0 … 2).", "Sharpens (0 … 2)."),
+        adjustment(CommandId::EMBOSS, C::FILTER, "kabartma", "emboss", {}, "Kabartma etkisi.", "Emboss effect."),
+        adjustment(CommandId::RETINEX, C::FILTER, "retinex", "retinex", {number("guc", "strength", 1.0)},
+                   "Retinex ile aydınlatma dengeleme.", "Retinex illumination balancing."),
+
+        // ---------------------------------------------------------------- analiz
+        method(CommandId::EDGES, C::ANALYSIS, T::IMAGE, "kenarBul", "edges", {}, T::IMAGE, false,
+               "Kenar haritası döndürür (resim değişmez).", "Returns an edge map (image unchanged)."),
+        method(CommandId::SOBEL_X, C::ANALYSIS, T::IMAGE, "sobelX", "sobelX", {}, T::IMAGE, false,
+               "Yatay Sobel türevi.", "Horizontal Sobel derivative."),
+        method(CommandId::SOBEL_Y, C::ANALYSIS, T::IMAGE, "sobelY", "sobelY", {}, T::IMAGE, false,
+               "Dikey Sobel türevi.", "Vertical Sobel derivative."),
+        method(CommandId::DEPTH_MAP, C::ANALYSIS, T::IMAGE, "mesafeHarita", "depthMap", {}, T::DEPTH, false,
+               "Tahmini derinlik: fiziksel katman döndürür (yakın açık, uzak koyu).", "Estimated depth: returns a depth layer (near bright, far dark)."),
+        method(CommandId::MOTION, C::ANALYSIS, T::IMAGE, "hareket", "motion", {number("guc", "strength", 1.0)}, T::IMAGE, false,
+               "Döngüdeki önceki resme göre hareket haritası.", "Motion map relative to the previous image in the loop."),
+
+        // ---------------------------------------------------------------- görselleştirme
+        method(CommandId::MOTION_COLOR, C::VISUALIZATION, T::IMAGE, "hareketRenk", "motionColor", {number("guc", "intensity", 1.0)},
+               T::IMAGE, true, "Hareketi renk alanı olarak boyar.", "Paints motion as a color field."),
+        method(CommandId::MOTION_ARROWS, C::VISUALIZATION, T::IMAGE, "hareketOk", "motionArrows", {number("guc", "intensity", 1.0)},
+               T::IMAGE, true, "Hareketi oklarla gösterir.", "Shows motion as arrows."),
+        method(CommandId::NORMAL_MAP, C::VISUALIZATION, T::IMAGE, "normalHarita", "normalMap", {number("guc", "intensity", 1.0)},
+               T::IMAGE, true, "Hareketi normal haritası olarak boyar.", "Paints motion as a normal map."),
+
+        // ---------------------------------------------------------------- renk
+        adjustment(CommandId::SELECT_COLOR, C::COLOR, "renkSec", "selectColor",
+                   {number("ton", "hue", 0.0, false), number("tolerans", "tolerance", 20.0)},
+                   "Yalnızca seçilen tonu renkli bırakır, gerisini griye çevirir.", "Keeps only the chosen hue in color, the rest turns gray."),
+        adjustment(CommandId::RECOLOR, C::COLOR, "boya", "recolor",
+                   {number("ton", "hue", 0.0, false), number("tolerans", "tolerance", 20.0, false), number("yeniTon", "newHue", 0.0, false)},
+                   "Seçilen tonu yeni tona boyar.", "Repaints the chosen hue with a new hue."),
+
+        // ---------------------------------------------------------------- birleştirme ve geometri
+        adjustment(CommandId::BLEND, C::COMPOSE, "harmanla", "blend",
+                   {{"harita", "map", T::IMAGE, false, 0.0}, number("oran", "amount", 0.5)},
+                   "Başka bir resmi / haritayı (fiziksel katman dahil) orana göre karıştırır.",
+                   "Mixes another image / map (including a depth layer) by amount."),
+        method(CommandId::CROP, C::COMPOSE, T::IMAGE, "kes", "crop",
+               {number("sol", "left", 0.0, false), number("ust", "top", 0.0, false), number("sag", "right", 1.0, false), number("alt", "bottom", 1.0, false)},
+               T::IMAGE, true, "Kırpar; kenarlar 0-1 aralığında (sol üst köşe orijin).", "Crops; edges in 0-1 (top-left origin)."),
+        method(CommandId::RESIZE, C::COMPOSE, T::IMAGE, "boyut", "resize", {number("oran", "scale", 1.0, false)}, T::IMAGE, true,
+               "Ölçekler (0.5 yarı, 2 iki kat).", "Scales (0.5 half, 2 double)."),
+
+        // ---------------------------------------------------------------- katmanlar
+        method(CommandId::ADD_TEXT, C::COMPOSE, T::IMAGE, "ekle", "add", {{"metin", "text", T::TEXT, false, 0.0}}, T::IMAGE, true,
+               "Metin katmanını resmin üstüne çizer.", "Draws a text layer onto the image."),
+        method(CommandId::ILLUMINATE, C::LIGHT, T::IMAGE, "yak", "illuminate",
+               {{"fiziksel", "depth", T::DEPTH, false, 0.0}, {"isiklar", "lights", T::LIGHT, false, 0.0, true}}, T::IMAGE, true,
+               "Fiziksel katmanın derinliğiyle ışıkları yakar. Ardından .ortam() ve .golge() ile ayarlanır.",
+               "Lights the image using the depth layer. Follow with .ambient() and .shadowStrength()."),
+        method(CommandId::AMBIENT, C::LIGHT, T::IMAGE, "ortam", "ambient", {number("miktar", "amount", 0.45, false)}, T::IMAGE, true,
+               "Işık almayan yerin aydınlığı (yak'tan hemen sonra; 1 değişmez).", "Brightness of unlit areas (right after illuminate; 1 = unchanged)."),
+        method(CommandId::SHADOW_STRENGTH, C::LIGHT, T::IMAGE, "golge", "shadowStrength", {number("koyuluk", "strength", 0.8, false)},
+               T::IMAGE, true, "Derinlikten düşen gölgenin koyuluğu (yak'tan hemen sonra; 0 gölge yok).",
+               "Strength of depth shadows (right after illuminate; 0 = none)."),
+
+        // ---------------------------------------------------------------- metin
+        method(CommandId::TEXT_POSITION, C::TEXT, T::TEXT, "konum", "position", {number("x", "x", 0.1, false), number("y", "y", 0.1, false)},
+               T::TEXT, true, "Konum (0-1, sol üst köşe orijin).", "Position (0-1, top-left origin)."),
+        method(CommandId::TEXT_SIZE, C::TEXT, T::TEXT, "boyut", "size", {number("punto", "points", 48.0, false)}, T::TEXT, true,
+               "Yazı boyutu (görüntü pikseli).", "Font size (image pixels)."),
+        method(CommandId::TEXT_FONT, C::TEXT, T::TEXT, "font", "font", {text("aile", "family")}, T::TEXT, true,
+               "Font ailesi (ör. \"Inter\", \"Segoe UI\").", "Font family (e.g. \"Inter\", \"Segoe UI\")."),
+        method(CommandId::TEXT_COLOR, C::TEXT, T::TEXT, "renk", "color",
+               {number("k", "r", 255.0, false), number("y", "g", 255.0, false), number("m", "b", 255.0, false), number("opaklik", "alpha", 255.0)},
+               T::TEXT, true, "Renk (0-255).", "Color (0-255)."),
+        method(CommandId::TEXT_BOLD, C::TEXT, T::TEXT, "kalin", "bold", {}, T::TEXT, true, "Kalın yazı.", "Bold."),
+        method(CommandId::TEXT_ITALIC, C::TEXT, T::TEXT, "italik", "italic", {}, T::TEXT, true, "İtalik yazı.", "Italic."),
+        method(CommandId::TEXT_ALIGN, C::TEXT, T::TEXT, "hiza", "align", {text("yon", "side")}, T::TEXT, true,
+               "Hizalama: \"sol\", \"orta\", \"sag\" (left / center / right).", "Alignment: \"left\", \"center\", \"right\"."),
+        method(CommandId::TEXT_WIDTH, C::TEXT, T::TEXT, "genislik", "width", {number("genislik", "width", 0.5, false)}, T::TEXT, true,
+               "Kutu genişliği (0-1); satırlar bu genişliğe sarılır.", "Box width (0-1); lines wrap to this width."),
+        method(CommandId::TEXT_OUTLINE, C::TEXT, T::TEXT, "kontur", "outline",
+               {number("kalinlik", "width", 2.0, false), number("k", "r", 0.0), number("y", "g", 0.0), number("m", "b", 0.0)},
+               T::TEXT, true, "Dış çizgi (piksel, renk 0-255).", "Outline (pixels, color 0-255)."),
+        method(CommandId::TEXT_SHADOW, C::TEXT, T::TEXT, "golge", "shadow",
+               {number("x", "x", 3.0), number("y", "y", 3.0), number("bulanik", "blur", 4.0)},
+               T::TEXT, true, "Gölge (kaydırma ve bulanıklık, piksel).", "Shadow (offset and blur, pixels)."),
+
+        // ---------------------------------------------------------------- ışık
+        function(CommandId::POINT_LIGHT, C::LIGHT, "nokta", "point", {number("x", "x", 0.5, false), number("y", "y", 0.35, false)}, T::LIGHT,
+                 "Nokta ışık (konum 0-1).", "Point light (position 0-1)."),
+        function(CommandId::PARALLEL_LIGHT, C::LIGHT, "paralel", "parallel",
+                 {number("azimut", "azimuth", 135.0, false), number("aci", "elevation", 35.0, false)}, T::LIGHT,
+                 "Güneş gibi paralel ışık (azimut 0 = sağdan, 90 = yukarıdan; açı 90 = tepeden).",
+                 "Parallel light like the sun (azimuth 0 = from right, 90 = from top; elevation 90 = overhead)."),
+        function(CommandId::SPOT_LIGHT, C::LIGHT, "spot", "spot",
+                 {number("x", "x", 0.5, false), number("y", "y", 0.3, false), number("hedefX", "targetX", 0.5, false), number("hedefY", "targetY", 0.65, false)},
+                 T::LIGHT, "Spot ışık: konumdan hedefe koni.", "Spot light: cone from position to target."),
+        method(CommandId::LIGHT_COLOR, C::LIGHT, T::LIGHT, "renk", "color",
+               {number("k", "r", 255.0, false), number("y", "g", 220.0, false), number("m", "b", 170.0, false)}, T::LIGHT, true,
+               "Işık rengi (0-255).", "Light color (0-255)."),
+        method(CommandId::LIGHT_POWER, C::LIGHT, T::LIGHT, "guc", "power", {number("guc", "power", 1.2, false)}, T::LIGHT, true,
+               "Işık yoğunluğu.", "Light intensity."),
+        method(CommandId::LIGHT_HEIGHT, C::LIGHT, T::LIGHT, "yukseklik", "height", {number("yukseklik", "height", 0.22, false)}, T::LIGHT, true,
+               "Yüzeyden yükseklik (görüntü genişliği cinsinden).", "Height above the surface (in image widths)."),
+        method(CommandId::LIGHT_REACH, C::LIGHT, T::LIGHT, "erisim", "reach", {number("erisim", "reach", 0.75, false)}, T::LIGHT, true,
+               "Erişim: bu mesafede ışık söner.", "Reach: light fades out at this distance."),
+        method(CommandId::LIGHT_CONE, C::LIGHT, T::LIGHT, "koni", "cone", {number("derece", "degrees", 28.0, false), number("yumusaklik", "softness", 0.35)},
+               T::LIGHT, true, "Spot koni yarım açısı ve kenar yumuşaklığı.", "Spot cone half angle and edge softness."),
+
+        // ---------------------------------------------------------------- maske
+        function(CommandId::MASK_BOX, C::MASK, "kutu", "box",
+                 {number("sol", "left", 0.0, false), number("ust", "top", 0.0, false), number("sag", "right", 1.0, false), number("alt", "bottom", 1.0, false)},
+                 T::MASK, "Dikdörtgen maske (0-1).", "Rectangle mask (0-1)."),
+        function(CommandId::MASK_ELLIPSE, C::MASK, "elips", "ellipse",
+                 {number("sol", "left", 0.0, false), number("ust", "top", 0.0, false), number("sag", "right", 1.0, false), number("alt", "bottom", 1.0, false)},
+                 T::MASK, "Elips maske (çevreleyen kutu, 0-1).", "Ellipse mask (bounding box, 0-1)."),
+        function(CommandId::MASK_FREEFORM, C::MASK, "serbest", "freeform", {points()}, T::MASK,
+                 "Serbest (çokgen) maske: x1, y1, x2, y2, … (en az 3 nokta).", "Freeform (polygon) mask: x1, y1, x2, y2, … (at least 3 points)."),
+        method(CommandId::MASK_UNION, C::MASK, T::MASK, "topla", "union", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,
+               "Birleşim.", "Union."),
+        method(CommandId::MASK_SUBTRACT, C::MASK, T::MASK, "eksilt", "subtract", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,
+               "Fark: verilen maskeyi çıkarır.", "Difference: removes the given mask."),
+        method(CommandId::MASK_INTERSECT, C::MASK, T::MASK, "ortak", "intersect", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,
+               "Kesişim.", "Intersection."),
+        method(CommandId::MASK_INVERT, C::MASK, T::MASK, "ters", "invert", {}, T::MASK, false, "Tersi.", "Inverse."),
+        method(CommandId::MASK_FEATHER, C::MASK, T::MASK, "yumusak", "feather", {number("piksel", "pixels", 10.0, false)}, T::MASK, false,
+               "Kenar yumuşatma (piksel).", "Edge feathering (pixels)."),
+
+        // ---------------------------------------------------------------- fiziksel katman
+        method(CommandId::DEPTH_CONTOUR, C::DEPTH, T::DEPTH, "hat", "contour", {number("seviye", "level", 0.5, false), points()}, T::DEPTH, true,
+               "İzohips hattı ekler: seviye (0 uzak, 1 yakın) ve x1, y1, x2, y2, …", "Adds a contour line: level (0 far, 1 near) and x1, y1, x2, y2, …"),
+        method(CommandId::DEPTH_REGION, C::DEPTH, T::DEPTH, "alan", "region", {number("seviye", "level", 0.5, false), points()}, T::DEPTH, true,
+               "Alanı tek derinliğe doldurur: seviye ve x1, y1, …", "Fills a region with one depth: level and x1, y1, …"),
+    };
+}
+
+int editDistance(std::string_view a, std::string_view b) {
+    std::vector<int> previous(b.size() + 1), current(b.size() + 1);
+    for (std::size_t j = 0; j <= b.size(); ++j) previous[j] = static_cast<int>(j);
+    for (std::size_t i = 1; i <= a.size(); ++i) {
+        current[0] = static_cast<int>(i);
+        for (std::size_t j = 1; j <= b.size(); ++j) {
+            const bool same = std::tolower(static_cast<unsigned char>(a[i - 1])) == std::tolower(static_cast<unsigned char>(b[j - 1]));
+            current[j] = std::min({previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (same ? 0 : 1)});
+        }
+        std::swap(previous, current);
+    }
+    return previous[b.size()];
+}
+
+const char* typeLabel(ValueType type, Language language) {
+    if (language == Language::TURKISH) return typeName(type);
+    switch (type) {
+        case ValueType::NUMBER: return "number";
+        case ValueType::STRING: return "string";
+        case ValueType::IMAGE:  return "image";
+        case ValueType::TEXT:   return "text";
+        case ValueType::DEPTH:  return "depth";
+        case ValueType::LIGHT:  return "light";
+        case ValueType::MASK:   return "mask";
+        case ValueType::ANY:    return "value";
+        default:                return "none";
+    }
+}
+
+} // namespace
+
+int Command::requiredCount() const {
+    int count = 0;
+    for (const Parameter& parameter : parameters) if (!parameter.optional) ++count;
+    return count;
+}
+
+std::string Command::signature(Language language) const {
+    std::string result = name(language);
+    result += "(";
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        const Parameter& parameter = parameters[i];
+        if (i > 0) result += ", ";
+        result += language == Language::ENGLISH ? parameter.english : parameter.turkish;
+        if (parameter.variadic) result += "…";
+        if (parameter.optional && parameter.type != ValueType::NUMBER) result += "?";
+        result += ": ";
+        result += typeLabel(parameter.type, language);
+        if (parameter.optional && parameter.type == ValueType::NUMBER) {
+            char fallback[32];
+            std::snprintf(fallback, sizeof(fallback), " = %g", parameter.defaultNumber);
+            result += fallback;
+        }
+    }
+    result += ")";
+    return result;
+}
+
+const std::vector<Command>& CommandRegistry::all() {
+    static const std::vector<Command> commands = buildCommands();
+    return commands;
+}
+
+const Command& CommandRegistry::get(CommandId id) {
+    for (const Command& command : all()) if (command.id == id) return command;
+    return all().front();
+}
+
+const Command* CommandRegistry::findFunction(std::string_view name) {
+    for (const Command& command : all()) {
+        if (command.kind == CommandKind::FUNCTION && (name == command.turkish || name == command.english)) return &command;
+    }
+    return nullptr;
+}
+
+const Command* CommandRegistry::findMethod(std::string_view name, ValueType target) {
+    const Command* first = nullptr;
+    for (const Command& command : all()) {
+        if (command.kind != CommandKind::METHOD || (name != command.turkish && name != command.english)) continue;
+        if (command.target == target) return &command;
+        if (first == nullptr) first = &command;
+    }
+    // Hedef türü bilinmiyorsa (ANY) ada uyan ilk yöntem.
+    return target == ValueType::ANY ? first : nullptr;
+}
+
+const Command* CommandRegistry::findAny(std::string_view name) {
+    for (const Command& command : all()) {
+        if (name == command.turkish || name == command.english) return &command;
+    }
+    return nullptr;
+}
+
+bool CommandRegistry::bind(const Command& command, const std::vector<ValueType>& arguments, std::vector<int>& parameterOf,
+                           std::string& error, Language language) {
+    parameterOf.assign(arguments.size(), -1);
+    const int parameterCount = static_cast<int>(command.parameters.size());
+    int parameter = 0;
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
+        if (parameter >= parameterCount) {
+            if (command.isVariadic()) {
+                parameterOf[i] = parameterCount - 1;
+                continue;
+            }
+            error = std::string("'") + command.name(language) + "' en çok " + std::to_string(parameterCount) +
+                    " argüman alır. Kullanım: " + command.signature(language);
+            return false;
+        }
+        // İsteğe bağlı parametreleri atlayıp uyan sonraki parametreye geç (yalnızca tür uymuyorsa).
+        int candidate = parameter;
+        while (candidate < parameterCount && !assignable(arguments[i], command.parameters[candidate].type) &&
+               command.parameters[candidate].optional) {
+            ++candidate;
+        }
+        if (candidate < parameterCount && assignable(arguments[i], command.parameters[candidate].type)) parameter = candidate;
+        parameterOf[i] = parameter;
+        if (!command.parameters[parameter].variadic) ++parameter;
+    }
+    // Zorunlular verildi mi?
+    for (int p = 0; p < parameterCount; ++p) {
+        const Parameter& definition = command.parameters[p];
+        if (definition.optional) continue;
+        const bool given = std::find(parameterOf.begin(), parameterOf.end(), p) != parameterOf.end();
+        if (!given) {
+            error = std::string("'") + command.name(language) + "' için '" +
+                    (language == Language::ENGLISH ? definition.english : definition.turkish) +
+                    "' eksik. Kullanım: " + command.signature(language);
+            return false;
+        }
+    }
+    return true;
+}
+
+const Command* CommandRegistry::closest(std::string_view name, CommandKind kind, ValueType target, Language language) {
+    const Command* best = nullptr;
+    int bestDistance = 1 << 20;
+    for (const Command& command : all()) {
+        if (command.kind != kind) continue;
+        if (kind == CommandKind::METHOD && target != ValueType::ANY && command.target != target) continue;
+        for (const char* candidate : {command.turkish, command.english}) {
+            const int distance = editDistance(name, candidate);
+            const bool preferred = (candidate == command.name(language));
+            if (distance < bestDistance || (distance == bestDistance && preferred)) {
+                bestDistance = distance;
+                best = &command;
+            }
+        }
+    }
+    const int limit = std::max(2, static_cast<int>(name.size()) / 3);
+    return bestDistance <= limit ? best : nullptr;
+}
+
+} // namespace Kscript

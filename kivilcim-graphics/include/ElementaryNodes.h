@@ -1,7 +1,9 @@
 #ifndef CUDAVISIONENGINE_ELEMENTARYNODES_H
 #define CUDAVISIONENGINE_ELEMENTARYNODES_H
 
+#ifndef __CUDACC_RTC__
 #include <cuda_runtime.h>
+#endif
 #include "Shaders.cuh"
 
 //
@@ -86,4 +88,4 @@ __device__ inline float nSmoothstep(float edge0, float edge1, float x) {
     return t * t * (3.0f - 2.0f * t);
 }
 
-#endif //CUDAVISIONENGINE_ELEMENTARYNODES_H
+#endif //CUDAVISIONENGINE_ELEMENTARYNODES_H

@@ -2,8 +2,11 @@
 #define CUDAVISIONENGINE_SHADERS_CUH
 
 #pragma once
+// NVRTC (kivilcim-nodegraph) sistem başlıklarını kendisi sağlar.
+#ifndef __CUDACC_RTC__
 #include <cuda_runtime.h>
 #include <math_functions.h>
+#endif
 
 // ==========================================
 // KIVILCIM SHADER LABORATUVARI
@@ -86,9 +89,9 @@ __device__ inline void sLinearDepthFog(float& r, float& g, float& b, float depth
     float fog_factor = (depth - fog_start) / (fog_end - fog_start);
     fog_factor = fminf(1.0f,fmaxf(0.0f, fog_factor));
 
-    r = (1.0 - fog_factor) * r + (fog_factor) * fog_color.x;
-    g = (1.0 - fog_factor) * r + (fog_factor) * fog_color.y;
-    b = (1.0 - fog_factor) * r + (fog_factor) * fog_color.z;
+    r = (1.0f - fog_factor) * r + (fog_factor) * fog_color.x;
+    g = (1.0f - fog_factor) * g + (fog_factor) * fog_color.y;
+    b = (1.0f - fog_factor) * b + (fog_factor) * fog_color.z;
 }
 
 __device__ inline void sExponentialDepthFog(float& r, float& g, float& b, float depth, float fog_density, float3 fog_color, int d) {
@@ -270,4 +273,4 @@ __device__ inline void sLidarScanner(float &r, float &g, float &b, float3 hitPoi
 }
 
 
-#endif //CUDAVISIONENGINE_SHADERS_CUH
+#endif //CUDAVISIONENGINE_SHADERS_CUH

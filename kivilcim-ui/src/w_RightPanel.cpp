@@ -24,7 +24,7 @@
 
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/ThumbnailCache.h"
-#include "Shaders/LiquidShader.cuh"
+#include "Dialogs/DialogFrame.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/SircaTheme.h"
@@ -152,19 +152,12 @@ RightPanel::RightPanel() {
     selectedPreset = 0;
 
     untitledName = "İsimsiz proje";
-    shaderPreviewTexture = new CudaDynamicTexture(512, 288);
-    flowTime = 0.0f;
 }
 
 RightPanel::~RightPanel() {
     // THREAD GÜVENLİĞİ: Arka planda okuma yaparken pencere kapanırsa bekle!
     if (workerThread.joinable()) {
         workerThread.join();
-    }
-
-    if (shaderPreviewTexture) {
-        delete shaderPreviewTexture;
-        shaderPreviewTexture = nullptr;
     }
 
     if (rawResizedData) {
@@ -400,25 +393,10 @@ void RightPanel::render(float displayWidth, float displayHeight) {
     ImGui::Begin("Proje Hazirlik", nullptr, rightPanel_flags);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-    // --- SHADER ÇİZİMİ ---
-    flowTime += ImGui::GetIO().DeltaTime;
-    cudaSurfaceObject_t surface = shaderPreviewTexture->map();
-    Kivilcim::Shaders::launchLiquidFlowShader(
-        surface, shaderPreviewTexture->getWidth(), shaderPreviewTexture->getHeight(),
-        flowTime, 1.0f, 2.0f, make_float3(0.85f, 0.45f, 0.0f)
-    );
-    shaderPreviewTexture->unmap();
-
+    // --- SIRÇA ZEMİNİ (Ayarlar ve dosya pencereleriyle ortak likit shader) ---
     ImVec2 winPos = ImGui::GetWindowPos();
     ImVec2 winSize = ImGui::GetWindowSize();
-    drawList->AddImage(
-        (ImTextureID)(intptr_t)shaderPreviewTexture->getTextureID(),
-        winPos, ImVec2(winPos.x + winSize.x, winPos.y + winSize.y)
-    );
-
-    // Likit shader hareket olarak hissedilsin ama metnin kontrastini yutmasin.
-    drawList->AddRectFilled(winPos, ImVec2(winPos.x + winSize.x, winPos.y + winSize.y), col(pal().shaderScrim));
-    drawList->AddRect(winPos, ImVec2(winPos.x + winSize.x, winPos.y + winSize.y), col(pal().panelOutline), 0.0f, 0, 1.2f);
+    Kui::DialogFrame::drawBackdrop(drawList, winPos, ImVec2(winPos.x + winSize.x, winPos.y + winSize.y), 0.0f);
 
     // --- THREAD SONUCUNU YAKALAMA (ANA DÖNGÜDE GPU'YA YAZILIR) ---
     finishPendingImage();

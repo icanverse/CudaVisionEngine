@@ -3,7 +3,6 @@
 #include "imgui.h"
 
 #include "Data/PreferenceData.h"
-#include "TextureUtility/CudaDynamicTexture.cuh"
 
 namespace Kivilcim {
     namespace UI {
@@ -22,8 +21,7 @@ namespace Kivilcim {
             bool wasOpen = false;
             bool ownsViewport = false;    // çalışma alanından açıldı: kendi işletim sistemi penceresi
             int pendingFocusFrames = 0;   // işletim sistemi penceresi öne alınana kadar
-            CudaDynamicTexture* bgShaderTexture;
-            float flowTime;
+            int activeTab = 0;            // Merhaba, Genel, Performans, Konumlar
         };
 
     }

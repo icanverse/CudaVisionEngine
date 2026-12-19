@@ -20,6 +20,8 @@ private:
     int height = 0;
     int channels = 0;
 
+    void centerOnPrimaryMonitor();
+
 public:
 
     GlfwInteropTarget(

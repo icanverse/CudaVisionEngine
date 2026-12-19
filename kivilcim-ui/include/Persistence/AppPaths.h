@@ -1,0 +1,90 @@
+#ifndef KIVILCIM_UI_PERSISTENCE_APPPATHS_H
+#define KIVILCIM_UI_PERSISTENCE_APPPATHS_H
+
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <system_error>
+
+namespace Kui {
+
+    // Sirca'nin kullaniciya ozel dosya konumlari.
+    // Windows: %APPDATA%/Sirca, diger platformlar: ~/.config/sirca
+    class AppPaths {
+    public:
+        static std::filesystem::path dataDirectory() {
+            namespace fs = std::filesystem;
+
+            fs::path base;
+#ifdef _WIN32
+            if (const char* appData = std::getenv("APPDATA")) {
+                base = fs::path(appData) / "Sirca";
+            }
+#else
+            if (const char* home = std::getenv("HOME")) {
+                base = fs::path(home) / ".config" / "sirca";
+            }
+#endif
+            if (base.empty()) {
+                base = fs::current_path() / "user-data";
+            }
+
+            std::error_code error;
+            fs::create_directories(base, error);
+            return base;
+        }
+
+        static std::string libraryFile() {
+            return (dataDirectory() / "sirca_workspace.kvlcm-project-library").string();
+        }
+
+        static std::string preferencesFile() {
+            return (dataDirectory() / "user_prefs.kvlcm-user-pref").string();
+        }
+
+        // Yeni projelerin varsayilan kayit klasoru: Belgeler/KivilcimProjects
+        static std::string defaultProjectsDirectory() {
+            return (homeDirectory() / "Documents" / "KivilcimProjects").string();
+        }
+
+        // Eski surumler dosyalari Masaustu'ne yaziyordu.
+        static std::string legacyDesktopFile(const std::string& fileName) {
+            return (homeDirectory() / "Desktop" / fileName).string();
+        }
+
+        // Yeni konumda dosya yoksa eski konumdakini bir kez kopyalar. Eski dosya silinmez.
+        static void migrateLegacyFile(const std::string& legacyPath, const std::string& newPath) {
+            namespace fs = std::filesystem;
+
+            std::error_code error;
+            if (fs::exists(newPath, error) || !fs::exists(legacyPath, error)) {
+                return;
+            }
+
+            fs::copy_file(legacyPath, newPath, fs::copy_options::skip_existing, error);
+            if (error) {
+                std::cout << "[AppPaths - UYARI] Eski dosya tasinamadi: " << legacyPath << "\n";
+            } else {
+                std::cout << "[AppPaths] Eski dosya yeni konuma kopyalandi: " << newPath << "\n";
+            }
+        }
+
+    private:
+        static std::filesystem::path homeDirectory() {
+#ifdef _WIN32
+            if (const char* profile = std::getenv("USERPROFILE")) {
+                return std::filesystem::path(profile);
+            }
+#else
+            if (const char* home = std::getenv("HOME")) {
+                return std::filesystem::path(home);
+            }
+#endif
+            return std::filesystem::current_path();
+        }
+    };
+
+} // namespace Kui
+
+#endif // KIVILCIM_UI_PERSISTENCE_APPPATHS_H

@@ -38,6 +38,9 @@ namespace Kdata {
         bool enableAutoSave = true;
         int autoSaveIntervalMinutes = 10;
 
+        // Betik dili (öneriler ve üretilen kod): 0 Türkçe, 1 İngilizce
+        int scriptLanguage = 0;
+
         // ==========================================
         // DONANIM ÖNBELLEĞİ (Sadece 1 Kez Taranıp Buraya Yazılır)
         // ==========================================

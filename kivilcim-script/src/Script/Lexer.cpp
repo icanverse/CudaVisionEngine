@@ -1,0 +1,122 @@
+#include "Script/Lexer.h"
+
+#include <cstdlib>
+
+namespace Kscript {
+
+bool Lexer::isIdentifierStart(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80;
+}
+
+bool Lexer::isIdentifierPart(unsigned char c) {
+    return isIdentifierStart(c) || (c >= '0' && c <= '9');
+}
+
+std::vector<Token> Lexer::tokenize(std::string_view source) {
+    std::vector<Token> tokens;
+    int line = 0;
+    std::size_t lineStart = 0;
+    std::size_t i = 0;
+
+    const auto push = [&](TokenType type, std::size_t start, std::size_t end) -> Token& {
+        Token token;
+        token.type = type;
+        token.text = std::string(source.substr(start, end - start));
+        token.range = {line, static_cast<int>(start - lineStart), static_cast<int>(end - start)};
+        tokens.push_back(std::move(token));
+        return tokens.back();
+    };
+
+    while (i < source.size()) {
+        const unsigned char c = static_cast<unsigned char>(source[i]);
+
+        if (c == '\n') {
+            push(TokenType::SEPARATOR, i, i + 1);
+            ++i;
+            ++line;
+            lineStart = i;
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '\r') {
+            ++i;
+            continue;
+        }
+        if (c == '#') {
+            std::size_t end = i;
+            while (end < source.size() && source[end] != '\n') ++end;
+            push(TokenType::COMMENT, i, end);
+            i = end;
+            continue;
+        }
+        if (c == '"') {
+            // Metin: yalnızca \" ve \\ kaçışları; ters bölü yollarda olduğu gibi kalır.
+            std::size_t end = i + 1;
+            std::string value;
+            bool closed = false;
+            while (end < source.size() && source[end] != '\n') {
+                if (source[end] == '\\' && end + 1 < source.size() && (source[end + 1] == '"' || source[end + 1] == '\\')) {
+                    value += source[end + 1];
+                    end += 2;
+                    continue;
+                }
+                if (source[end] == '"') {
+                    closed = true;
+                    ++end;
+                    break;
+                }
+                value += source[end++];
+            }
+            Token& token = push(TokenType::STRING, i, end);
+            token.text = value;
+            token.unterminated = !closed;
+            i = end;
+            continue;
+        }
+        if ((c >= '0' && c <= '9') || (c == '.' && i + 1 < source.size() && source[i + 1] >= '0' && source[i + 1] <= '9')) {
+            std::size_t end = i;
+            bool dot = false;
+            while (end < source.size()) {
+                const char d = source[end];
+                if (d >= '0' && d <= '9') ++end;
+                else if (d == '.' && !dot && end + 1 < source.size() && source[end + 1] >= '0' && source[end + 1] <= '9') { dot = true; ++end; }
+                else break;
+            }
+            Token& token = push(TokenType::NUMBER, i, end);
+            token.number = std::strtod(token.text.c_str(), nullptr);
+            i = end;
+            continue;
+        }
+        if (isIdentifierStart(c)) {
+            std::size_t end = i + 1;
+            while (end < source.size() && isIdentifierPart(static_cast<unsigned char>(source[end]))) ++end;
+            push(TokenType::IDENTIFIER, i, end);
+            i = end;
+            continue;
+        }
+
+        TokenType type = TokenType::INVALID;
+        switch (c) {
+            case '=': type = TokenType::ASSIGN; break;
+            case '.': type = TokenType::DOT; break;
+            case ',': type = TokenType::COMMA; break;
+            case ':': type = TokenType::COLON; break;
+            case '-': type = TokenType::MINUS; break;
+            case '(': type = TokenType::LEFT_PAREN; break;
+            case ')': type = TokenType::RIGHT_PAREN; break;
+            case '{': type = TokenType::LEFT_BRACE; break;
+            case '}': type = TokenType::RIGHT_BRACE; break;
+            case ';': type = TokenType::SEPARATOR; break;
+            default: break;
+        }
+        push(type, i, i + 1);
+        ++i;
+    }
+
+    Token end;
+    end.type = TokenType::END;
+    end.range = {line, static_cast<int>(source.size() - lineStart), 0};
+    tokens.push_back(end);
+    return tokens;
+}
+
+} // namespace Kscript

@@ -3,6 +3,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
 #include "Processing/LayerAdjustments.h"
+#include "Persistence/FileDialogs.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -172,7 +173,7 @@ bool WorkspaceTopPanel::render(
         if (ImGui::MenuItem("İçe aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::IMPORT_DIALOG;
         ImGui::Separator();
         if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S")) state->editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
-        if (ImGui::MenuItem("Dışa aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        if (ImGui::MenuItem("Dışa aktar...", "Ctrl+Shift+E")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
         ImGui::Separator();
         if (ImGui::MenuItem("Çalışma alanını kapat", "otomatik kaydedilir")) closeWorkspace = true;
         ImGui::EndPopup();
@@ -230,7 +231,8 @@ bool WorkspaceTopPanel::render(
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD;
         }
         if (ImGui::MenuItem("Katmanı çoğalt", nullptr, false,
-                            active != nullptr && active->type != Kdata::LayerType::DEPTH)) {
+                            active != nullptr && active->type != Kdata::LayerType::DEPTH &&
+                            active->type != Kdata::LayerType::MATERIAL)) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
         }
         if (ImGui::MenuItem("Katmanı sil", nullptr, false, activeMovable)) {
@@ -322,8 +324,33 @@ bool WorkspaceTopPanel::render(
                 state->editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
             }
             ImGui::SetItemTooltip("Fiziksel katmanın derinliğiyle sahneyi yeniden aydınlatır (yeni Işık katmanı).");
+            // Materyal katmanı: .kvlcm-materyal dosyasının kopyası; seçim varsa maske olur.
+            if (ImGui::MenuItem("Materyal katmanı...")) {
+                const std::string path = Kui::FileDialogs::openFile("assets/assets-graphics/materials", "Materyal seç",
+                                                                    "Kıvılcım materyali", ".kvlcm-materyal");
+                if (!path.empty()) {
+                    Kdata::NodeGraphContext& request = state->editors.nodeGraphCtx;
+                    request.createLayerRequested = true;
+                    request.createLayerGraph.clear();
+                    request.createLayerPath = path;
+                    request.createLayerName.clear();
+                }
+            }
+            ImGui::SetItemTooltip("Bir materyali görüntüye katman olarak uygular; seçim varsa yalnızca o alana.");
             ImGui::EndMenu();
         }
+        ImGui::Separator();
+        // Betik düzenleyici: çalışma alanındaki düzenlemeler betiğe çevrilir; klasöre toplu uygulanır.
+        if (ImGui::MenuItem("Betik düzenleyici", nullptr, state->editors.script.open)) {
+            state->editors.script.open = !state->editors.script.open;
+            if (state->editors.script.open) state->editors.script.generateRequested = true;
+        }
+        ImGui::SetItemTooltip("Düzenlemeleri Kıvılcım betiği olarak gösterir; bir klasördeki tüm görsellere uygulanabilir.");
+        // Materyal grafiği: shader düğümlerini bağlayarak materyal üretir (kivilcim-nodegraph).
+        if (ImGui::MenuItem("Materyal grafiği", nullptr, state->editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH)) {
+            state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
+        }
+        ImGui::SetItemTooltip("Shader düğümlerini birbirine bağlayarak materyal üretir; canlı önizlemeli.");
         ImGui::EndPopup();
     }
     popMenuStyle();

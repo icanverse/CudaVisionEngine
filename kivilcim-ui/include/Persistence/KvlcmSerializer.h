@@ -75,6 +75,7 @@ namespace Kivilcim {
 
                 file << "AUTO_SAVE: " << user.enableAutoSave << "\n";
                 file << "AUTO_SAVE_MIN: " << user.autoSaveIntervalMinutes << "\n";
+                file << "SCRIPT_LANGUAGE: " << user.scriptLanguage << "\n";
 
                 // Donanım Önbelleği Kaydı
                 file << "HW_CPU_MODEL: " << user.hw_cpuModel << "\n";
@@ -123,6 +124,7 @@ namespace Kivilcim {
                     else if (line.find("EXP_PATH: ") == 0) outPref.default_export_path = line.substr(10);
 
                     else if (line.find("AUTO_SAVE: ") == 0) outPref.enableAutoSave = (line.substr(11) == "1");
+                    else if (line.find("SCRIPT_LANGUAGE: ") == 0) outPref.scriptLanguage = std::stoi(line.substr(17)) == 1 ? 1 : 0;
                     else if (line.find("AUTO_SAVE_MIN: ") == 0) outPref.autoSaveIntervalMinutes = std::stoi(line.substr(15));
 
                     else if (line.find("HW_CPU_MODEL: ") == 0) outPref.hw_cpuModel = line.substr(14);
@@ -386,6 +388,7 @@ namespace Kivilcim {
                          << style.shadowBlur << " " << style.shadowColor[0] << " " << style.shadowColor[1] << " "
                          << style.shadowColor[2] << " " << style.shadowColor[3] << "\n" << std::setprecision(6);
                     if (!style.fontFamily.empty()) meta << "L_TEXT_FONT: " << style.fontFamily << "\n";
+                    if (text.boxWidth > 0.0f) meta << std::setprecision(7) << "L_TEXT_BOX: " << text.boxWidth << "\n" << std::setprecision(6);
                     std::string escaped;
                     for (char c : text.text) {
                         if (c == '\\') escaped += "\\\\";
@@ -411,6 +414,34 @@ namespace Kivilcim {
                              << light.coneAngle << " " << light.coneSoftness << "\n";
                     }
                     meta << std::setprecision(6);
+                }
+                if (layer.type == Kdata::LayerType::MATERIAL) {
+                    // Materyal katmanı: dosya yolu, grafiğin kopyası (tek satır, kaçışlı), ayarlar,
+                    // maske ve dışarı açık değerler. Sonuç açılışta yeniden üretilir.
+                    const Kdata::MaterialLayerSettings& m = layer.material;
+                    const auto escape = [](const std::string& text) {
+                        std::string escaped;
+                        for (char c : text) {
+                            if (c == '\\') escaped += "\\\\";
+                            else if (c == '\n') escaped += "\\n";
+                            else if (c != '\r') escaped += c;
+                        }
+                        return escaped;
+                    };
+                    meta << std::setprecision(7);
+                    if (!m.filePath.empty()) meta << "L_MAT_FILE: " << m.filePath << "\n";
+                    meta << "L_MAT_SETTINGS: " << static_cast<int>(m.projection) << " " << m.depthLayerId << " " << m.relief << " "
+                         << m.scale << " " << m.rotation << " " << m.offsetX << " " << m.offsetY << " " << m.time << "\n";
+                    meta << "L_MAT_MASK: " << m.maskFeather << " " << m.maskShapes.size();
+                    for (const Kutil::SelectionShape& shape : m.maskShapes) {
+                        meta << " " << static_cast<int>(shape.operation) << " " << shape.points.size();
+                        for (const Kutil::RoiPoint& point : shape.points) meta << " " << point.x << " " << point.y;
+                    }
+                    meta << "\n";
+                    for (const Kdata::MaterialValue& value : m.values) {
+                        meta << "L_MAT_VALUE: " << value.node << " " << value.input << " " << value.x << " " << value.y << " " << value.z << "\n";
+                    }
+                    meta << "L_MAT_GRAPH: " << escape(m.graphText) << "\n" << std::setprecision(6);
                 }
                 meta << "L_TRANSFORM: " << layer.transform.posX << " " << layer.transform.posY << " "
                                         << layer.transform.scaleX << " " << layer.transform.scaleY << " "
@@ -561,6 +592,7 @@ namespace Kivilcim {
                         style.hasOutline = outline != 0;
                         style.hasShadow = shadow != 0;
                     }
+                    else if (line.find("L_TEXT_BOX: ") == 0) tempLayer.text.boxWidth = std::stof(line.substr(12));
                     else if (line.rfind("L_TEXT_FONT:", 0) == 0) {
                         tempLayer.text.style.fontFamily = line.size() > 13 ? line.substr(13) : std::string();
                     }
@@ -577,6 +609,57 @@ namespace Kivilcim {
                             }
                         }
                         tempLayer.text.text = text;
+                    }
+                    else if (line.rfind("L_MAT_GRAPH:", 0) == 0) {
+                        const std::string raw = line.size() > 13 ? line.substr(13) : std::string();
+                        std::string text;
+                        for (std::size_t i = 0; i < raw.size(); ++i) {
+                            if (raw[i] == '\\' && i + 1 < raw.size()) {
+                                text += raw[i + 1] == 'n' ? '\n' : raw[i + 1];
+                                ++i;
+                            } else {
+                                text += raw[i];
+                            }
+                        }
+                        tempLayer.material.graphText = text;
+                    }
+                    else if (line.find("L_MAT_FILE: ") == 0) tempLayer.material.filePath = line.substr(12);
+                    else if (line.find("L_MAT_SETTINGS: ") == 0) {
+                        std::istringstream values(line.substr(16));
+                        Kdata::MaterialLayerSettings& m = tempLayer.material;
+                        int projection = 0;
+                        values >> projection >> m.depthLayerId >> m.relief >> m.scale >> m.rotation >> m.offsetX >> m.offsetY >> m.time;
+                        m.projection = static_cast<Kdata::MaterialProjection>(projection);
+                    }
+                    else if (line.find("L_MAT_MASK: ") == 0) {
+                        std::istringstream values(line.substr(12));
+                        float feather = 0.0f;
+                        std::size_t shapeCount = 0;
+                        values >> feather >> shapeCount;
+                        std::vector<Kutil::SelectionShape> shapes;
+                        for (std::size_t s = 0; values && s < shapeCount; ++s) {
+                            int operation = 0;
+                            std::size_t pointCount = 0;
+                            values >> operation >> pointCount;
+                            Kutil::SelectionShape shape;
+                            shape.operation = static_cast<Kutil::SelectionOperation>(operation);
+                            for (std::size_t k = 0; values && k < pointCount; ++k) {
+                                Kutil::RoiPoint point;
+                                values >> point.x >> point.y;
+                                shape.points.push_back(point);
+                            }
+                            shapes.push_back(std::move(shape));
+                        }
+                        if (values || values.eof()) {
+                            tempLayer.material.maskShapes = std::move(shapes);
+                            tempLayer.material.maskFeather = feather;
+                        }
+                    }
+                    else if (line.find("L_MAT_VALUE: ") == 0) {
+                        std::istringstream values(line.substr(13));
+                        Kdata::MaterialValue value;
+                        values >> value.node >> value.input >> value.x >> value.y >> value.z;
+                        if (values || values.eof()) tempLayer.material.values.push_back(value);
                     }
                     else if (line.find("L_ADJUSTMENT_MASK: ") == 0) {
                         std::istringstream values(line.substr(19));
@@ -634,4 +717,4 @@ namespace Kivilcim {
             return true;
         }
     };
-}
+}

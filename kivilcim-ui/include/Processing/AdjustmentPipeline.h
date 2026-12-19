@@ -1,0 +1,147 @@
+#ifndef KIVILCIM_UI_PROCESSING_ADJUSTMENTPIPELINE_H
+#define KIVILCIM_UI_PROCESSING_ADJUSTMENTPIPELINE_H
+
+#include "Cuda/CudaBuffer.cuh"
+#include "Data/LayerData.h"
+#include "Data/ToolData.h"
+#include "Mask/SelectionMask.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class EngineFactory;
+class CudaDynamicTexture;
+
+namespace Kui {
+
+    class LayerStack;
+    class LightingPipeline;
+    class MaterialPipeline;
+
+    // Çalışma alanındaki tahribatsız ayar hattı.
+    //
+    // Proje açılınca görsel bir kez okunur, uzun kenarı en fazla maxProxySide
+    // olacak şekilde küçültülür ve bayt hali VRAM'de saklanır (orijinal proxy).
+    // AdjustmentContext her değiştiğinde zincir bu orijinalden yeniden çalışır,
+    // sonuç doğrudan CUDA-GL dokusuna yazılır; CPU'ya kopya yapılmaz.
+    //
+    // Zincir sırası:
+    // Ayarlar katmana aittir (Kdata::Layer::adjustments, katmanlar panelinde alt
+    // öğe). Maskeli ayar (seçimden) yalnızca maskenin seçtiği yerde etkilidir:
+    // ayar öncesi görüntü saklanır, ayar uygulanır, maskeyle geri karıştırılır. Her katmanın görünür ayarları liste sırasıyla uygulanır; bir ayarın
+    // kendi içindeki sırası:
+    //   RGB : pozlama → sıcaklık → ton (yeşil-macenta) → parlaklık → kontrast → gölge/ışık → gama
+    //   HSV : ton açısı → doygunluk → açıklık
+    //   RGB : bulanıklık → netlik
+    // Etkisiz değerdeki adımlar atlanır.
+    //
+    // Arka plan: değişmeyen proxy + arka planın ayarları → backgroundRgb.
+    // Piksel katmanı: katmanın RGBA8 içeriği + kendi ayarları → katman önbelleği
+    // (alfa korunur). Ayarları olmayan katman doğrudan birleştirilir.
+    // Sonra hepsi opaklık ve karışım moduyla GPU'da birleştirilip dokuya yazılır.
+    // Fiziksel (DEPTH) katmanlar birleştirmeye girmez; ışıklandırma verisidir.
+    // Materyal katmanı o ana kadarki birleşimden RGBA8 bir katman üretir (MaterialPipeline)
+    // ve piksel katmanı gibi opaklık / karışım moduyla birleştirilir.
+    class AdjustmentPipeline {
+    public:
+        static constexpr int DEFAULT_PROXY_SIDE = 2048;
+
+        AdjustmentPipeline();
+        ~AdjustmentPipeline();
+
+        AdjustmentPipeline(const AdjustmentPipeline&) = delete;
+        AdjustmentPipeline& operator=(const AdjustmentPipeline&) = delete;
+
+        // Görseli okuyup proxy'yi VRAM'e yükler. Önceki kaynak serbest bırakılır.
+        bool loadSource(const std::string& imagePath, int maxProxySide = DEFAULT_PROXY_SIDE);
+
+        // Görseli olmayan (düz renkli tuval) proje için proxy oluşturur.
+        bool loadSolidColor(int canvasWidth, int canvasHeight, const float rgb[3],
+                            int maxProxySide = DEFAULT_PROXY_SIDE);
+
+        // Işık katmanlarının sonuçları buradan okunur (birleştirmede altındakileri aydınlatır).
+        void setLightingSource(const LightingPipeline* source) { lightingSource = source; }
+        // Materyal katmanlarının sonucu buradan üretilir (birleştirmede o ana kadarki birleşimden).
+        void setMaterialSource(MaterialPipeline* source) { materialSource = source; }
+
+        // Tüm GPU kaynaklarını bırakır.
+        void release();
+
+        // Katmanlar veya ayarları son çizimden farklıysa yeniden işler. Doku güncellendiyse true.
+        bool render(const Kdata::LayerData& layers, const LayerStack& layerStack);
+
+        // Ayarlanmış arka plan (float RGB, proxy boyutu). render() çağrılmadıysa nullptr.
+        [[nodiscard]] const float* getAdjustedRgb() const;
+        // Değişmeyen proxy (VRAM'de RGB8, satır 0 alt kenar).
+        [[nodiscard]] const unsigned char* getSourcePixels() const { return sourcePixels.data(); }
+
+        // Birleştirilmiş görüntüyü CPU'ya kopyalar (float RGBA 0-1, proxy boyutu, satır 0 alt kenar).
+        bool readComposite(std::vector<float>& rgba) const;
+
+        [[nodiscard]] bool isReady() const;
+        [[nodiscard]] unsigned int getTextureId() const;
+        [[nodiscard]] int getProxyWidth() const { return proxyWidth; }
+        [[nodiscard]] int getProxyHeight() const { return proxyHeight; }
+        [[nodiscard]] int getOriginalWidth() const { return originalWidth; }
+        [[nodiscard]] int getOriginalHeight() const { return originalHeight; }
+
+    private:
+        static constexpr int CHANNELS = 3;
+
+        // Birleştirmeyi etkileyen katman özellikleri; değişince yeniden birleştirilir.
+        struct LayerSignature {
+            int id;
+            bool visible;
+            float opacity;
+            int blendMode;
+            int type;
+            std::uint64_t adjustments;
+            bool operator==(const LayerSignature&) const = default;
+        };
+
+        struct AdjustedLayer {
+            Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // ayarlanmış RGBA8
+            std::uint64_t signature = 0;
+        };
+
+        bool uploadSource(const unsigned char* pixels, int width, int height, int sourceWidth, int sourceHeight);
+        // Motorun güncel görüntüsüne (float RGB) ayar listesini uygular.
+        void applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments);
+        void applyAdjustment(const Kdata::LayerAdjustment& adjustment);
+        // Maskeli ayarın proxy boyutlu maskesi (yalnızca şekil / yumuşatma değişince yeniden üretilir).
+        const unsigned char* adjustmentMask(const Kdata::LayerAdjustment& adjustment);
+        // Artık var olmayan maskeli ayarların maskelerini bırakır.
+        void pruneAdjustmentMasks(const Kdata::LayerData& layers);
+        void processBackground(const Kdata::Layer* background);
+        const unsigned char* processPixelLayer(const Kdata::Layer& layer, const unsigned char* pixels,
+                                               unsigned long long contentRevision);
+        void composite(const Kdata::LayerData& layers, const LayerStack& layerStack);
+
+        std::unique_ptr<EngineFactory> engine;
+        std::unique_ptr<CudaDynamicTexture> displayTexture;
+        Kivilcim::Core::Cuda::CudaBuffer<unsigned char> sourcePixels;   // değişmeyen proxy (RGB bayt)
+        Kivilcim::Core::Cuda::CudaBuffer<float> compositeBuffer;        // birleştirilmiş RGBA
+        Kivilcim::Core::Cuda::CudaBuffer<float> backgroundRgb;          // ayarlanmış arka plan
+        std::unordered_map<int, AdjustedLayer> adjustedLayers;          // ayarlı piksel katmanları
+        std::unordered_map<int, std::unique_ptr<Kutil::SelectionMask>> adjustmentMasks;   // ayar id → maske
+        Kivilcim::Core::Cuda::CudaBuffer<float> maskScratch;            // maskeli ayar öncesi görüntü
+
+        const LightingPipeline* lightingSource = nullptr;
+        MaterialPipeline* materialSource = nullptr;
+        std::uint64_t backgroundSignature = 0;
+        bool hasRendered = false;
+        std::vector<LayerSignature> lastLayers;
+        unsigned long long lastContentRevision = ~0ULL;
+
+        int proxyWidth = 0;
+        int proxyHeight = 0;
+        int originalWidth = 0;
+        int originalHeight = 0;
+    };
+
+} // namespace Kui
+
+#endif // KIVILCIM_UI_PROCESSING_ADJUSTMENTPIPELINE_H

@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include "Text/TextStyle.h"
+
 namespace Kdata {
 
     enum class CanvasTool {
@@ -66,35 +68,9 @@ namespace Kdata {
         MIRROR_VERTICAL
     };
 
-    enum class TextAlignment { LEFT, CENTER, RIGHT };
-
-    // Metnin biçimi: Metin Bar / Özellikler paneli ile metin katmanı aynı yapıyı paylaşır.
-    // Uzunluklar proje pikselidir; aralıklar font boyutuna oranlıdır.
-    struct TextStyle {
-        std::string fontFamily;             // boş: varsayılan (gömülü Inter)
-        int fontSize = 24;
-        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-        TextAlignment alignment = TextAlignment::LEFT;
-        bool isBold = false;
-        bool isItalic = false;
-        bool isUnderline = false;
-        bool isStrikethrough = false;
-
-        float letterSpacing = 0.0f;         // harfler arası ek boşluk (font boyutunun oranı)
-        float lineSpacing = 1.0f;           // satır yüksekliği çarpanı
-
-        bool hasOutline = false;            // dış çizgi (kontur)
-        float outlineWidth = 2.0f;
-        float outlineColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-
-        bool hasShadow = false;
-        float shadowOffsetX = 3.0f;         // sağa
-        float shadowOffsetY = 3.0f;         // aşağı
-        float shadowBlur = 4.0f;
-        float shadowColor[4] = {0.0f, 0.0f, 0.0f, 0.6f};
-
-        bool operator==(const TextStyle&) const = default;
-    };
+    // Metin biçimi kivilcim-utility'dedir (betik ve başsız motor da kullanır).
+    using TextAlignment = Kutil::TextAlignment;
+    using TextStyle = Kutil::TextStyle;
 
     struct TextToolContext {
         TextStyle style;
@@ -168,4 +144,4 @@ namespace Kdata {
         }
     };
 
-} // namespace Kdata
+} // namespace Kdata

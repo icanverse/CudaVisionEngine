@@ -1,5 +1,6 @@
 #include "Layers/QuickLayersToolbox.h"
 #include "Layers/QuickInspectorToolbox.h"
+#include "Layers/WorkspaceLayout.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
 #include "Processing/LayerAdjustments.h"
@@ -31,7 +32,7 @@ bool canDelete(const Kdata::LayerData& layers) {
 bool canDuplicate(const Kdata::LayerData& layers) {
     if (!layers.hasActiveLayer()) return false;
     const Kdata::LayerType type = layers.layers[layers.activeLayerIndex].type;
-    return type != Kdata::LayerType::DEPTH && type != Kdata::LayerType::LIGHT;
+    return type != Kdata::LayerType::DEPTH && type != Kdata::LayerType::LIGHT && type != Kdata::LayerType::MATERIAL;
 }
 
 bool canMove(const Kdata::LayerData& layers, int direction) {
@@ -45,6 +46,11 @@ bool canMove(const Kdata::LayerData& layers, int direction) {
 void openDepthEditor(Kdata::WorkspaceStateData* state, int layerId) {
     state->editors.isoDepthCtx.editingLayerId = layerId;
     state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
+}
+
+void openMaterialGraph(Kdata::WorkspaceStateData* state, int layerId) {
+    state->editors.nodeGraphCtx.editingMaterialLayerId = layerId;
+    state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
 }
 
 void openLightingEditor(Kdata::WorkspaceStateData* state, int layerId) {
@@ -75,11 +81,12 @@ void QuickLayersToolbox::render(Kdata::WorkspaceStateData* state, float displayW
 
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
 
-    const float panelWidth = getPanelWidth();
+    // Sütun genişliği ve üst kenar: betik paneli açıkken panel geniş ve aşağıda,
     // Özellikler gizliyse katmanlar sütunun tamamını kullanır.
-    const float panelTop = state->editors.toolbars.properties ? getPanelTop() : ToolboxUI::PANEL_MARGIN;
+    const float panelWidth = WorkspaceLayout::columnWidth(*state);
+    const float panelTop = WorkspaceLayout::layersTop(*state, displayHeight);
     const float requestedHeight = displayHeight - panelTop - ToolboxUI::PANEL_MARGIN;
-    const float panelHeight = requestedHeight > 260.0f ? requestedHeight : 260.0f;
+    const float panelHeight = std::max(requestedHeight, WorkspaceLayout::MIN_LAYERS_HEIGHT);
     const float iconSide = ToolboxUI::iconSide(displayHeight) - 2.0f;
 
     ImGui::SetCursorPos(ImVec2(displayWidth - panelWidth - ToolboxUI::PANEL_MARGIN, panelTop));
@@ -197,7 +204,8 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     const bool ownsSelection = state->layers.activeLayerIndex == layerIndex;
     const bool isDepth = layer.type == Kdata::LayerType::DEPTH;
     const bool isLight = layer.type == Kdata::LayerType::LIGHT;
-    const bool hasSubtitle = isDepth || isLight;
+    const bool isMaterial = layer.type == Kdata::LayerType::MATERIAL;
+    const bool hasSubtitle = isDepth || isLight || isMaterial;
 
     const float rowWidth = ImGui::GetContentRegionAvail().x;
     const ImVec2 rowMin = ImGui::GetCursorScreenPos();
@@ -216,6 +224,8 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             openDepthEditor(state, layer.id);
         } else if (isLight) {
             openLightingEditor(state, layer.id);
+        } else if (isMaterial) {
+            openMaterialGraph(state, layer.id);
         } else {
             beginRename(layer);
         }
@@ -226,6 +236,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         Kui::LayerAdjustments::selectLayer(*state, layerIndex);
         if (isDepth && ImGui::MenuItem("Derinliği düzenle...")) openDepthEditor(state, layer.id);
         if (isLight && ImGui::MenuItem("Işıkları düzenle...")) openLightingEditor(state, layer.id);
+        if (isMaterial && ImGui::MenuItem("Materyal grafiğini düzenle...")) openMaterialGraph(state, layer.id);
         if (ImGui::MenuItem("Yeniden adlandır")) beginRename(layer);
         if (ImGui::MenuItem("Çoğalt", nullptr, false, canDuplicate(state->layers))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
@@ -276,6 +287,13 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
                                           IM_COL32(255, 214, 140, 255), IM_COL32(255, 150, 60, 255),
                                           IM_COL32(60, 30, 10, 255), IM_COL32(120, 60, 20, 255));
         ToolboxUI::drawIcon(drawList, Icon::Light,
+                            ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
+                            ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 240));
+    } else if (isMaterial) {
+        drawList->AddRectFilledMultiColor(thumbMin, thumbMax,
+                                          IM_COL32(29, 158, 117, 255), IM_COL32(83, 74, 183, 255),
+                                          IM_COL32(212, 83, 126, 255), IM_COL32(239, 159, 39, 255));
+        ToolboxUI::drawIcon(drawList, Icon::Material,
                             ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
                             ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 240));
     } else if (layer.thumbnailTextureID != 0) {
@@ -335,6 +353,12 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
             const std::string subtitle = std::to_string(layer.lighting.lights.size()) + " ışık · çift tık: düzenle";
             drawList->AddText(ImVec2(nameLeft, textY + 18.0f), Kui::SircaTheme::u32(palette.textFaint), subtitle.c_str());
+            Kui::SircaTheme::popFont();
+        } else if (isMaterial) {
+            Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+            const char* subtitle = layer.material.projection == Kdata::MaterialProjection::DEPTH ? "Derinliğe sarılı · çift tık: grafik"
+                                                                                                 : "Düz · çift tık: grafik";
+            drawList->AddText(ImVec2(nameLeft, textY + 18.0f), Kui::SircaTheme::u32(palette.textFaint), subtitle);
             Kui::SircaTheme::popFont();
         }
         drawList->PopClipRect();

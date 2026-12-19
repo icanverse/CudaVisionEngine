@@ -36,6 +36,8 @@ public:
 
     // Projenin son acilma zamanini simdi olarak isaretler ve kutuphaneyi kaydeder.
     void markProjectOpened(int projectId);
+    // Yeni proje için kimlik ayırır (Farklı kaydet: kayıt başarılı olunca addProjectToStack).
+    int reserveProjectId() { return projectCounter++; }
 
     // Bir sonraki adsiz proje icin onerilen ad ("İsimsiz proje 7").
     std::string getNextUntitledName() const;

@@ -3,28 +3,21 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
 #include "Processing/LayerAdjustments.h"
+#include "Persistence/FileDialogs.h"
+#include "Io/MaterialFile.h"
 #include "Theme/SircaTheme.h"
+#include "Theme/SircaWidgets.h"
 #include "imgui.h"
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 namespace {
-
-constexpr float LABEL_COLUMN = 120.0f;
-
-// Sol sütunda etiket, sağda tam genişlik kaydırıcı.
-bool propertySlider(const char* label, const char* id, float* value, float minValue, float maxValue,
-                    const char* format) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::PushStyleColor(ImGuiCol_Text, Kui::SircaTheme::palette().textMuted);
-    ImGui::TextUnformatted(label);
-    ImGui::PopStyleColor();
-    ImGui::SameLine(LABEL_COLUMN);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    return ImGui::SliderFloat(id, value, minValue, maxValue, format, ImGuiSliderFlags_AlwaysClamp);
-}
 
 // Başlık satırı: ikon + ad, altında açıklama.
 void toolHeading(Icon icon, const std::string& title, const std::string& info) {
@@ -64,7 +57,7 @@ void fieldLabel(const char* text) {
 
 // Büyük renk çarkı (ortada); alfa çubuğu istenirse opaklığı da taşır.
 constexpr float COLOR_STAGE_SIDE = 196.0f;
-constexpr float VERTICAL_SLIDER_HEIGHT = 176.0f;
+constexpr float SCALE_SLIDER_WIDTH = Kui::SircaWidgets::VERTICAL_SLIDER_WIDTH;
 
 void colorStage(const char* id, float* color, bool withAlpha) {
     ImGuiColorEditFlags flags = ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview |
@@ -90,45 +83,98 @@ void eraserStage(float radius) {
     ImGui::Dummy(ImVec2(COLOR_STAGE_SIDE, COLOR_STAGE_SIDE));
 }
 
-// Dikey kaydırıcı: üstte etiket, altta değer; çarkın yanında durur.
-bool verticalOption(const char* label, const char* id, float* value, float minValue, float maxValue, const char* format) {
-    ImGui::BeginGroup();
-    fieldLabel(label);
-    const bool changed = ImGui::VSliderFloat(id, ImVec2(44.0f, VERTICAL_SLIDER_HEIGHT), value, minValue, maxValue, format,
-                                             ImGuiSliderFlags_AlwaysClamp);
-    ImGui::EndGroup();
-    return changed;
+// Sahnenin (renk çarkı / silgi önizlemesi) yanındaki ölçekli kaydırıcı sütunları.
+// Kaydırıcılar sahneyle aynı üst kenara ve aynı yüksekliğe oturur, kalan
+// genişliğe eşit aralıkla dağılır.
+class StageColumns {
+public:
+    explicit StageColumns(int columnCount) : count(columnCount), top(ImGui::GetCursorPosY()) {}
+
+    // Sahne çizildikten hemen sonra çağrılır.
+    void stageDone() {
+        height = ImGui::GetItemRectSize().y;
+        ImGui::SameLine(0.0f, 8.0f);
+        left = ImGui::GetCursorPosX();
+        columnWidth = ImGui::GetContentRegionAvail().x / static_cast<float>(count);
+    }
+
+    // Sıradaki sütuna geçer; kaydırıcının yüksekliğini döndürür.
+    float next() {
+        ImGui::SetCursorPos(ImVec2(left + columnWidth * index + (columnWidth - SCALE_SLIDER_WIDTH) * 0.5f, top));
+        ++index;
+        return height;
+    }
+
+private:
+    int count = 1;
+    int index = 0;
+    float top = 0.0f;
+    float left = 0.0f;
+    float columnWidth = 0.0f;
+    float height = COLOR_STAGE_SIDE;
+};
+
+// Ölçekli dikey kaydırıcı (SircaWidgets); sahne panelinde tekerlek de çalışır.
+bool scaleSlider(const char* label, const char* id, float* value, float minValue, float maxValue, float height,
+                 const char* format, bool logarithmic = false, float resetValue = Kui::SircaWidgets::NO_RESET) {
+    Kui::SircaWidgets::SliderOptions options;
+    options.logarithmic = logarithmic;
+    options.resetValue = resetValue;
+    options.wheel = true;
+    return Kui::SircaWidgets::verticalSlider(label, id, value, minValue, maxValue, height, format, options);
 }
 
-bool verticalPercent(const char* label, const char* id, float* value) {
+bool scalePercent(const char* label, const char* id, float* value, float height, float resetValue) {
     float percent = *value * 100.0f;
-    const bool changed = verticalOption(label, id, &percent, 0.0f, 100.0f, "%.0f%%");
+    const bool changed = scaleSlider(label, id, &percent, 0.0f, 100.0f, height, "%.0f%%", false, resetValue * 100.0f);
     if (changed) *value = percent / 100.0f;
     return changed;
 }
 
-// Hazır renkler: tıklanınca rengi alır (alfa korunur).
+// Ayar satırı: etiket + yatay kaydırıcı, çift tık varsayılan değer.
+bool propertySlider(const char* label, const char* id, float* value, float minValue, float maxValue,
+                    const char* format, float resetValue) {
+    Kui::SircaWidgets::SliderOptions options;
+    options.resetValue = resetValue;
+    return Kui::SircaWidgets::propertySlider(label, id, value, minValue, maxValue, format, options);
+}
+
+// Hazır renkler: panel genişliğine eşit dağılır; tıklanınca rengi alır (alfa korunur).
 void swatchRow(float* color) {
     static const ImVec4 presets[] = {
         {0.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.5f, 0.5f, 0.5f, 1.0f}, {1.0f, 0.45f, 0.0f, 1.0f},
         {0.9f, 0.15f, 0.15f, 1.0f}, {1.0f, 0.85f, 0.1f, 1.0f}, {0.2f, 0.75f, 0.3f, 1.0f}, {0.1f, 0.75f, 0.85f, 1.0f},
         {0.2f, 0.4f, 0.95f, 1.0f}, {0.6f, 0.3f, 0.9f, 1.0f}, {0.95f, 0.4f, 0.7f, 1.0f}, {0.45f, 0.3f, 0.2f, 1.0f}
     };
-    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    constexpr int COUNT = static_cast<int>(sizeof(presets) / sizeof(presets[0]));
+    constexpr float GAP = 6.0f;
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
     if (color == nullptr) return;
-    for (int i = 0; i < static_cast<int>(sizeof(presets) / sizeof(presets[0])); ++i) {
+
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    const float side = std::floor((ImGui::GetContentRegionAvail().x - GAP * (COUNT - 1)) / COUNT);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, side * 0.5f);
+    for (int i = 0; i < COUNT; ++i) {
         ImGui::PushID(i);
-        if (ImGui::ColorButton("##Preset", presets[i], ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha,
-                               ImVec2(22.0f, 22.0f))) {
+        if (i > 0) ImGui::SameLine(0.0f, GAP);
+        if (ImGui::ColorButton("##Preset", presets[i], ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha |
+                               ImGuiColorEditFlags_NoBorder, ImVec2(side, side))) {
             color[0] = presets[i].x;
             color[1] = presets[i].y;
             color[2] = presets[i].z;
         }
+        // Seçili renk halkayla gösterilir.
+        if (std::fabs(color[0] - presets[i].x) < 0.01f && std::fabs(color[1] - presets[i].y) < 0.01f &&
+            std::fabs(color[2] - presets[i].z) < 0.01f) {
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const ImVec2 max = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddCircle(ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f),
+                                                  side * 0.5f + 2.5f, Kui::SircaTheme::u32(palette.accent), 24, 1.5f);
+        }
         ImGui::PopID();
-        ImGui::SameLine(0.0f, 5.0f);
     }
-    ImGui::NewLine();
-    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    ImGui::PopStyleVar();
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
 }
 
 } // namespace
@@ -160,8 +206,15 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
     ImGui::Separator();
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
+    Kdata::Layer* activeLayer = nullptr;
+    if (state->layers.activeLayerIndex >= 0 && state->layers.activeLayerIndex < static_cast<int>(state->layers.layers.size())) {
+        activeLayer = &state->layers.layers[state->layers.activeLayerIndex];
+    }
+
     if (state->tools.isAdjustmentActive()) {
         renderAdjustment(state);
+    } else if (activeLayer != nullptr && activeLayer->type == Kdata::LayerType::MATERIAL) {
+        renderMaterialLayer(state, *activeLayer);
     } else {
         renderCanvasTool(state);
     }
@@ -216,34 +269,34 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
 
     switch (activeAdjustment) {
         case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
-            propertySlider("Parlaklık", "##AdjBrightness", &adjustment.brightness, -1.0f, 1.0f, "%.2f");
-            propertySlider("Kontrast", "##AdjContrast", &adjustment.contrast, 0.0f, 2.0f, "%.2f");
+            propertySlider("Parlaklık", "##AdjBrightness", &adjustment.brightness, -1.0f, 1.0f, "%.2f", defaults.brightness);
+            propertySlider("Kontrast", "##AdjContrast", &adjustment.contrast, 0.0f, 2.0f, "%.2f", defaults.contrast);
             break;
 
         case Kdata::AdjustmentTool::COLOR_BALANCE:
-            propertySlider("Sıcaklık", "##AdjTemperature", &adjustment.temperature, -100.0f, 100.0f, "%.0f");
-            propertySlider("Ton", "##AdjTint", &adjustment.tint, -100.0f, 100.0f, "%.0f");
+            propertySlider("Sıcaklık", "##AdjTemperature", &adjustment.temperature, -100.0f, 100.0f, "%.0f", defaults.temperature);
+            propertySlider("Ton", "##AdjTint", &adjustment.tint, -100.0f, 100.0f, "%.0f", defaults.tint);
             break;
 
         case Kdata::AdjustmentTool::HUE_SATURATION:
-            propertySlider("Ton açısı", "##AdjHue", &adjustment.hue, -180.0f, 180.0f, "%.0f°");
-            propertySlider("Doygunluk", "##AdjSaturation", &adjustment.saturation, 0.0f, 2.0f, "%.2f");
-            propertySlider("Açıklık", "##AdjLightness", &adjustment.lightness, 0.0f, 2.0f, "%.2f");
+            propertySlider("Ton açısı", "##AdjHue", &adjustment.hue, -180.0f, 180.0f, "%.0f°", defaults.hue);
+            propertySlider("Doygunluk", "##AdjSaturation", &adjustment.saturation, 0.0f, 2.0f, "%.2f", defaults.saturation);
+            propertySlider("Açıklık", "##AdjLightness", &adjustment.lightness, 0.0f, 2.0f, "%.2f", defaults.lightness);
             break;
 
         case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
-            propertySlider("Pozlama", "##AdjExposure", &adjustment.exposure, -5.0f, 5.0f, "%.2f EV");
-            propertySlider("Gama", "##AdjGamma", &adjustment.gamma, 0.1f, 3.0f, "%.2f");
+            propertySlider("Pozlama", "##AdjExposure", &adjustment.exposure, -5.0f, 5.0f, "%.2f EV", defaults.exposure);
+            propertySlider("Gama", "##AdjGamma", &adjustment.gamma, 0.1f, 3.0f, "%.2f", defaults.gamma);
             break;
 
         case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
-            propertySlider("Gölgeler", "##AdjShadows", &adjustment.shadows, -1.0f, 1.0f, "%.2f");
-            propertySlider("Işıklar", "##AdjHighlights", &adjustment.highlights, -1.0f, 1.0f, "%.2f");
+            propertySlider("Gölgeler", "##AdjShadows", &adjustment.shadows, -1.0f, 1.0f, "%.2f", defaults.shadows);
+            propertySlider("Işıklar", "##AdjHighlights", &adjustment.highlights, -1.0f, 1.0f, "%.2f", defaults.highlights);
             break;
 
         case Kdata::AdjustmentTool::BLUR_SHARPEN:
-            propertySlider("Bulanıklık", "##AdjBlur", &adjustment.blur, 0.0f, 20.0f, "%.0f px");
-            propertySlider("Netlik", "##AdjSharpen", &adjustment.sharpen, 0.0f, 2.0f, "%.2f");
+            propertySlider("Bulanıklık", "##AdjBlur", &adjustment.blur, 0.0f, 20.0f, "%.0f px", defaults.blur);
+            propertySlider("Netlik", "##AdjSharpen", &adjustment.sharpen, 0.0f, 2.0f, "%.2f", defaults.sharpen);
             break;
 
         default:
@@ -323,19 +376,18 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             const bool erasing = activeTool == Kdata::CanvasTool::ERASE;
             float& radius = erasing ? tools.eraseCtx.radius : tools.brushCtx.radius;
 
+            StageColumns columns(2);
             if (erasing) {
                 // Silgide renk yok: çark yerine büyük önizleme, seçenekler yanında.
                 eraserStage(radius);
-                ImGui::SameLine(0.0f, 14.0f);
-                verticalOption("Boyut", "##InsRadius", &radius, 1.0f, 300.0f, "%.0f");
-                ImGui::SameLine(0.0f, 10.0f);
-                verticalPercent("Opaklık", "##InsEraseOpacity", &tools.eraseCtx.opacity);
+                columns.stageDone();
+                scaleSlider("Boyut", "##InsRadius", &radius, 1.0f, 300.0f, columns.next(), "%.0f px", true, 15.0f);
+                scalePercent("Opaklık", "##InsEraseOpacity", &tools.eraseCtx.opacity, columns.next(), 1.0f);
             } else {
                 colorStage("##InsBrushColor", tools.brushCtx.color, true);
-                ImGui::SameLine(0.0f, 14.0f);
-                verticalOption("Boyut", "##InsRadius", &radius, 1.0f, 300.0f, "%.0f");
-                ImGui::SameLine(0.0f, 10.0f);
-                verticalPercent("Sertlik", "##InsHardness", &tools.brushCtx.hardness);
+                columns.stageDone();
+                scaleSlider("Boyut", "##InsRadius", &radius, 1.0f, 300.0f, columns.next(), "%.0f px", true, 15.0f);
+                scalePercent("Sertlik", "##InsHardness", &tools.brushCtx.hardness, columns.next(), 0.5f);
             }
 
             swatchRow(erasing ? nullptr : tools.brushCtx.color);
@@ -350,9 +402,16 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
         case Kdata::CanvasTool::TEXT: {
             Kdata::TextStyle& text = tools.textCtx.style;
             float size = static_cast<float>(text.fontSize);
+            StageColumns columns(2);
             colorStage("##InsTextColor", text.color, false);
-            ImGui::SameLine(0.0f, 14.0f);
-            if (verticalOption("Boyut", "##InsTextSize", &size, 6.0f, 400.0f, "%.0f")) text.fontSize = static_cast<int>(size);
+            columns.stageDone();
+            if (scaleSlider("Boyut", "##InsTextSize", &size, 6.0f, 400.0f, columns.next(), "%.0f pt", true, 24.0f)) {
+                text.fontSize = static_cast<int>(std::lround(size));
+            }
+            float letter = text.letterSpacing * 100.0f;
+            if (scaleSlider("Aralık", "##InsLetterSpacing", &letter, -20.0f, 100.0f, columns.next(), "%.0f%%", false, 0.0f)) {
+                text.letterSpacing = letter / 100.0f;
+            }
 
             swatchRow(text.color);
             static const struct { Kdata::TextAlignment value; const char* id; Icon icon; const char* tip; } aligns[] = {
@@ -368,14 +427,21 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             if (ToolboxUI::toolButton("Kalin##InsText", Icon::Bold, 18.0f, text.isBold, "Kalın")) text.isBold = !text.isBold;
             ImGui::SameLine();
             if (ToolboxUI::toolButton("Italik##InsText", Icon::Italic, 18.0f, text.isItalic, "İtalik")) text.isItalic = !text.isItalic;
+            ImGui::SameLine();
+            if (ToolboxUI::toolButton("Alti##InsText", Icon::Text_Underline, 18.0f, text.isUnderline, "Altı çizili")) text.isUnderline = !text.isUnderline;
+            ImGui::SameLine();
+            if (ToolboxUI::toolButton("Ustu##InsText", Icon::Text_Strike, 18.0f, text.isStrikethrough, "Üstü çizili")) text.isStrikethrough = !text.isStrikethrough;
             break;
         }
 
         case Kdata::CanvasTool::SHAPES: {
             Kdata::ShapeToolContext& shape = tools.shapeCtx;
+            StageColumns columns(1);
             colorStage("##InsShapeColor", shape.color, true);
-            ImGui::SameLine(0.0f, 14.0f);
-            verticalOption("Kalınlık", "##InsThickness", &shape.thickness, 0.5f, 64.0f, "%.1f");
+            columns.stageDone();
+            ImGui::BeginDisabled(shape.drawMode == Kdata::ShapeDrawMode::FILL);
+            scaleSlider("Kalınlık", "##InsThickness", &shape.thickness, 0.5f, 64.0f, columns.next(), "%.1f px", true, 2.0f);
+            ImGui::EndDisabled();
 
             swatchRow(shape.color);
             for (const auto& option : UIRegistry::ToolRegistry::getShapeTools()) {
@@ -410,7 +476,7 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             }
             ImGui::NewLine();
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
-            propertySlider("Yumuşatma", "##InsFeather", &selection.feather, 0.0f, 250.0f, "%.0f px");
+            propertySlider("Yumuşatma", "##InsFeather", &selection.feather, 0.0f, 250.0f, "%.0f px", 0.0f);
             ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
             if (ImGui::Button("Tümünü seç  Ctrl+A")) state->selection.shapes.assign(1, Kutil::makeFullShape());
@@ -461,4 +527,204 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             hintText("Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla");
             break;
     }
+}
+
+void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state, Kdata::Layer& layer) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    Kdata::MaterialLayerSettings& material = layer.material;
+
+    // Grafik (yalnızca metin değişince okunur)
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (const char c : material.graphText) hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+    if (layer.id != materialLayerId || hash != materialTextHash) {
+        materialLayerId = layer.id;
+        materialTextHash = hash;
+        materialGraph = Knode::NodeGraph();
+        std::vector<std::string> errors;
+        materialParsed = Knode::MaterialFile::read(material.graphText, materialGraph, errors);
+        fileCheckTime = -10.0;
+    }
+
+    // Bağlı dosya: kopyadan farklıysa güncelleme önerilir.
+    const double now = ImGui::GetTime();
+    if (!material.filePath.empty() && now - fileCheckTime > 1.0) {
+        fileCheckTime = now;
+        std::ifstream file(Kui::FileDialogs::fromUtf8(material.filePath), std::ios::binary);
+        std::ostringstream text;
+        if (file) text << file.rdbuf();
+        fileText = file ? text.str() : std::string();
+    }
+    const bool fileDiffers = !material.filePath.empty() && !fileText.empty() && fileText != material.graphText;
+
+    const std::string source = material.filePath.empty()
+        ? std::string("Gömülü materyal (dosyasız)")
+        : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(material.filePath).filename());
+    toolHeading(Icon::Material, materialParsed ? materialGraph.name : layer.name, source);
+
+    const std::string& status = state->editors.nodeGraphCtx.activeLayerStatus;
+    if (!status.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, (status.find("hata") != std::string::npos || status.find("okunamadı") != std::string::npos) ? palette.danger : palette.accent);
+        ImGui::TextWrapped("%s", status.c_str());
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::BeginChild("##MaterialLayerBody", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
+
+    if (ImGui::SmallButton("Grafiği düzenle##Mat")) {
+        state->editors.nodeGraphCtx.editingMaterialLayerId = layer.id;
+        state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
+    }
+    if (fileDiffers) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Dosyadan güncelle##Mat")) {
+            material.graphText = fileText;
+            // Dosyada artık dışarı açık olmayan değerler atılır (bir sonraki karede grafik yeniden okunur).
+            Knode::NodeGraph updated;
+            std::vector<std::string> errors;
+            if (Knode::MaterialFile::read(fileText, updated, errors)) {
+                std::vector<Kdata::MaterialValue> kept;
+                for (const Kdata::MaterialValue& value : material.values) {
+                    const Knode::Node* node = updated.find(value.node);
+                    const int input = node != nullptr ? node->definition()->inputIndex(value.input) : -1;
+                    if (input >= 0 && updated.isExposed(value.node, input)) kept.push_back(value);
+                }
+                material.values = std::move(kept);
+            }
+        }
+        ImGui::SetItemTooltip("Materyal dosyası değişmiş; katmandaki kopyayı dosyadakiyle değiştirir.");
+    }
+
+    // Maske
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+    ImGui::Text("Alan: %s", material.maskShapes.empty() ? "tüm görüntü" : "seçim (maskeli)");
+    ImGui::PopStyleColor();
+    const bool hasSelection = state->selection.hasSelection();
+    ImGui::BeginDisabled(!hasSelection);
+    if (ImGui::SmallButton(material.maskShapes.empty() ? "Seçime uygula##MatMask" : "Maskeyi seçimle güncelle##MatMask")) {
+        material.maskShapes = state->selection.shapes;
+        material.maskFeather = state->tools.selectionCtx.feather;
+    }
+    ImGui::EndDisabled();
+    if (!hasSelection) ImGui::SetItemTooltip("Önce tuvalde bir alan seçin");
+    if (!material.maskShapes.empty()) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Maskeyi kaldır##MatMask")) {
+            material.maskShapes.clear();
+            material.maskFeather = 0.0f;
+        }
+    }
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+
+    // İzdüşüm: düz veya fiziksel katmanın derinliğine sarılı
+    std::vector<const Kdata::Layer*> depthLayers;
+    for (const Kdata::Layer& candidate : state->layers.layers) {
+        if (candidate.type == Kdata::LayerType::DEPTH) depthLayers.push_back(&candidate);
+    }
+    fieldLabel("İzdüşüm");
+    ImGui::SameLine(110.0f);
+    int projection = static_cast<int>(material.projection);
+    if (ImGui::RadioButton("Düz##MatProj", projection == 0)) projection = 0;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(depthLayers.empty());
+    if (ImGui::RadioButton("Derinliğe sarılı##MatProj", projection == 1)) projection = 1;
+    ImGui::EndDisabled();
+    if (depthLayers.empty()) ImGui::SetItemTooltip("Fiziksel derinlik katmanı yok");
+    if (projection != static_cast<int>(material.projection)) {
+        material.projection = static_cast<Kdata::MaterialProjection>(projection);
+        if (material.projection == Kdata::MaterialProjection::DEPTH && material.depthLayerId < 0 && !depthLayers.empty()) {
+            material.depthLayerId = depthLayers.front()->id;
+        }
+    }
+    if (material.projection == Kdata::MaterialProjection::DEPTH) {
+        const Kdata::Layer* current = nullptr;
+        for (const Kdata::Layer* candidate : depthLayers) {
+            if (candidate->id == material.depthLayerId) current = candidate;
+        }
+        fieldLabel("Derinlik");
+        ImGui::SameLine(110.0f);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##MatDepth", current != nullptr ? current->name.c_str() : "(yok)")) {
+            for (const Kdata::Layer* candidate : depthLayers) {
+                if (ImGui::Selectable(candidate->name.c_str(), candidate == current)) material.depthLayerId = candidate->id;
+            }
+            ImGui::EndCombo();
+        }
+        propertySlider("Kabartma", "##MatRelief", &material.relief, 0.0f, 0.3f, "%.3f", 0.06f);
+    }
+
+    // Desenin yerleşimi
+    propertySlider("Ölçek", "##MatScale", &material.scale, 0.1f, 10.0f, "%.2f", 1.0f);
+    propertySlider("Döndürme", "##MatRotation", &material.rotation, -180.0f, 180.0f, "%.0f°", 0.0f);
+    propertySlider("Kaydır X", "##MatOffsetX", &material.offsetX, -2.0f, 2.0f, "%.2f", 0.0f);
+    propertySlider("Kaydır Y", "##MatOffsetY", &material.offsetY, -2.0f, 2.0f, "%.2f", 0.0f);
+    propertySlider("Zaman", "##MatTime", &material.time, 0.0f, 60.0f, "%.1f s", 0.0f);
+
+    // Dışarı açık değerler (grafikte girişe sağ tık › Dışarı aç)
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    fieldLabel("Materyal değerleri");
+    if (!materialParsed) {
+        hintText("Materyal okunamadı.");
+    } else if (materialGraph.exposed().empty()) {
+        hintText("Dışarı açık değer yok. Grafikte bir girişe sağ tıklayıp \"Dışarı aç\" seçin.");
+    }
+    const std::vector<Knode::ExposedInput> exposedInputs = materialParsed ? materialGraph.exposed() : std::vector<Knode::ExposedInput>{};
+    for (const Knode::ExposedInput& exposedInput : exposedInputs) {
+        const Knode::Node* node = materialGraph.find(exposedInput.node);
+        if (node == nullptr) continue;
+        const Knode::NodeDefinition* definition = node->definition();
+        if (exposedInput.input < 0 || exposedInput.input >= static_cast<int>(definition->inputs.size())) continue;
+        const Knode::PortDefinition& port = definition->inputs[exposedInput.input];
+
+        Kdata::MaterialValue* stored = nullptr;
+        for (Kdata::MaterialValue& value : material.values) {
+            if (value.node == exposedInput.node && value.input == port.id) stored = &value;
+        }
+        const Knode::NodeValue graphValue = node->values[exposedInput.input];
+        float xyz[3] = {stored ? stored->x : graphValue.x, stored ? stored->y : graphValue.y, stored ? stored->z : graphValue.z};
+
+        ImGui::PushID(exposedInput.node * 64 + exposedInput.input);
+        const std::string label = std::string(definition->name(Knode::Language::TURKISH)) + " · " +
+                                  Knode::portName(port, Knode::Language::TURKISH);
+        bool changed = false;
+        switch (port.type) {
+            case Knode::PortType::NUMBER: {
+                const float minimum = port.maximum > port.minimum ? port.minimum : -10.0f;
+                const float maximum = port.maximum > port.minimum ? port.maximum : 10.0f;
+                changed = propertySlider(label.c_str(), "##Exposed", &xyz[0], minimum, maximum, "%.3f", graphValue.x);
+                break;
+            }
+            case Knode::PortType::COLOR:
+                fieldLabel(label.c_str());
+                ImGui::SameLine(110.0f);
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                changed = ImGui::ColorEdit3("##Exposed", xyz, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_PickerHueWheel);
+                break;
+            default:
+                fieldLabel(label.c_str());
+                ImGui::SameLine(110.0f);
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                changed = ImGui::DragFloat3("##Exposed", xyz, 0.01f, 0.0f, 0.0f, "%.2f");
+                break;
+        }
+        if (changed) {
+            if (stored == nullptr) {
+                material.values.push_back(Kdata::MaterialValue{exposedInput.node, port.id, xyz[0], xyz[1], xyz[2]});
+            } else {
+                stored->x = xyz[0];
+                stored->y = xyz[1];
+                stored->z = xyz[2];
+            }
+        }
+        if (stored != nullptr && ImGui::BeginPopupContextItem("##ExposedMenu")) {
+            if (ImGui::MenuItem("Materyaldeki değere döndür")) {
+                for (auto it = material.values.begin(); it != material.values.end(); ++it) {
+                    if (&*it == stored) { material.values.erase(it); break; }
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+
+    ImGui::EndChild();
 }

@@ -1,4 +1,5 @@
 #include "w_LeftPanel.h"
+#include "Dialogs/DialogFrame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -421,7 +422,11 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
     const ImVec2 tileMax(tileMin.x + tileWidth, tileMin.y + tileHeight);
 
     // Hover animasyonu: kenar, gölge, alt gradyan ve şerit birlikte belirir.
-    const bool hovered = ImGui::IsMouseHoveringRect(tileMin, tileMax) && ImGui::IsWindowHovered();
+    // AllowWhenBlockedByActiveItem: fare basılıyken (kart ya da şerit butonu aktifken)
+    // pencere "hover değil" sayılıyordu; kart sönüyor, şerit o karede hiç
+    // çizilmediği için butonun tıklaması bırakınca kayboluyordu.
+    const bool hovered = ImGui::IsMouseHoveringRect(tileMin, tileMax) &&
+                         ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     float& hoverAmount = tileHover[project.id];
     const float hoverTarget = hovered ? 1.0f : 0.0f;
     hoverAmount += (hoverTarget - hoverAmount) * std::min(1.0f, ImGui::GetIO().DeltaTime * HOVER_SPEED);
@@ -569,26 +574,29 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
 }
 
 void LeftPanel::renderPopups() {
+    // Açılır pencereler Sırça çerçevesini kullanır (Ayarlar ve dosya pencereleriyle aynı imza).
+    constexpr const char* RENAME_ID = "##RenameProject";
+    constexpr const char* DELETE_ID = "##DeleteProject";
+
     // --- Yeniden adlandirma ---
     if (renameRequested) {
-        ImGui::OpenPopup("Yeniden adlandır");
+        Kui::DialogFrame::open(RENAME_ID);
         renameRequested = false;
     }
 
-    centerNextPopup();
-    if (ImGui::BeginPopupModal("Yeniden adlandır", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (Kui::DialogFrame::begin(RENAME_ID, ImGui::GetMainViewport()->ID, 420.0f)) {
+        Kui::DialogFrame::header(Icon::Rename, "Yeniden adlandır", "Proje kütüphanede bu adla görünür.");
+
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
-
-        ImGui::SetNextItemWidth(320.0f);
+        Kui::DialogFrame::fieldLabel("Proje adı");
+        ImGui::SetNextItemWidth(-FLT_MIN);
         const bool submitted = ImGui::InputText("##RenameInput", renameBuffer, IM_ARRAYSIZE(renameBuffer),
                                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 
-        ImGui::Dummy(ImVec2(0.0f, 6.0f));
-        const bool saveClicked = accentButton("Kaydet", ImVec2(100.0f, 28.0f));
-        ImGui::SameLine();
-        const bool cancelClicked = ImGui::Button("Vazgeç", ImVec2(100.0f, 28.0f));
+        bool cancelled = false;
+        const bool saveClicked = Kui::DialogFrame::footer("", "Kaydet", renameBuffer[0] != '\0', cancelled);
 
         if (submitted || saveClicked) {
             std::string newName = renameBuffer;
@@ -601,35 +609,32 @@ void LeftPanel::renderPopups() {
                 saveWorkspace();
             }
             ImGui::CloseCurrentPopup();
-        } else if (cancelClicked || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        } else if (cancelled) {
             ImGui::CloseCurrentPopup();
         }
 
-        ImGui::EndPopup();
+        Kui::DialogFrame::end();
     }
 
     // --- Kalici silme onayi ---
     if (deleteRequested) {
-        ImGui::OpenPopup("Kalıcı olarak sil");
+        Kui::DialogFrame::open(DELETE_ID);
         deleteRequested = false;
     }
 
-    centerNextPopup();
-    if (ImGui::BeginPopupModal("Kalıcı olarak sil", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (Kui::DialogFrame::begin(DELETE_ID, ImGui::GetMainViewport()->ID, 460.0f)) {
+        Kui::DialogFrame::header(Icon::Delete, "Kalıcı olarak sil", "Kaynak görsel ve proje klasöründeki dosyalar silinmez.");
+
+        ImGui::PushTextWrapPos(0.0f);
         if (deleteTargetId < 0) {
             ImGui::Text("Çöp kutusundaki %d proje kütüphaneden tamamen kaldırılsın mı?", trashCount());
         } else if (const Kdata::ProjectData* project = getProjectByID(deleteTargetId)) {
             ImGui::Text("\"%s\" kütüphaneden tamamen kaldırılsın mı?", project->name.c_str());
         }
-        ImGui::TextColored(pal().textMuted, "Kaynak görsel ve proje klasöründeki dosyalar silinmez.");
+        ImGui::PopTextWrapPos();
 
-        ImGui::Dummy(ImVec2(0.0f, 6.0f));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.15f, 0.15f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.20f, 0.20f, 1.0f));
-        const bool confirmClicked = ImGui::Button("Sil", ImVec2(100.0f, 28.0f));
-        ImGui::PopStyleColor(2);
-        ImGui::SameLine();
-        const bool cancelClicked = ImGui::Button("Vazgeç", ImVec2(100.0f, 28.0f));
+        bool cancelled = false;
+        const bool confirmClicked = Kui::DialogFrame::footer("", "Sil", true, cancelled, "Vazgeç", true);
 
         if (confirmClicked) {
             if (deleteTargetId < 0) {
@@ -638,11 +643,11 @@ void LeftPanel::renderPopups() {
                 deletePermanently(deleteTargetId);
             }
             ImGui::CloseCurrentPopup();
-        } else if (cancelClicked || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        } else if (cancelled) {
             ImGui::CloseCurrentPopup();
         }
 
-        ImGui::EndPopup();
+        Kui::DialogFrame::end();
     }
 }
 

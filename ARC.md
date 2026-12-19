@@ -32,6 +32,9 @@ Modüllerin ayrıntılı kullanım belgeleri için [README](README.md) ve
 | 2½ | `kivilcim-depth` | Eklenti: Fiziksel Katman motoru — tek görüntüden derinlik tahmini, izohips çıkarma, izohips/alanlardan derinlik üretme. UI içermez. |
 | 2½ | `kivilcim-lighting` | Eklenti: Sanal ışıklandırma — derinlikten normal, dağınık + parlama, derinlikten düşen gölgeler (`Klight`). UI içermez. |
 | 2 | `kivilcim-graphics` | Sahne, ray tracer/renderer, shader, parçacık sistemi, CUDA–OpenGL texture köprüsü. |
+| 2½ | `kivilcim-nodegraph` | Düğüm grafiği (`Knode`): shader düğümlerini bağlayarak materyal üretir; grafik CUDA'ya çevrilip çalışırken NVRTC ile derlenir. Bağlamlar: önizleme, görsel katmanı, 3D yüzey. UI içermez. |
+| 2 | `kivilcim-script` | Kıvılcım betik dili (`Kscript`): sözcük ayırıcı, ayrıştırıcı, denetleyici, öneri, yorumlayıcı. Saf C++; görüntü işlemleri soyut `ImageBackend` üzerinden. |
+| 2½ | `kivilcim-headless` | Başsız motor (`Kheadless`): betikleri arayüzsüz çalıştırır; CUDA arka ucu (`EngineFactory`) + `KivilcimHeadless` komut satırı. |
 | 3 | `kivilcim-ui` | ImGui tabanlı **Sırça** arayüzü ve ana uygulama (`CudaVisionEngine`). Opsiyoneldir. |
 | — | `kivilcim-test` | Arayüzden bağımsız benchmark ve test hedefleri. |
 
@@ -80,12 +83,33 @@ CudaVisionEngine/
 │   │   └── SceneDescription.h  # IO ve Graphics arasında ortak sahne planı
 │   └── src/Cuda/
 │
-├── kivilcim-utility/           # Kutil: ROI, seçim maskesi, tuval dönüşümü
+├── kivilcim-utility/           # Kutil: ROI, seçim maskesi, tuval dönüşümü, metin rasterleştirme
 │   ├── include/Roi/            # RoiRect.h, RoiPolygon.h, LiveWire.h (manyetik kement yol bulucu)
 │   ├── include/Mask/           # SelectionShape.h (normalize şekil + işlem), SelectionMask.h (GPU maske)
 │   ├── include/Transform/      # CanvasTransform.h (ekran ↔ görüntü ↔ normalize ↔ kaynak)
 │   ├── include/Paint/          # BrushStroke.h (GPU fırça / silgi vuruşu)
-│   └── src/Roi/, src/Mask/ (SelectionMask.cu, MaskMath.cuh), src/Transform/, src/Paint/ (BrushStroke.cu, PaintMath.cuh)
+│   ├── include/Text/           # TextStyle.h, FontCatalog.h, TextRasterizer.h (CPU metin, stb_truetype)
+│   └── src/Roi/, src/Mask/ (SelectionMask.cu, MaskMath.cuh), src/Transform/, src/Paint/ (BrushStroke.cu, PaintMath.cuh),
+│       src/Text/ (FontCatalog.cpp, TextRasterizer.cpp, imstb_truetype.h: modülün kendi kopyası)
+│
+├── kivilcim-script/            # Kscript: Betik dili (GPU'suz)
+│   ├── include/Script/         # ScriptTypes.h (türler), ScriptValues.h (metin / ışık / maske / fiziksel), CommandRegistry.h, Lexer.h, Ast.h,
+│   │                           # Parser.h, Analyzer.h, Completion.h, Interpreter.h (ImageBackend)
+│   └── src/Script/
+│
+├── kivilcim-headless/          # Kheadless: Başsız motor
+│   ├── include/Headless/       # CudaImageBackend.h (EngineFactory), MaskRaster.h (betik maskesi), ScriptRunner.h
+│   └── src/Headless/, src/main.cpp (KivilcimHeadless)
+│
+├── kivilcim-nodegraph/         # Knode: Düğüm grafiği / materyal (eklenti)
+│   ├── include/Graph/          # NodeTypes.h (port türleri, bağlam), NodeGraph.h (düğüm, bağlantı, tür / döngü denetimi)
+│   ├── include/Catalog/        # NodeCatalog.h (Türkçe karaktersiz kimlikler, iki dilli adlar, CUDA şablonları)
+│   ├── include/Codegen/        # MaterialCodegen.h (grafik → CUDA; parametre tamponu, prob)
+│   ├── include/Io/             # MaterialFile.h (.kvlcm-materyal)
+│   ├── include/Runtime/        # NvrtcCompiler.h, MaterialProgram.h (sürücü API), MaterialCompiler.h (arka plan + önbellek)
+│   ├── kernels/                # KnodeLibrary.cuh (kn_ düğüm fonksiyonları), KnodeKernels.cuh (bağlam çekirdekleri)
+│   ├── cmake/EmbedSources.cmake  # kernels/ → programa gömülü bayt dizileri
+│   └── src/ (aynı alt yapı)
 │
 ├── kivilcim-lighting/          # Klight: Sanal ışıklandırma (eklenti)
 │   ├── include/Lighting/       # LightTypes.h (ışık ve katman ayarları), LightingRenderer.h (GPU)
@@ -102,6 +126,7 @@ CudaVisionEngine/
 │   │   ├── StbImageSource.h, StbImageTarget.h
 │   │   ├── GlfwWindowTarget.h, GlfwInteropTarget.h # Pencere / PBO adaptörleri
 │   │   ├── NetworkStream.h
+│   │   ├── Export/             # ImageExporter.h (Kio: PNG/JPEG/BMP/TGA/PDF/PPTX/ODP yazıcıları)
 │   │   ├── Video/              # Demuxer.h (FFmpeg), NvDecoder.h (NVDEC)
 │   │   ├── kvlcm/              # KvlcmSceneParser.h, MaterialLoader.h, ObjLoader.h
 │   │   └── nv_sdk_interface/   # NVIDIA Video Codec SDK başlıkları (dokunulmaz)
@@ -137,13 +162,14 @@ CudaVisionEngine/
 │   │   ├── Workspace.h, WorkspaceTopPanel.h, CanvasPanel.h   # Düzenleme (çalışma alanı) modu
 │   │   ├── PreferencesPanel.h
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h
-│   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman); tuval araçları: SelectionTool, CropTool,
+│   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman), LightingEditor.h, NodeGraphEditor.h (Materyal grafiği);
+│   │   │                       # tuval araçları: SelectionTool, CropTool,
 │   │   │                       # TextTool, MagneticLassoTool
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
 │   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, ProjectStore.h (çalışma alanı kaydı)
 │   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h, WorkspaceHistory.h,
 │   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
-│   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h + TextRasterizer.h (metin katmanı),
+│   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h (metin katmanı; çizici Kutil'de),
 │   │   │                       # ClipboardPipeline.h (kopyala / kes / yapıştır / taşı), MagneticLassoPipeline.h
 │   │   ├── Theme/              # SircaTheme.h: fontlar, açık/koyu palet, stil profilleri
 │   │   ├── AssetsManager/      # IconManager.h, IconAtlasLayout.h (üretilmiş)
@@ -168,7 +194,11 @@ CudaVisionEngine/
 | `kivilcim-lighting` | STATIC | `kivilcim-core`, `CUDA::cudart` |
 | `kivilcim-io` | STATIC | `kivilcim-core`, `glfw`, `OpenGL::GL`, `CUDA::cuda_driver`, `nvcuvid`, FFmpeg |
 | `kivilcim-graphics` | STATIC | `kivilcim-vision`, `kivilcim-io`, `OpenGL::GL`, `glfw` |
-| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, depth, lighting, io, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları |
+| `kivilcim-nodegraph` | STATIC | `kivilcim-core`, `CUDA::cudart` (public); `CUDA::cuda_driver`, `CUDA::nvrtc` (private) |
+| `kivilcim-script` | STATIC | — (saf C++) |
+| `kivilcim-headless` | STATIC | `kivilcim-script`, `kivilcim-core`, `kivilcim-utility`, `kivilcim-vision`, `kivilcim-depth`, `kivilcim-lighting`, `kivilcim-io`, `CUDA::cudart` |
+| `KivilcimHeadless` | EXE (`kivilcim-headless/`) | `kivilcim-headless` (Windows: `shell32`) |
+| `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, depth, lighting, nodegraph, io, script, headless, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları (ImGuiColorTextEdit, imgui-node-editor dahil) |
 | `kivilcim-benchmark` | EXE (`kivilcim-test/`) | `kivilcim-vision`, `kivilcim-io`, `CUDA::cudart` |
 
 ```text
@@ -178,9 +208,13 @@ kivilcim-core
 ├── kivilcim-io
 ├── kivilcim-graphics  (→ vision, io)
 ├── kivilcim-depth     (→ utility, vision)
-└── kivilcim-lighting  (→ core; derinliği UI'dan alır)
+├── kivilcim-lighting  (→ core; derinliği UI'dan alır)
+└── kivilcim-nodegraph (→ core; NVRTC)
 
-kivilcim-ui   → core + utility + depth + lighting + vision + io + graphics
+kivilcim-script   (bağımsız, saf C++)
+kivilcim-headless → script + core + utility + vision + depth + lighting + io
+
+kivilcim-ui   → core + utility + depth + lighting + nodegraph + vision + io + graphics + script + headless
 kivilcim-test → ihtiyaç duyduğu alt modüller (UI'a bağlanmaz)
 ```
 
@@ -320,7 +354,12 @@ kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmışt�
 ### Pencere akışı: başlangıç ekranı, çalışma alanı, çentik
 
 - Başlangıç ekranı uygulamanın ana GLFW penceresidir; çalışma alanı ImGui'nin
-  açtığı ikinci bir işletim sistemi penceresidir (`NoAutoMerge`).
+  açtığı ikinci bir işletim sistemi penceresidir (`NoAutoMerge`). Ana pencere
+  gizli oluşturulur, birincil ekranın çalışma alanına ortalanıp gösterilir
+  (`GlfwInteropTarget::centerOnPrimaryMonitor`).
+- Proje kartlarında hover `IsWindowHovered(AllowWhenBlockedByActiveItem)` ile
+  ölçülür: düz `IsWindowHovered` fareye basılıyken false döndüğü için kart
+  sönüyor, şerit butonları tıklama bırakılmadan kayboluyordu.
 - Proje açılınca ana pencere gizlenir (`MainUI::hideStartScreen`) ve yerine
   `NotchPanel` (`w_NotchPanel`) gelir: çalışma alanının bulunduğu ekranın üst
   ortasına yapışık, alt köşeleri yuvarlak, her zaman üstte, görev çubuğunda
@@ -399,6 +438,14 @@ kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmışt�
   `ToolboxUI::toolButton()` ile çizilir.
 
 ### Tema ve tipografi
+
+Ortak kontroller `Kui::SircaWidgets`'tadır; panellerde düz ImGui kaydırıcısı /
+onay kutusu yerine bunlar kullanılır: `slider` / `sliderInt` / `percentSlider` /
+`propertySlider` (ince ray + vurgu dolgusu + tutamak, sabit genişlikte değer
+kutusu; rayda çift tık varsayılan, kutuda sürükleme ince ayar, çift tık klavye
+girişi; aralık sıfırı içeriyorsa dolgu sıfırdan), `verticalSlider` (ölçekli
+dikey) ve `toggle` (kayan anahtar). Renkler `GetColorU32` ile alınır; devre dışı
+blokta soluklaşır.
 
 Renk, font ve stil ölçüleri `Kui::SircaTheme` içinde toplanır. Paneller sabit
 renk (`IM_COL32(...)`, `ImVec4(...)`) yazmaz; `SircaTheme::palette()` alanlarını
@@ -515,6 +562,32 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   geri yüklenir; görsel boyutu değiştiyse piksel katmanları ölçeklenir,
   fiziksel katman boyutu uymazsa yüklenmez.
 
+### Farklı kaydet ve Dışa aktar
+
+- `Kui::DialogFrame` Sırça stil imzasıdır ve tüm Sırça pencereleri onu kullanır
+  (Welcome'ın sağ paneli ve açılır pencereleri, Ayarlar, Farklı kaydet, Dışa aktar;
+  Sanal Işık ve Fiziksel Katman editörleri bölüm başlıklarını):
+  - zemin `drawBackdrop`: likit shader + tema örtüsü + kenar; doku tüm
+    pencerelerde ortaktır ve karede bir kez akar (`releaseBackdrop` kapanışta),
+  - başlık: vurgu renkli ikon rozeti + başlık + açıklama (+ isteğe bağlı kapat),
+  - `sectionHeader`: vurgu renkli bölüm başlığı + ince çizgi; `fieldLabel`: soluk
+    küçük alan etiketi,
+  - `segmented` hap seçici (Ayarlar'ın sekmeleri de budur), `preview`,
+  - alt çubuk: bilgi metni + Vazgeç + vurgu (veya `destructive` ile tehlike)
+    butonu; Enter onaylar, Esc vazgeçer.
+  Modallar çalışma alanı penceresinin ortasında, arkayı karartarak açılır.
+- Farklı kaydet (`SaveAsDialog`, `ExclusiveEditor::SAVE_AS_DIALOG`): ad, konum
+  (`FileDialogs::pickFolder`), "kopyayla devam et". Kopya yeni kimlikle kaydedilip
+  kütüphaneye eklenir.
+- Dışa aktar (`ExportDialog`, `ExclusiveEditor::EXPORT_SETTINGS`): görsel (PNG,
+  JPEG, BMP, TGA) ve belge / sunum (PDF, PPTX, ODP) formatları, kalite,
+  şeffaflık, ölçek (%25-%200) veya özel boyut. `Kio::ImageExporter`
+  (kivilcim-io, `Export/`; arayüzden bağımsız, başsız motor da kullanır) birleşimi
+  kırpar, sRGB yeniden örnekler, dosyayı yazar. PDF tek sayfa (JPEG gömülü);
+  PPTX / ODP tek slaytlık sunum (slayt dpi'ye göre, 1-56 inç; şeffaflık varsa
+  PNG, yoksa JPEG gömülü), paket sıkıştırmasız ZIP. ODP'de `styles.xml`
+  `office:styles` içermezse Impress sayfa boyutunu yok sayar.
+
 ### Tuval
 
 - Tuval kenarsızdır ve çalışma alanının tamamını kaplar; zemin çalışma alanı
@@ -536,8 +609,15 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   gizliyse Katmanlar sütunun tamamını kullanır. Görünürlük oturum boyunca tutulur.
 - Özellikler paneli aktif aracın seçeneklerini büyük haliyle gösterir. Fırça,
   metin ve şekilde ortada büyük renk çarkı (`ColorPicker`, alfa çubuğu =
-  opaklık), yanında dikey kaydırıcılar (boyut, sertlik / opaklık / kalınlık),
-  altında hazır renkler ve mod butonları. Seçim ve kırpmada bar seçenekleri
+  opaklık), yanında ölçekli dikey kaydırıcılar (boyut, sertlik / opaklık /
+  kalınlık, metinde harf aralığı), altında hazır renkler ve mod butonları.
+  Ölçekli kaydırıcı özel çizilir (değer etiketi, ölçek çizgileri, ray + dolgu +
+  tutamak); `StageColumns` onları çarkla aynı üst kenara ve yüksekliğe oturtup
+  kalan genişliğe eşit dağıtır. Sürükle / tekerlek, çift tık varsayılan;
+  boyutlarda logaritmik ölçek.
+- Yatay barlarda öğeler arası `ImGui::SameLine` yerine `ToolboxUI::barNext()`
+  kullanılır: ImGui farklı FramePadding'li öğeleri taban çizgisine göre
+  hizalayıp sonrakileri aşağı kaydırır; barNext her öğeyi satırın üst kenarına koyar. Seçim ve kırpmada bar seçenekleri
   ve eylem butonları. Bar ile panel aynı `Kdata` bağlamını düzenler.
 
 ### Fırça ve silgi
@@ -560,18 +640,38 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 ### Metin katmanı
 
 - `LayerType::TEXT` katmanı düzenlenebilir içeriği `Kdata::TextContent`'te
-  taşır (metin, normalize çapa, proje pikseli boyut, renk, hizalama, kalın /
-  italik). Piksel hali `Kui::TextPipeline` tarafından içerik değişince CPU'da
-  rasterleştirilir (`TextRasterizer`: ImGui'nin stb_truetype'ı, Inter Regular /
-  SemiBold / Italic / SemiBoldItalic) ve `LayerStack::replacePixels` ile yeni
-  tampona yüklenir. Hangi tamponun hangi içerik için üretildiği hatırlanır:
+  taşır: metin, normalize çapa ve `Kdata::TextStyle` (= `Kutil::TextStyle`; font ailesi, boyut, renk,
+  hizalama, kalın / italik / altı / üstü çizili, harf ve satır aralığı, dış
+  çizgi, gölge). Metin aracı bağlamı da aynı `TextStyle`'ı tutar; düzenlenen
+  katmana bütün olarak kopyalanır. Piksel hali `Kui::TextPipeline` tarafından
+  içerik değişince CPU'da rasterleştirilir (`Kutil::TextRasterizer`; utility'de
+  olduğu için betik ve başsız motor da kullanır; stb_truetype'ın modüle ait kopyası): dolgu kapsaması → kontur (Öklid uzaklık dönüşümüyle
+  genişletme) → gölge (kaydırma + üç kutu bulanıklığı), alttan üste birleştirilir.
+  Ailenin kalın / italik yüzü yoksa kalınlaştırma / eğme ile üretilir. Sonuç
+  `LayerStack::replacePixels` ile yeni tampona yüklenir.
+- `Kutil::FontCatalog` fontları ilk kullanımda tarar (gömülü Inter başta; Windows'ta
+  %WINDIR%\Fonts ve kullanıcı fontları, diğerlerinde /usr/share/fonts vb.).
+  Dosyanın yalnızca tablo dizini ile `name` / `OS/2` / `head` tabloları okunur;
+  yüzler tipografik aile adına göre gruplanır, her biçim için ağırlığı ve
+  genişliği en yakın yüz seçilir. Katman ailenin adını saklar; makinede yoksa
+  Inter ile çizilir. Inter `lib-assets/` altında, `FontCatalog::setAssetRoot`
+  köküne (varsayılan çalışma klasörü) göredir; başsız motor betik klasörüne
+  geçmeden önce kökü sabitler. Hangi tamponun hangi içerik için üretildiği hatırlanır:
   geri al / yinele sonrası yeniden çizilmez (yinele dalı korunur).
 - Rasterleştirici UI'dadır: font kaynağı ImGui ile gelir; utility'ye font
   bağımlılığı eklenmez.
-- Metin aracı: boş yere tıklama `LAYER_ADD_TEXT` ile yeni katman açar ve yazı
-  alanını odaklar; metne tıklama düzenler, sürükleme taşır. Esc / "Bitti" /
-  boş yere tıklama bitirir; boş metin katmanı silinir. Metin Bar ve Özellikler
-  düzenlenen katmana uygulanır. Kayıt: `L_TEXT` ve `L_TEXT_CONTENT` (kaçışlı).
+- Nokta ve kutu metni: `TextContent::boxWidth` 0 ise nokta metnidir (x hizalamaya
+  göre çapa); > 0 ise kutu metnidir (x sol kenar, satırlar sözcük sözcük sarılır,
+  sığmayan sözcük harften bölünür, hizalama kutu içindedir). Kayıt: `L_TEXT_BOX`.
+- Metin aracı: boş yerde imleçte yazının boyunda önizleme çizgisi görünür;
+  tıklama nokta metni, sürükleme kutu metni açar (`LAYER_ADD_TEXT`,
+  `TextEditData::pendingBoxWidth`). Metne tıklama düzenler, sürükleme taşır.
+  Düzenlenen metnin tutamakları: sol / sağ kenar kutu genişliği (nokta metni
+  kutuya dönüşür), köşeler yazı boyutunu karşı köşe sabit kalacak şekilde
+  orantılı ölçekler. Esc / "Bitti" bitirir; düzenlerken boş yere tıklama bitirip
+  orada yeni metin açar; boş metin katmanı silinir. Metin Bar ve Özellikler
+  düzenlenen katmana uygulanır. Kayıt: `L_TEXT`, `L_TEXT_STYLE`, `L_TEXT_FONT`
+  ve `L_TEXT_CONTENT` (kaçışlı).
 
 ### Pano ve taşıma
 
@@ -628,6 +728,148 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   tamamı ve çerçeve görünür; tutamaklar, taşıma, oran kilidi, Enter / Esc.
   Düzen › Kırpmayı kaldır ile geri alınır.
 
+### Betik dili ve başsız motor (kivilcim-script, kivilcim-headless)
+
+- Dosya uzantısı `.kvlcm-betik`. Sözdizimi:
+  - Atama `ad = ifade`; türlü bildirim `tür ad = ifade`; yorum `#`; deyimler satır sonu veya `;` ile ayrılır.
+  - Türler (çalışma alanının katmanları): `resim` / `image`, `metin` / `text`, `fiziksel` / `depth`,
+    `ışık` (`isik`) / `light`, `maske` / `mask`, `sayi` / `number`, `yazi` / `string`. Tür sözcükleri
+    bağlamsaldır: yalnızca `tür ad =` kalıbında türdür. Fiziksel katman resim beklenen yere (ör.
+    `harmanla`) gri harita olarak, yazı metin beklenen yere metin katmanı olarak geçer.
+  - İşlem `islem ad(p1, p2) { … }` (İngilizce `function`); tanımdan önce çağrılabilir, kendini
+    çağıramaz, iç içe tanımlanamaz. Parametreler başvurudur: işlem çağıranın resmini değiştirir.
+  - Döngü `her resim : dizin { … }` (İngilizce `for image : folder { … }`); kaynak klasör yoludur, içindeki png / jpg / bmp / tga ada göre işlenir.
+  - Zincir `foto.parlak(0.1).kontrast(1.2)` alt satırdan `.` ile sürebilir. Yöntemler hedefin
+    türüne göre seçilir (`renk`: metin ve ışıkta ayrı komutlardır). Resim, metin, ışık ve fiziksel
+    katman yerinde değişir; analizler (`kenarBul`, `sobelX/Y`, `hareket`) yeni resim,
+    `mesafeHarita` fiziksel katman döndürür. Maske işlemleri (`topla`, `eksilt`, `ortak`, `ters`,
+    `yumusak`) yeni maske döndürür. `b = a` değişebilir değerin kopyasını alır.
+  - Maske: `kutu` / `elips` / `serbest(x1, y1, …)` (normalize, sol üst orijin). Ayar ve filtrelerin
+    isteğe bağlı son argümanıdır; aradaki isteğe bağlı sayılar atlanabilir (`beyazDenge(25, m)`).
+  - Metin: `metin y = "MERHABA"`, `konum`, `boyut` (resim pikseli), `font`, `renk` (0-255), `kalin`,
+    `italik`, `hiza`, `genislik`, `kontur`, `golge`; `foto.ekle(y)` resme çizer.
+  - Işık: `nokta(x, y)`, `paralel(azimut, açı)`, `spot(x, y, hedefX, hedefY)`; `renk`, `guc`,
+    `yukseklik`, `erisim`, `koni`. `foto.yak(fiziksel, ışık…).ortam(x).golge(x)`: `ortam` ve `golge`
+    yalnızca bu zincirde geçerlidir ve tek ışıklandırmanın ayarı olarak toplanır.
+  - Fiziksel katman: `oku("x.kdepth")` (kayıtlı katman), `foto.mesafeHarita()` (tahmin);
+    `.hat(seviye, x1, y1, …)` izohips, `.alan(seviye, x1, y1, …)` sabit derinlikli alan ekler.
+- Her komutun Türkçe ve İngilizce adı vardır (`CommandRegistry`; hedef türü, değişken sayıda
+  parametre ve `bind` ile argüman bağlama orada); ayrıştırıcı ikisini de kabul eder. Türkçe adlarda ç ğ ı ö ş ü İ kullanılmaz (istisna: kullanıcının seçtiği `ışık` türü; `isik` de geçerli). Öneri ve üretilen kodun dili Ayarlar › Genel › Betik'tedir (`PreferenceData::scriptLanguage`).
+- `Analyzer` tanımsız değişken / bilinmeyen komut (en yakın komutu önerir) / bildirilen tür /
+  argüman sayısı ve türü / yöntemin hangi türe ait olduğu / işlem çağrıları / `ortam`-`golge`
+  zinciri / nokta listeleri denetler; mesajlar Türkçedir. `Completion` önerileri hedefin türüne göre
+  süzer (önceki satırdan süren zincirler dahil), satır başında tür sözcüklerini ve `islem` kalıbını önerir.
+- `Interpreter` değerleri paylaşımlı tutar: resim tutamaçları son başvuru gidince `ImageBackend`'e
+  bırakılır; metin / ışık / fiziksel tanımları (`ScriptValues.h`) yerinde değişir, maske ağacı
+  değişmezdir. Türü çalışırken belli olan hedefte (işlem parametresi) yöntem gerçek türe göre seçilir.
+  `kaydet(hedef)` hedef uzantısızsa klasördür, dosya kaynağın adıyla yazılır.
+- `Kheadless::CudaImageBackend` ayarları çalışma alanıyla aynı anlamda uygular (`AdjustmentPipeline::applyAdjustment` ile birebir: RGB / HSV seçimi, gama tersi, beyaz dengesi ölçeği). İkisinden biri değişirse diğeri de güncellenmelidir. Kırpma, ölçek ve harmanlama CPU'dadır; kayıt `Kio::ImageExporter` ile.
+  - Maskeli komut kopyada çalışır, `MaskRaster` (CPU, 4×4 örnek, üç geçişli kutu yumuşatma)
+    kapsamasıyla özgüne karışır.
+  - Metin `Kutil::TextRasterizer` ile çizilir (font boyutu resim pikseli).
+  - Fiziksel katman `Kdepth::DepthLayerDocument` ile kurulur: `.kdepth` dosyası başlığındaki
+    çalışma boyutunda açılır ya da resimden tahmin edilir; betikteki hatlar `applyContourEdit`
+    (yoldaki hatlar itilir), alanlar `rebuild` ile eklenir.
+  - Işıklandırma `Klight::LightingRenderer` + `OperationWrapper::applyLightingRgba` (çalışma
+    alanıyla aynı birleştirme).
+- Komut satırı: `KivilcimHeadless betik.kvlcm-betik [--en]`. Göreli yollar betiğin klasörüne göre çözülür.
+- Arayüz: Araçlar › Betik düzenleyici `QuickScriptPanel`'i Özellikler'in yerinde açar (`WorkspaceLayout`: sütun 600 px, panel yüksekliğin ~%66'sı, Katmanlar en az 200 px).
+  - Editör ImGuiColorTextEdit'tir (`include/ImGUI/extras`, MIT); iki Kıvılcım eki işaretlidir: `GetCursorScreenPosition` ve geri alınabilir `ReplaceSelection`. Döngü, işlem ve tür sözcükleri anahtar kelime rengindedir.
+  - Kullanıcı yazmadıkça betik `ScriptGenerator` ile çalışma alanını izler; düzenleme yoksa editör
+    boştur. Üretilen betik: düzenlemeler `islem duzenle(foto) { … }` bloğunda (arka plan ayarları,
+    maskeli ayarlar maske değişkeniyle, katmanlar alttan üste türlü değişkenlerle; fiziksel katman
+    kayıtlı projede `oku(.kdepth)`, değilse `mesafeHarita()`), ardından projenin görseline uygulanıp
+    kaydedilir; klasör döngüsü yorum satırıdır. Karşılığı olmayanlar (piksel katmanları, bazı biçim
+    ayarları) "Notlar"da yazılır.
+  - Çalıştır, betiği arka plan iş parçacığında `ScriptRunner::runSource` ile yürütür; çalışma klasörünü değiştirmez.
+
+### Düğüm grafiği / materyal (kivilcim-nodegraph)
+
+- Shader düğümleri bağlanarak materyal üretilir (Unity Shader Graph benzeri). Bağlantılar
+  türlüdür: sayı, vektör, renk (`float3`). Sayı vektöre / renge bağlanabilir (üç bileşene
+  kopyalanır), vektör ↔ renk serbesttir, vektör sayıya bağlanamaz. Bir girişe tek bağlantı
+  girer; döngü kurulamaz (`NodeGraph::connect` denetler). Tek materyal çıkışı vardır
+  (`cikis`: temel renk, ışıma, opaklık) ve silinemez.
+- Düğüm kimlikleri ve port adları Türkçe karaktersizdir (`tronIzgara`, `karistir`);
+  arayüz adı dile göredir (`NodeDefinition::name`). Katalogda her düğümün CUDA şablonu
+  vardır (`{i0}` girişler, `{o0}` çıkışlar).
+- Cihaz kütüphanesi `kernels/KnodeLibrary.cuh`: `kn_` önekli saf fonksiyonlar
+  (Shaders.cuh'taki `s…` efektlerinin girdiyi değiştirmeyen, zincirlenebilir hali).
+  NVRTC ve nvcc ortaktır: sistem başlıkları `#ifndef __CUDACC_RTC__` içindedir
+  (graphics'teki `Shaders.cuh` / `ElementaryNodes.h` de aynı kurala uyar).
+- `MaterialCodegen` grafiği topolojik sırayla `knodeEvaluate` fonksiyonuna çevirir.
+  Bağlantısız girişler parametre tamponundan okunur: **değer değişince yeniden derleme
+  yoktur**, yalnızca yapı (düğüm / bağlantı) değişince. Kaynak yalnızca yapıya bağlıdır
+  (ad ve konumlar girmez); önbellek anahtarı kaynağın özetidir. Prob
+  (`probeId(düğüm, çıkış)`) herhangi bir çıkışın değerini döndürür: düğüm önizlemeleri
+  ek derleme gerektirmez.
+- Bağlam çekirdekleri (`KnodeKernels.cuh`): `knodePreview` (küre / küp / düzlem, piksel başına 4 örnekle yumuşak kenar, üst satır
+  önce), `knodeImage` (görsel katmanı; RGBA ve derinlik satır 0 alt kenar, ışık
+  uygulanmaz, opaklık kadar karışır), `knodeSurface` (3D G-tamponu: `KnodeSurface` dizisi).
+  Her bağlam `KnodeSurface`'in bütün alanlarını doldurur; anlamı olmayan girdi
+  varsayılan verir.
+- Derleme: `NvrtcCompiler` cihaz mimarisine CUBIN üretir; NVRTC mimariyi tanımıyorsa
+  PTX'e düşer. NVRTC dinamik bağlıdır (`CUDA::nvrtc`): `nvrtc_static` /MT (statik CRT) ile derlendiği için /MD projeyle bağlanamaz. DLL'ler `knode_copy_runtime(hedef)` ile programın yanına kopyalanır.
+  `MaterialCompiler` NVRTC'yi işçi iş parçacığında çalıştırır (yalnızca en son istek),
+  modülü ana iş parçacığında yükler, derleme sürerken son başarılı materyali kullanır;
+  en çok 16 program önbellekte.
+- Editör (UI): Araçlar › Materyal grafiği `Kui::NodeGraphEditor`'ı açar
+  (`ExclusiveEditor::NODE_GRAPH`). Solda arama kutulu düğüm kütüphanesi (tıklanan düğüm
+  görünümün ortasına), ortada imgui-node-editor tuvali (`include/ImGUI/extras/node-editor`,
+  thedmd, MIT, develop dalı; sağ tık: aramalı ekleme menüsü, Del: sil, F: sığdır), sağda
+  canlı önizleme (küre / küp / düzlem, dama zemin) ve seçili düğümün girişleri (bağlı
+  girişte kaynağın adı), seçim yoksa materyal adı ve kullanım yeri; altta durum.
+  - Kimlikler: düğüm = `Node::id`, pin = düğüm × 64 + (çıkış ? 32 : 0) + port, bağlantı =
+    hedef düğüm × 64 + giriş + 1 (bir girişe tek bağlantı).
+  - Yeni bağlantı grafiğin bir kopyasında denenir; tür / döngü hatası imlecin yanında
+    gösterilir ve bağlantı reddedilir. Çıkış düğümü silinemez.
+  - Düğüm konumları editörde değil grafikte tutulur (`Config::SettingsName = nullptr`):
+    her kare çizilen düğümlerin konumu grafiğe geri yazılır, kayıt dosyası onları taşır.
+  - Her düğümün başlığında ilk çıkışının önizlemesi (prob) çizilir: düğümler 160×160
+    yuvalarla tek bir düşey şerit dokusunda (`CudaDynamicTexture`), tek eşitlemeyle.
+    Derleme sürerken yeni düğümün önizlemesi derlenince görünür.
+  - Kaydedilmemiş değişiklikte yeni / aç / kapat önce sorar (Kaydet / Kaydetme / Vazgeç).
+- Dosya `.kvlcm-materyal` (satır tabanlı): `MATERIAL 1`, `NAME`, `CONTEXT
+  yuzey|gorsel|arayuz`, `NODE kimlik tür x y`, `VALUE kimlik port değerler`,
+  `LINK kaynak çıkış hedef giriş`, `EXPOSE kimlik port` (dışarı açık giriş). Varsayılan
+  değerler yazılmaz; bilinmeyen satır ve türler uyarıyla atlanır.
+
+### Materyal katmanı (LayerType::MATERIAL)
+
+- Materyal görüntüye `LayerType::MATERIAL` katmanı olarak uygulanır:
+  `Kdata::Layer::material` (`MaterialLayerSettings`). Katman grafiğin **kopyasını**
+  taşır (`graphText`, .kvlcm-materyal metni) ve dosya yolunu (`filePath`) hatırlar:
+  dosya silinse de proje açılır; dosya değişince Özellikler panelinde "Dosyadan
+  güncelle" görünür (yaklaşık saniyede bir karşılaştırılır).
+- Oluşturma: Araçlar › Oluştur › Materyal katmanı... (dosya seçilir) veya Materyal
+  grafiği penceresinde "Katman olarak uygula". İstek `NodeGraphContext` üzerinden
+  gelir, `MainUI::createMaterialLayer` karşılar: aktif seçim (ve yumuşatması) maske olur;
+  fiziksel katman varsa izdüşüm derinliğe sarılıdır (ilk fiziksel katman).
+- Maske: seçim şekilleri (`maskShapes`, `maskFeather`; ayar maskeleriyle aynı biçim).
+  Boşsa materyal tüm görüntüyü kaplar.
+- İzdüşüm: düz veya fiziksel katmanın derinliğine sarılı (`relief` kabartma). Desen
+  görüntü merkezine göre ölçeklenir, döndürülür (derece; çekirdeğe radyan), kaydırılır.
+  `time` zamana bağlı düğümlerin sabit anıdır.
+- Dışarı açık değerler: grafikte bir girişin sağ tık menüsündeki "Dışarı aç" girişi
+  işaretler (`NodeGraph::setExposed`, dosyada `EXPOSE`). Katman yalnızca bu girişler için
+  değer tutar (`MaterialValue`: düğüm, port adı, xyz); Özellikler panelinde düzenlenir.
+  Grafik değişince artık dışarı açık olmayan değerler atılır. Değer değişimi derleme
+  gerektirmez.
+- `Kui::MaterialPipeline`: katman başına grafiği ayrıştırır, değerleri uygular, kendi
+  `MaterialCompiler`'ıyla derler (yapı değişmedikçe derlemez). update() her kare: sonucu
+  etkileyen özet (değerler, yapı, etkin program, maske, izdüşüm, derinlik revizyonu)
+  değişince `markContentChanged`. Birleştirmede (`AdjustmentPipeline`) o ana kadarki
+  birleşimden `knodeImageLayer` ile RGBA8 katman üretilir (alfa = materyal opaklığı ×
+  maske) ve katmanın opaklığı / karışım moduyla `compositeLayerRgba8` ile karışır.
+  Program henüz yoksa katman atlanır.
+- Katman satırı: renk geçişli küçük resim + materyal ikonu; çift tık / sağ tık
+  "Materyal grafiğini düzenle" editörü katmana bağlı açar ("Katmana uygula" kopyayı
+  günceller). Çoğaltılamaz, ayar eklenemez, taşınamaz / kopyalanamaz (pikseli yoktur).
+  Betiğe çevrilmez (not düşülür).
+- Kayıt (.kvlcm katman meta): `L_MAT_FILE`, `L_MAT_SETTINGS izdüşüm derinlikId kabartma
+  ölçek döndürme kaydırX kaydırY zaman`, `L_MAT_MASK` (ayar maskesi biçimi), `L_MAT_VALUE
+  düğüm port x y z`, `L_MAT_GRAPH` (tek satır; `\\` ve `\n` kaçışlı, ham satırdan okunur).
+
 ### Sanal Işık (kivilcim-lighting)
 
 - Araçlar › Oluştur › Sanal ışık veya ışık katmanına çift tık `Kui::LightingEditor`'ü
@@ -648,8 +890,12 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   çarpanı + parlama). Birleştirmede ışık katmanı o ana kadarki birleşimi
   (altındaki her şeyi) `applyLightingRgba` ile aydınlatır: c · gölgelendirme +
   parlama, "Etki" (opaklık) kadar. Fiziksel katman silinirse ışık etkisizleşir.
-- Gölge: ışık yönünde derinlik haritası üzerinde ışın yürütme (yumuşak
-  yükseklik alanı gölgesi, uzaklaştıkça büyüyen adım).
+- Yüzey: derinlik önce ayrılabilir Gauss ile yumuşatılır ("Yüzey yumuşatma",
+  sigma genişliğin en çok %1.2'si); fiziksel katmanın Laplace dolgusunun hat
+  üzerinde bıraktığı kırışıklar ve silüet sıçramaları ışıkta dalga / benek
+  yapmaz. Normal eğimi tanh ile sınırlanır (~63°).
+- Gölge: ışık yönünde yumuşatılmış yükseklik alanı üzerinde ışın yürütme
+  (yumuşak yükseklik alanı gölgesi, uzaklaştıkça büyüyen adım).
 - Kayıt: `L_LIGHT_DEPTH`, `L_LIGHTING`, `L_LIGHT_SOURCE` satırları; aydınlatma
   açılışta yeniden üretilir.
 
@@ -749,6 +995,9 @@ Yeni kod modülünün kısa namespace'i içinde yazılır:
 | vision | `Kvision` |
 | io | `Kio` |
 | graphics | `Kgraphics` |
+| nodegraph | `Knode` |
+| script | `Kscript` |
+| headless | `Kheadless` |
 | ui | `Kui` |
 | ui veri yapıları (`Data/`) | `Kdata` |
 | test | `Ktest` |

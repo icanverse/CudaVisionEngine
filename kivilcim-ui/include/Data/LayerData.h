@@ -14,7 +14,8 @@ namespace Kdata {
         TEXT = 1,      // Yazı katmanı
         ADJUSTMENT = 2, // Ayar katmanı (Parlaklık, Kontrast vb.)
         DEPTH = 3,      // Fiziksel katman: derinlik verisi, tuvalde çizilmez (Kdepth)
-        LIGHT = 4       // Işık katmanı: fiziksel katmanın derinliğiyle altındakileri aydınlatır (Klight)
+        LIGHT = 4,      // Işık katmanı: fiziksel katmanın derinliğiyle altındakileri aydınlatır (Klight)
+        MATERIAL = 5    // Materyal katmanı: materyal grafiğini (Knode) maskesi kadar altındakilere uygular
     };
 
     // Karışım Modları (Blend Modes)
@@ -53,8 +54,9 @@ namespace Kdata {
     // Metin katmanının içeriği (düzenlenebilir; piksel hali Kui::TextPipeline'da üretilir).
     struct TextContent {
         std::string text;
-        float x = 0.1f;                 // normalize çapa: hizalamaya göre sol / orta / sağ kenar
+        float x = 0.1f;                 // normalize çapa: hizalamaya göre sol / orta / sağ kenar (kutuda sol kenar)
         float y = 0.1f;                 // normalize çapa: ilk satırın üst kenarı
+        float boxWidth = 0.0f;          // > 0: kutu metni (normalize genişlik, x = sol kenar, satırlar sarılır)
         TextStyle style;
 
         // Son rasterleştirmenin normalize sınır kutusu (tuvalde seçme / düzenleme kutusu).
@@ -65,8 +67,45 @@ namespace Kdata {
         float boundsHeight = 0.0f;
 
         bool sameContent(const TextContent& other) const {
-            return text == other.text && x == other.x && y == other.y && style == other.style;
+            return text == other.text && x == other.x && y == other.y && boxWidth == other.boxWidth &&
+                   style == other.style;
         }
+    };
+
+    // Materyal katmanının dışarı açık bir girişine verilen değer.
+    struct MaterialValue {
+        int node = 0;
+        std::string input;              // NodeCatalog port kimliği
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+
+        bool operator==(const MaterialValue&) const = default;
+    };
+
+    enum class MaterialProjection { FLAT = 0, DEPTH = 1 };
+
+    // Materyal katmanı (LayerType::MATERIAL). Grafik dosyaya bağlıdır ve kopyası
+    // katmanda durur: dosya değişince güncelleme önerilir, dosya kaybolsa da katman
+    // çalışır. Maske ayar maskeleriyle aynı yapıdadır (boş: tüm resim).
+    struct MaterialLayerSettings {
+        std::string filePath;                         // UTF-8; boş: dosyasız
+        std::string graphText;                        // .kvlcm-materyal içeriği (gömülü kopya)
+        std::vector<MaterialValue> values;            // dışarı açık girişlerin katmandaki değerleri
+
+        std::vector<Kutil::SelectionShape> maskShapes;
+        float maskFeather = 0.0f;                     // kaynak pikseli
+
+        MaterialProjection projection = MaterialProjection::FLAT;
+        int depthLayerId = -1;                        // derinliğe sarılı: fiziksel katman
+        float relief = 0.06f;                         // derinlik 1 → görüntü genişliğinin bu kadarı
+        float scale = 1.0f;
+        float rotation = 0.0f;                        // derece
+        float offsetX = 0.0f;                         // görüntü boyutunun oranı
+        float offsetY = 0.0f;
+        float time = 0.0f;                            // zaman düğümünün değeri (saniye)
+
+        bool operator==(const MaterialLayerSettings&) const = default;
     };
 
     struct Layer {
@@ -98,6 +137,9 @@ namespace Kdata {
         // Yalnızca LIGHT katmanında anlamlıdır: ışıklar ve derinliğin alındığı fiziksel katman.
         Klight::LightingSettings lighting;
         int lightDepthLayerId = -1;
+
+        // Yalnızca MATERIAL katmanında anlamlıdır.
+        MaterialLayerSettings material;
     };
 
     struct LayerData {
@@ -112,4 +154,4 @@ namespace Kdata {
             return activeLayerIndex >= 0 && activeLayerIndex < layers.size();
         }
     };
-}
+}

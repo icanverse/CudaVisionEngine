@@ -1,7 +1,8 @@
 #include "../include/PreferencesPanel.h"
+#include "Theme/SircaWidgets.h"
 #include "imgui.h"
 
-#include "../../kivilcim-graphics/include/Shaders/LiquidShader.cuh"
+#include "Dialogs/DialogFrame.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
@@ -24,16 +25,9 @@ namespace Kivilcim {
 
             constexpr float LABEL_COLUMN = 190.0f;
 
-            // Bölüm başlığı: vurgu renginde, altında ince çizgi.
+            // Bölüm başlığı: Sırça imzasındaki vurgu renkli başlık.
             void sectionHeader(const char* title) {
-                ImGui::Dummy(ImVec2(0.0f, 6.0f));
-                Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
-                ImGui::PushStyleColor(ImGuiCol_Text, Kui::SircaTheme::palette().accent);
-                ImGui::TextUnformatted(title);
-                ImGui::PopStyleColor();
-                Kui::SircaTheme::popFont();
-                ImGui::Separator();
-                ImGui::Dummy(ImVec2(0.0f, 4.0f));
+                Kui::DialogFrame::sectionHeader(title);
             }
 
             // Sol sütunda ikincil renkte etiket; değer aynı satırda sağ sütundan başlar.
@@ -60,27 +54,13 @@ namespace Kivilcim {
 
         } // namespace
 
-        PreferencesPanel::PreferencesPanel() {
-            // Shader dokusu pencere ilk açıldığında oluşturulur.
-            bgShaderTexture = nullptr;
-            flowTime = 0.0f;
-        }
-
-        PreferencesPanel::~PreferencesPanel() {
-            if (bgShaderTexture) {
-                delete bgShaderTexture;
-                bgShaderTexture = nullptr;
-            }
-        }
+        PreferencesPanel::PreferencesPanel() = default;
+        PreferencesPanel::~PreferencesPanel() = default;
 
         void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs, ImGuiID hostViewportId) {
             if (!isOpen) {
                 wasOpen = false;
                 return;
-            }
-
-            if (bgShaderTexture == nullptr) {
-                bgShaderTexture = new CudaDynamicTexture(512, 288);
             }
 
             const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
@@ -110,18 +90,19 @@ namespace Kivilcim {
             }
             ImGui::SetNextWindowClass(&windowClass);
 
+            // Başlık çubuğu yerine Sırça başlığı (pencere boş yerinden sürüklenir).
             const ImGuiWindowFlags windowFlags =
                 ImGuiWindowFlags_NoDocking |
                 ImGuiWindowFlags_NoCollapse |
+                ImGuiWindowFlags_NoTitleBar |
                 ImGuiWindowFlags_NoSavedSettings;
 
             ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
             ImGui::PushStyleColor(ImGuiCol_Border, palette.panelOutline);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 14.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 18.0f));
             // Kendi işletim sistemi penceresinde köşeler yuvarlanmaz (köşeler siyah kalırdı).
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,
-                                ownsViewport ? 0.0f : ImGui::GetStyle().WindowRounding);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, ownsViewport ? 0.0f : 14.0f);
 
             ImGui::Begin("Ayarlar###KivilcimAyarlari", &isOpen, windowFlags);
 
@@ -142,61 +123,37 @@ namespace Kivilcim {
             }
 
             // ==========================================
-            // 1. CANLI LİKİT SHADER ARKA PLAN ÇİZİMİ
+            // 1. SIRÇA ZEMİNİ VE BAŞLIK
             // ==========================================
             ImDrawList* drawList = ImGui::GetWindowDrawList();
-
-            flowTime += ImGui::GetIO().DeltaTime * 1.8f;
-
-            cudaSurfaceObject_t surface = bgShaderTexture->map();
-
-            Kivilcim::Shaders::launchLiquidFlowShader(
-                surface,
-                bgShaderTexture->getWidth(),
-                bgShaderTexture->getHeight(),
-                flowTime,
-                1.75f,
-                2.2f,
-                make_float3(0.85f, 0.45f, 0.0f)
-            );
-
-            bgShaderTexture->unmap();
-
             const ImVec2 winPos = ImGui::GetWindowPos();
             const ImVec2 winSize = ImGui::GetWindowSize();
-            const ImVec2 winMax(winPos.x + winSize.x, winPos.y + winSize.y);
+            Kui::DialogFrame::drawBackdrop(drawList, winPos, ImVec2(winPos.x + winSize.x, winPos.y + winSize.y),
+                                           ownsViewport ? 0.0f : 14.0f);
 
-            drawList->AddImageRounded(
-                (ImTextureID)(intptr_t)bgShaderTexture->getTextureID(),
-                winPos, winMax,
-                ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
-                IM_COL32_WHITE, style.WindowRounding
-            );
+            if (Kui::DialogFrame::header(Icon::Settings, "Ayarlar", "Uygulama, görünüm ve donanım tercihleri",
+                                         "##PreferencesClose")) {
+                isOpen = false;
+            }
 
-            // Metnin okunması için temaya göre örtü: shader hissedilir ama kontrastı yutmaz.
-            const ImVec4 scrim = Kui::SircaTheme::withAlpha(palette.shaderScrim,
-                                                            Kui::SircaTheme::mode() == Kdata::UITheme::LIGHT ? 0.90f : 0.86f);
-            drawList->AddRectFilled(winPos, winMax, Kui::SircaTheme::u32(scrim), style.WindowRounding);
+            static const char* const tabs[] = {"Merhaba", "Genel", "Performans", "Konumlar"};
+            Kui::DialogFrame::segmented("##PreferencesTabs", &activeTab, tabs, 4);
 
             // ==========================================
             // 2. SEKMELİ YAPI
             // ==========================================
             bool isChanged = false;
-            const float footerHeight = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f + 14.0f;
+            const float footerHeight = 34.0f + style.ItemSpacing.y * 3.0f + 16.0f;
 
             ImGui::BeginChild("PreferencesBody", ImVec2(0.0f, -footerHeight), ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoBackground);
 
-            Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
-            const bool tabBarOpen = ImGui::BeginTabBar("PreferencesTabs");
-            Kui::SircaTheme::popFont();
-
-            if (tabBarOpen) {
+            {
 
                 // ------------------------------------------
                 // SEKME 0: MERHABA (Hakkında & Donanım & Optimize)
                 // ------------------------------------------
-                if (ImGui::BeginTabItem(" Merhaba ")) {
+                if (activeTab == 0) {
                     ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
                     Kui::SircaTheme::pushFont(Kui::FontRole::TITLE);
@@ -275,13 +232,12 @@ namespace Kivilcim {
                     }
                     ImGui::SetItemTooltip("Donanımını analiz ederek bellek ve ivmelendirme ayarlarını en yüksek performansa ayarlar.");
 
-                    ImGui::EndTabItem();
                 }
 
                 // ------------------------------------------
                 // SEKME 1: GENEL VE KULLANICI AYARLARI
                 // ------------------------------------------
-                if (ImGui::BeginTabItem(" Genel ")) {
+                if (activeTab == 1) {
                     sectionHeader("Kullanıcı bilgileri");
 
                     char nameBuf[128];
@@ -312,32 +268,39 @@ namespace Kivilcim {
                     if (ImGui::RadioButton("Açık", &themeIdx, 1)) isChanged = true;
                     userPrefs.theme = (themeIdx == 1) ? Kdata::UITheme::LIGHT : Kdata::UITheme::DARK;
 
+                    sectionHeader("Betik");
+                    fieldLabel("Komut dili");
+                    static const char* const scriptLanguages[] = {"Türkçe", "English"};
+                    if (Kui::DialogFrame::segmented("##ScriptLanguage", &userPrefs.scriptLanguage, scriptLanguages, 2, 220.0f)) {
+                        isChanged = true;
+                    }
+                    hintText("Betik düzenleyicinin önerileri ve ürettiği kod bu dilde olur; iki dil de her zaman çalışır.");
+
                     sectionHeader("Motor ve otomatik kayıt");
 
-                    if (ImGui::Checkbox("Otomatik kayıt", &userPrefs.enableAutoSave)) isChanged = true;
+                    if (Kui::SircaWidgets::toggle("Otomatik kayıt", &userPrefs.enableAutoSave)) isChanged = true;
 
                     if (userPrefs.enableAutoSave) {
                         fieldLabel("Kayıt aralığı");
                         ImGui::SetNextItemWidth(220.0f);
-                        if (ImGui::SliderInt("##AutoSaveInterval", &userPrefs.autoSaveIntervalMinutes, 1, 60, "%d dakika")) isChanged = true;
+                        if (Kui::SircaWidgets::sliderInt("##AutoSaveInterval", &userPrefs.autoSaveIntervalMinutes, 1, 60, "%d dakika")) isChanged = true;
                     }
 
-                    ImGui::EndTabItem();
                 }
 
                 // ------------------------------------------
                 // SEKME 2: DONANIM VE PERFORMANS
                 // ------------------------------------------
-                if (ImGui::BeginTabItem(" Performans ")) {
+                if (activeTab == 2) {
                     sectionHeader("Donanım hızlandırması");
 
-                    if (ImGui::Checkbox("Donanım hızlandırması kullan", &userPrefs.enableHardwareAcceleration)) isChanged = true;
+                    if (Kui::SircaWidgets::toggle("Donanım hızlandırması kullan", &userPrefs.enableHardwareAcceleration)) isChanged = true;
                     ImGui::SetItemTooltip("Ekran kartı (GPU) üzerinden işlem yapılmasını sağlar.");
 
                     if (userPrefs.enableHardwareAcceleration) {
                         ImGui::Indent(24.0f);
-                        if (ImGui::Checkbox("NVIDIA CUDA motoru", &userPrefs.enableHardwareCuda)) isChanged = true;
-                        if (ImGui::Checkbox("OpenCL motoru", &userPrefs.enableHardwareOpenCL)) isChanged = true;
+                        if (Kui::SircaWidgets::toggle("NVIDIA CUDA motoru", &userPrefs.enableHardwareCuda)) isChanged = true;
+                        if (Kui::SircaWidgets::toggle("OpenCL motoru", &userPrefs.enableHardwareOpenCL)) isChanged = true;
                         ImGui::Unindent(24.0f);
                     } else {
                         userPrefs.enableHardwareCPU = true;
@@ -348,24 +311,23 @@ namespace Kivilcim {
 
                     sectionHeader("Bellek yönetimi ve sınırlar");
 
-                    if (ImGui::Checkbox("Paylaşımlı bellek (shared memory) kullan", &userPrefs.enableSharedMemory)) isChanged = true;
+                    if (Kui::SircaWidgets::toggle("Paylaşımlı bellek (shared memory) kullan", &userPrefs.enableSharedMemory)) isChanged = true;
 
                     ImGui::Dummy(ImVec2(0.0f, 4.0f));
                     fieldLabel("Sistem RAM sınırı");
                     ImGui::SetNextItemWidth(320.0f);
-                    if (ImGui::SliderInt("##RamLimit", &userPrefs.ram_limit, 1024, 65536, "%d MB")) isChanged = true;
+                    if (Kui::SircaWidgets::sliderInt("##RamLimit", &userPrefs.ram_limit, 1024, 65536, "%d MB")) isChanged = true;
 
                     fieldLabel("VRAM sınırı");
                     ImGui::SetNextItemWidth(320.0f);
-                    if (ImGui::SliderInt("##VramLimit", &userPrefs.vram_limit, 512, 32768, "%d MB")) isChanged = true;
+                    if (Kui::SircaWidgets::sliderInt("##VramLimit", &userPrefs.vram_limit, 512, 32768, "%d MB")) isChanged = true;
 
-                    ImGui::EndTabItem();
                 }
 
                 // ------------------------------------------
                 // SEKME 3: DOSYA YOLLARI VE YÖNETİM
                 // ------------------------------------------
-                if (ImGui::BeginTabItem(" Konumlar ")) {
+                if (activeTab == 3) {
                     sectionHeader("Önbellek ve çıktı");
 
                     char cacheBuf[512];
@@ -393,10 +355,8 @@ namespace Kivilcim {
                     const std::string dataDirectory = Kui::AppPaths::dataDirectory().string();
                     hintText(dataDirectory.c_str());
 
-                    ImGui::EndTabItem();
                 }
 
-                ImGui::EndTabBar();
             }
 
             ImGui::EndChild();
@@ -406,35 +366,19 @@ namespace Kivilcim {
             }
 
             // ==========================================
-            // 3. KAYDET VE KAPAT BUTONLARI
+            // 3. ALT ÇUBUK: İPTAL / KAYDET
             // ==========================================
-            ImGui::Separator();
-            ImGui::Dummy(ImVec2(0.0f, 4.0f));
-
-            const float buttonWidth = 104.0f;
-            ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - buttonWidth * 2.0f - style.ItemSpacing.x);
-
-            if (ImGui::Button("İptal", ImVec2(buttonWidth, 0.0f))) {
-                isOpen = false;
-            }
-
-            ImGui::SameLine();
-
-            ImGui::PushStyleColor(ImGuiCol_Button, palette.accent);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
-            ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-            Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
-            if (ImGui::Button("Kaydet", ImVec2(buttonWidth, 0.0f))) {
+            bool cancelled = false;
+            const bool saved = Kui::DialogFrame::footer(userPrefs.isPreferencesChanged ? "Kaydedilmemiş değişiklikler var" : "",
+                                                        "Kaydet", true, cancelled, "İptal");
+            if (saved) {
                 std::vector<Kdata::PreferenceData> prefsToSave = { userPrefs };
                 Kivilcim::KvlcmSerializer::savePreferences(".kvlcm-user-pref", Kui::AppPaths::preferencesFile(), prefsToSave);
-
                 userPrefs.isPreferencesChanged = false;
                 isOpen = false;
+            } else if (cancelled) {
+                isOpen = false;
             }
-            Kui::SircaTheme::popFont();
-            ImGui::PopStyleColor(5);
 
             ImGui::End();
             ImGui::PopStyleVar(3);

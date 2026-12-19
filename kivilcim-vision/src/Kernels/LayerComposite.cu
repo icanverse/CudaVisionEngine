@@ -1,0 +1,216 @@
+#include "../../include/Kernels/LayerComposite.cuh"
+
+namespace {
+
+__device__ __forceinline__ float blendChannel(float backdrop, float source, int blendMode) {
+    switch (blendMode) {
+        case LAYER_BLEND_MULTIPLY:
+            return backdrop * source;
+        case LAYER_BLEND_SCREEN:
+            return backdrop + source - backdrop * source;
+        case LAYER_BLEND_OVERLAY:
+            return backdrop <= 0.5f
+                ? 2.0f * backdrop * source
+                : 1.0f - 2.0f * (1.0f - backdrop) * (1.0f - source);
+        case LAYER_BLEND_NORMAL:
+        default:
+            return source;
+    }
+}
+
+} // namespace
+
+__global__ void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int pixel = dx + dy * width;
+        unsigned int source = pixel * rgbChannels;
+        unsigned int target = pixel * 4;
+
+        d_rgba[target]     = d_rgb[source];
+        d_rgba[target + 1] = d_rgb[source + 1];
+        d_rgba[target + 2] = d_rgb[source + 2];
+        d_rgba[target + 3] = alpha;
+    }
+}
+
+__global__ void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int index = (dx + dy * width) * 4;
+
+        float sourceAlpha = (d_layer[index + 3] / 255.0f) * opacity;
+        if (sourceAlpha <= 0.0f) return;
+
+        float backdropAlpha = d_rgba[index + 3];
+        float outputAlpha = sourceAlpha + backdropAlpha * (1.0f - sourceAlpha);
+
+        for (int c = 0; c < 3; ++c) {
+            float backdrop = d_rgba[index + c];
+            float source = d_layer[index + c] / 255.0f;
+
+            // Altta görüntü yoksa karışım modu uygulanmaz, katman olduğu gibi görünür.
+            float mixed = (1.0f - backdropAlpha) * source + backdropAlpha * blendChannel(backdrop, source, blendMode);
+            float color = (sourceAlpha * mixed + backdropAlpha * (1.0f - sourceAlpha) * backdrop) / outputAlpha;
+
+            d_rgba[index + c] = fminf(1.0f, fmaxf(0.0f, color));
+        }
+        d_rgba[index + 3] = outputAlpha;
+    }
+}
+
+__global__ void convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int pixel = dx + dy * width;
+        unsigned int source = pixel * rgbChannels;
+        unsigned int target = pixel * 4;
+
+        for (int c = 0; c < 3; ++c) {
+            float value = fminf(1.0f, fmaxf(0.0f, d_rgb[source + c]));
+            d_rgba8[target + c] = static_cast<unsigned char>(value * 255.0f + 0.5f);
+        }
+        d_rgba8[target + 3] = 255;
+    }
+}
+
+__global__ void convertRgba8ToRgb(const unsigned char* d_rgba8, float* d_rgb, int width, int height, int rgbChannels) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int pixel = dx + dy * width;
+        unsigned int source = pixel * 4;
+        unsigned int target = pixel * rgbChannels;
+
+        d_rgb[target]     = d_rgba8[source] / 255.0f;
+        d_rgb[target + 1] = d_rgba8[source + 1] / 255.0f;
+        d_rgb[target + 2] = d_rgba8[source + 2] / 255.0f;
+    }
+}
+
+__global__ void convertRgbToRgba8KeepAlpha(const float* d_rgb, const unsigned char* d_alphaSource,
+                                           unsigned char* d_rgba8, int width, int height, int rgbChannels) {
+    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+
+    if (dx < width && dy < height) {
+        unsigned int pixel = dx + dy * width;
+        unsigned int source = pixel * rgbChannels;
+        unsigned int target = pixel * 4;
+
+        for (int c = 0; c < 3; ++c) {
+            float value = fminf(1.0f, fmaxf(0.0f, d_rgb[source + c]));
+            d_rgba8[target + c] = static_cast<unsigned char>(value * 255.0f + 0.5f);
+        }
+        d_rgba8[target + 3] = d_alphaSource[target + 3];
+    }
+}
+
+__global__ void blendRgbByMask(float* d_adjusted, const float* d_original, const unsigned char* d_mask,
+                               int width, int height, int rgbChannels) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    const int index = x + y * width;
+    const float amount = d_mask[index] * (1.0f / 255.0f);
+    if (amount >= 1.0f) return;
+
+    for (int channel = 0; channel < rgbChannels; ++channel) {
+        const int i = index * rgbChannels + channel;
+        d_adjusted[i] = d_original[i] + (d_adjusted[i] - d_original[i]) * amount;
+    }
+}
+
+__global__ void scaleAlphaByMask(unsigned char* d_rgba8, const unsigned char* d_mask, int width, int height, bool keepOutside) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    const int index = x + y * width;
+    float amount = d_mask != nullptr ? d_mask[index] * (1.0f / 255.0f) : 1.0f;
+    if (keepOutside) amount = 1.0f - amount;
+    unsigned char* alpha = d_rgba8 + 4 * index + 3;
+    *alpha = static_cast<unsigned char>(*alpha * amount + 0.5f);
+}
+
+__global__ void compositeOffsetRgba8(unsigned char* d_dst, const unsigned char* d_base, const unsigned char* d_floating,
+                                     int width, int height, int offsetX, int offsetY) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    const int index = x + y * width;
+    const unsigned char* base = d_base + 4 * index;
+    unsigned char* out = d_dst + 4 * index;
+
+    const int sourceX = x - offsetX;
+    const int sourceY = y - offsetY;
+    float sourceAlpha = 0.0f;
+    const unsigned char* source = nullptr;
+    if (sourceX >= 0 && sourceX < width && sourceY >= 0 && sourceY < height) {
+        source = d_floating + 4 * (sourceX + sourceY * width);
+        sourceAlpha = source[3] * (1.0f / 255.0f);
+    }
+
+    if (sourceAlpha <= 0.0f) {
+        out[0] = base[0]; out[1] = base[1]; out[2] = base[2]; out[3] = base[3];
+        return;
+    }
+
+    const float baseAlpha = base[3] * (1.0f / 255.0f);
+    const float outAlpha = sourceAlpha + baseAlpha * (1.0f - sourceAlpha);
+    for (int c = 0; c < 3; ++c) {
+        const float value = (source[c] * sourceAlpha + base[c] * baseAlpha * (1.0f - sourceAlpha)) / outAlpha;
+        out[c] = static_cast<unsigned char>(fminf(255.0f, value + 0.5f));
+    }
+    out[3] = static_cast<unsigned char>(outAlpha * 255.0f + 0.5f);
+}
+
+namespace {
+
+__device__ void sampleRgbBilinear(const float* image, int width, int height, float u, float v, float* out) {
+    const float x = fminf(fmaxf(u * width - 0.5f, 0.0f), width - 1.0f);
+    const float y = fminf(fmaxf(v * height - 0.5f, 0.0f), height - 1.0f);
+    const int x0 = static_cast<int>(x);
+    const int y0 = static_cast<int>(y);
+    const int x1 = min(x0 + 1, width - 1);
+    const int y1 = min(y0 + 1, height - 1);
+    const float fx = x - x0;
+    const float fy = y - y0;
+    for (int c = 0; c < 3; ++c) {
+        const float top = image[3 * (x0 + y0 * width) + c] * (1.0f - fx) + image[3 * (x1 + y0 * width) + c] * fx;
+        const float bottom = image[3 * (x0 + y1 * width) + c] * (1.0f - fx) + image[3 * (x1 + y1 * width) + c] * fx;
+        out[c] = top * (1.0f - fy) + bottom * fy;
+    }
+}
+
+} // namespace
+
+__global__ void applyLightingRgba(float* d_rgba, int width, int height,
+                                  const float* d_shade, const float* d_specular, int lightWidth, int lightHeight,
+                                  float opacity) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    const float u = (x + 0.5f) / width;
+    const float v = (y + 0.5f) / height;
+    float shade[3];
+    float specular[3];
+    sampleRgbBilinear(d_shade, lightWidth, lightHeight, u, v, shade);
+    sampleRgbBilinear(d_specular, lightWidth, lightHeight, u, v, specular);
+
+    float* pixel = d_rgba + 4 * (x + y * width);
+    for (int c = 0; c < 3; ++c) {
+        const float lit = fminf(fmaxf(pixel[c] * shade[c] + specular[c], 0.0f), 1.0f);
+        pixel[c] = pixel[c] + (lit - pixel[c]) * opacity;
+    }
+}

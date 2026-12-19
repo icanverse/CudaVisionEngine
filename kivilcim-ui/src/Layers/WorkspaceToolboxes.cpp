@@ -1,13 +1,14 @@
 #include "Layers/WorkspaceToolboxes.h"
 #include "Layers/QuickLeftToolbox.h"
 #include "Layers/ToolboxIconButton.h"
+#include "Layers/WorkspaceLayout.h"
 
 void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayWidth, float displayHeight) {
     if (!state) return;
 
     const float margin = ToolboxUI::PANEL_MARGIN;
     const float iconSide = ToolboxUI::iconSide(displayHeight);
-    const float layersWidth = QuickLayersToolbox::getPanelWidth();
+    const float layersWidth = WorkspaceLayout::columnWidth(*state);   // betik paneli açıkken geniş
     const float rightToolboxWidth = QuickRightToolbox::getPanelWidth(iconSide);
 
     // Ayar hattının proxy dokusu; yoksa (boş tuval, okunamayan görsel) kütüphane dokusu.
@@ -16,7 +17,7 @@ void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayW
 
     // Gizli araç çubuklarının yeri tuvalin serbest alanına katılır.
     const Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
-    const bool rightColumn = toolbars.properties || toolbars.layers;
+    const bool rightColumn = WorkspaceLayout::hasRightColumn(*state);
     const float leftInset = margin + (toolbars.leftPanel ? QuickLeftToolbox::getPanelWidth(iconSide) + margin : 0.0f);
     const float rightInset = margin + (rightColumn ? layersWidth + margin : 0.0f) +
                              (toolbars.rightPanel ? rightToolboxWidth + margin : 0.0f);

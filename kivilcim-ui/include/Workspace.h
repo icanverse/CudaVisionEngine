@@ -8,6 +8,7 @@
 #include "Layers/QuickContextToolbox.h"
 #include "Layers/QuickInspectorToolbox.h"
 #include "Layers/QuickLeftToolbox.h"
+#include "Layers/QuickScriptPanel.h"
 #include "Layers/WorkspaceToolboxes.h"
 #include "WorkspaceTopPanel.h"
 
@@ -33,6 +34,7 @@ private:
     WorkspaceTopPanel workspaceTopPanel;
     WorkspaceToolboxes additionalToolboxes;     // tuval, sağ araç paneli, katmanlar
     QuickInspectorToolbox quickInspectorToolbox;
+    QuickScriptPanel scriptPanel;          // Araçlar › Betik düzenleyici (Özellikler'in yerinde)
     QuickLeftToolbox quickToolbar;
     QuickBaseToolbox baseToolbox;               // sol üst: Baz Bar
     QuickContextToolbox contextToolbox;         // Baz Bar'ın sağı: aktif araca göre bar

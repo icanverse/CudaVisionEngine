@@ -1,0 +1,234 @@
+#include "Layers/QuickTextToolbox.h"
+#include "Theme/SircaWidgets.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Text/FontCatalog.h"
+
+#include <cctype>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr float FONT_COMBO_WIDTH = 150.0f;
+constexpr float POPUP_FIELD_WIDTH = 220.0f;
+
+bool containsIgnoreCase(const std::string& text, const char* filter) {
+    if (filter[0] == '\0') return true;
+    const std::size_t length = std::char_traits<char>::length(filter);
+    for (std::size_t start = 0; start + length <= text.size(); ++start) {
+        std::size_t i = 0;
+        while (i < length && std::tolower(static_cast<unsigned char>(text[start + i])) ==
+                             std::tolower(static_cast<unsigned char>(filter[i]))) ++i;
+        if (i == length) return true;
+    }
+    return false;
+}
+
+// Bar düğmesi + altında açılan ayar penceresi. Kapalı bir efektin penceresi
+// açılırken efekt de açılır (tıklayınca sonucu hemen görmek için).
+bool effectPopup(const char* id, const char* popupId, Icon icon, float iconSide, bool active,
+                 const char* tooltip, bool* enableOnOpen) {
+    if (ToolboxUI::toolButton(id, icon, iconSide, active, tooltip)) {
+        ImGui::OpenPopup(popupId);
+        if (enableOnOpen != nullptr) *enableOnOpen = true;
+    }
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 10.0f));
+    return ImGui::BeginPopup(popupId);
+}
+
+void popupLabel(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, Kui::SircaTheme::palette().textMuted);
+    ImGui::TextUnformatted(text);
+    ImGui::PopStyleColor();
+}
+
+} // namespace
+
+void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style) {
+    ImGui::SetNextItemWidth(FONT_COMBO_WIDTH);
+    if (!ImGui::BeginCombo("##TextFont", Kutil::FontCatalog::displayName(style.fontFamily), ImGuiComboFlags_HeightLarge)) {
+        ImGui::SetItemTooltip("Font ailesi");
+        return;
+    }
+
+    const bool appearing = ImGui::IsWindowAppearing();
+    if (appearing) {
+        fontFilter[0] = '\0';
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##FontFilter", "Font ara...", fontFilter, sizeof(fontFilter));
+
+    // İlk açılışta sistem fontları taranır.
+    const std::vector<Kutil::FontFamily>& families = Kutil::FontCatalog::families();
+    std::vector<int> visible;
+    visible.reserve(families.size());
+    for (int i = 0; i < static_cast<int>(families.size()); ++i) {
+        if (containsIgnoreCase(families[i].name, fontFilter)) visible.push_back(i);
+    }
+
+    const std::string& current = Kutil::FontCatalog::find(style.fontFamily).name;
+    ImGui::BeginChild("##FontList", ImVec2(260.0f, 320.0f));
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(visible.size()));
+    while (clipper.Step()) {
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            const int index = visible[row];
+            const Kutil::FontFamily& family = families[index];
+            const bool selected = family.name == current;
+            ImGui::PushID(index);
+            if (ImGui::Selectable(family.name.c_str(), selected)) {
+                style.fontFamily = index == 0 ? std::string() : family.name;   // 0: varsayılan Inter
+                ImGui::CloseCurrentPopup();
+            }
+            if (selected && appearing) ImGui::SetScrollHereY();
+            ImGui::PopID();
+        }
+    }
+    if (visible.empty()) popupLabel("Eşleşen font yok");
+    ImGui::EndChild();
+    ImGui::EndCombo();
+}
+
+void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide) {
+    if (!state) return;
+
+    Kdata::TextStyle& style = state->tools.textCtx.style;
+
+    ToolboxUI::beginBar("Metin Bar", position, iconSide);
+
+    // Font
+    ToolboxUI::barIcon(Icon::Text_Font, iconSide);
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    renderFontCombo(style);
+    ToolboxUI::popInlineFieldStyle();
+
+    ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
+
+    // Boyut
+    ToolboxUI::barIcon(Icon::Text_Size, iconSide);
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    ImGui::SetNextItemWidth(72.0f);
+    ImGui::DragInt("##TextSize", &style.fontSize, 0.5f, 6, 400, "%d pt", ImGuiSliderFlags_AlwaysClamp);
+    ToolboxUI::popInlineFieldStyle();
+    ImGui::SetItemTooltip("Yazı boyutu");
+
+    ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
+
+    // Renk
+    ToolboxUI::barIcon(Icon::Text_Color, iconSide);
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    ToolboxUI::colorSwatch("##TextColor", style.color);
+    ToolboxUI::popInlineFieldStyle();
+    ImGui::SetItemTooltip("Yazı rengi");
+
+    ToolboxUI::barSeparator(iconSide);
+
+    // Hizalama
+    struct AlignOption {
+        Kdata::TextAlignment alignment;
+        const char* id;
+        Icon icon;
+        const char* tooltip;
+    };
+    static const AlignOption alignOptions[] = {
+        { Kdata::TextAlignment::LEFT,   "Sola##Text",   Icon::Align_Left,   "Sola hizala" },
+        { Kdata::TextAlignment::CENTER, "Orta##Text",   Icon::Align_Center, "Ortala" },
+        { Kdata::TextAlignment::RIGHT,  "Saga##Text",   Icon::Align_Right,  "Sağa hizala" }
+    };
+    for (int i = 0; i < 3; ++i) {
+        const AlignOption& option = alignOptions[i];
+        if (i > 0) ToolboxUI::barNext();
+        if (ToolboxUI::toolButton(option.id, option.icon, iconSide, style.alignment == option.alignment, option.tooltip)) {
+            style.alignment = option.alignment;
+        }
+    }
+
+    ToolboxUI::barSeparator(iconSide);
+
+    // Biçim
+    struct ToggleOption {
+        bool* value;
+        const char* id;
+        Icon icon;
+        const char* tooltip;
+    };
+    const ToggleOption toggles[] = {
+        { &style.isBold,          "Kalin##Text",  Icon::Bold,           "Kalın" },
+        { &style.isItalic,        "Italik##Text", Icon::Italic,         "İtalik" },
+        { &style.isUnderline,     "Alti##Text",   Icon::Text_Underline, "Altı çizili" },
+        { &style.isStrikethrough, "Ustu##Text",   Icon::Text_Strike,    "Üstü çizili" }
+    };
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0) ToolboxUI::barNext();
+        if (ToolboxUI::toolButton(toggles[i].id, toggles[i].icon, iconSide, *toggles[i].value, toggles[i].tooltip)) {
+            *toggles[i].value = !*toggles[i].value;
+        }
+    }
+
+    ToolboxUI::barSeparator(iconSide);
+
+    // Aralık
+    const bool spaced = style.letterSpacing != 0.0f || style.lineSpacing != 1.0f;
+    if (effectPopup("Aralik##Text", "TextSpacingPopup", Icon::Text_Spacing, iconSide, spaced,
+                    "Harf ve satır aralığı", nullptr)) {
+        popupLabel("Harf aralığı");
+        float letter = style.letterSpacing * 100.0f;
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        if (Kui::SircaWidgets::slider("##LetterSpacing", &letter, -20.0f, 100.0f, "%.0f%%")) {
+            style.letterSpacing = letter / 100.0f;
+        }
+        popupLabel("Satır aralığı");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        Kui::SircaWidgets::slider("##LineSpacing", &style.lineSpacing, 0.5f, 3.0f, "%.2fx");
+        if (ImGui::Button("Sıfırla##Spacing", ImVec2(POPUP_FIELD_WIDTH, 0.0f))) {
+            style.letterSpacing = 0.0f;
+            style.lineSpacing = 1.0f;
+        }
+        ImGui::EndPopup();
+    }
+
+    ToolboxUI::barNext();
+
+    // Dış çizgi
+    if (effectPopup("Kontur##Text", "TextOutlinePopup", Icon::Text_Outline, iconSide, style.hasOutline,
+                    "Dış çizgi", &style.hasOutline)) {
+        Kui::SircaWidgets::toggle("Dış çizgi", &style.hasOutline);
+        ImGui::BeginDisabled(!style.hasOutline);
+        popupLabel("Kalınlık");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        Kui::SircaWidgets::slider("##OutlineWidth", &style.outlineWidth, 0.5f, 40.0f, "%.1f px", Kui::SircaWidgets::SliderOptions{true});
+        popupLabel("Renk");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        ImGui::ColorEdit4("##OutlineColor", style.outlineColor, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+        ImGui::EndDisabled();
+        ImGui::EndPopup();
+    }
+
+    ToolboxUI::barNext();
+
+    // Gölge
+    if (effectPopup("Golge##Text", "TextShadowPopup", Icon::Text_Shadow, iconSide, style.hasShadow,
+                    "Gölge", &style.hasShadow)) {
+        Kui::SircaWidgets::toggle("Gölge", &style.hasShadow);
+        ImGui::BeginDisabled(!style.hasShadow);
+        popupLabel("Sağa kaydırma");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        Kui::SircaWidgets::slider("##ShadowOffsetX", &style.shadowOffsetX, -60.0f, 60.0f, "%.0f px",
+                                  Kui::SircaWidgets::SliderOptions{false, 3.0f});
+        popupLabel("Aşağı kaydırma");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        Kui::SircaWidgets::slider("##ShadowOffsetY", &style.shadowOffsetY, -60.0f, 60.0f, "%.0f px",
+                                  Kui::SircaWidgets::SliderOptions{false, 3.0f});
+        popupLabel("Bulanıklık");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        Kui::SircaWidgets::slider("##ShadowBlur", &style.shadowBlur, 0.0f, 60.0f, "%.0f px");
+        popupLabel("Renk");
+        ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
+        ImGui::ColorEdit4("##ShadowColor", style.shadowColor, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+        ImGui::EndDisabled();
+        ImGui::EndPopup();
+    }
+
+    ToolboxUI::endBar();
+}

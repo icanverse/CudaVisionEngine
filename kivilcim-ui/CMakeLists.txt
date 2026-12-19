@@ -16,6 +16,15 @@ set(IMGUI_SOURCES
         "${IMGUI_BACKENDS_DIR}/imgui_impl_glfw.cpp"
         "${IMGUI_BACKENDS_DIR}/imgui_impl_opengl3.cpp"
 
+        # ImGuiColorTextEdit (BalazsJako, MIT; ImGui 1.92 uyumlu sürüm + Kıvılcım eki: imleç konumu)
+        "${IMGUI_DIR}/extras/TextEditor.cpp"
+
+        # imgui-node-editor (thedmd, MIT; develop dalı, ImGui 1.92 uyumlu) — Materyal grafiği tuvali
+        "${IMGUI_DIR}/extras/node-editor/imgui_node_editor.cpp"
+        "${IMGUI_DIR}/extras/node-editor/imgui_node_editor_api.cpp"
+        "${IMGUI_DIR}/extras/node-editor/imgui_canvas.cpp"
+        "${IMGUI_DIR}/extras/node-editor/crude_json.cpp"
+
         include/Data/LayerData.h
         include/Data/WorkspaceStateData.h
         include/Data/ToolData.h
@@ -53,6 +62,7 @@ target_include_directories(CudaVisionEngine PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${IMGUI_DIR}"
         "${IMGUI_BACKENDS_DIR}"
+        "${IMGUI_DIR}/extras"
 )
 
 target_link_libraries(CudaVisionEngine PRIVATE
@@ -60,9 +70,15 @@ target_link_libraries(CudaVisionEngine PRIVATE
         kivilcim-utility
         kivilcim-depth
         kivilcim-lighting
+        kivilcim-nodegraph
         kivilcim-io
+        kivilcim-script
+        kivilcim-headless
         kivilcim-graphics
         kivilcim-vision
         glfw
         OpenGL::GL
 )
+
+# NVRTC DLL'leri (Materyal grafiği) programın yanına
+knode_copy_runtime(CudaVisionEngine)

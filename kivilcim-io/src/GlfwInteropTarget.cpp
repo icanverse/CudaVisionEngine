@@ -1,5 +1,6 @@
 #include "GlfwInteropTarget.h"
 
+#include <algorithm>
 #include <iostream>
 
 // Layers'ta PBO kullanmak için gerekli OpenGL C++ Köprüleri (Sıfır Bağımlılık)
@@ -21,8 +22,11 @@ GlfwInteropTarget::GlfwInteropTarget(int w, int h, int c, const std::string& tit
     if (!glfwInit()) exit(1);
 
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // önce ortalanır, sonra gösterilir (sol üstte yanıp sönmez)
     window = glfwCreateWindow(width, height, title.c_str(), NULL, NULL);
     if (!window) exit(1);
+    centerOnPrimaryMonitor();
+    glfwShowWindow(window);
     glfwMakeContextCurrent(window);
 
     glfwSwapInterval(0);
@@ -45,6 +49,26 @@ GlfwInteropTarget::GlfwInteropTarget(int w, int h, int c, const std::string& tit
     } else {
         std::cout << "[Basari] CUDA-GL Koprusu VRAM'e baglandi." << std::endl;
     }
+}
+
+// Pencereyi birincil ekranın çalışma alanına (görev çubuğu hariç) ortalar;
+// ekrandan büyükse çalışma alanına sığdırır.
+void GlfwInteropTarget::centerOnPrimaryMonitor() {
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    if (monitor == nullptr) return;
+
+    int areaX = 0, areaY = 0, areaWidth = 0, areaHeight = 0;
+    glfwGetMonitorWorkarea(monitor, &areaX, &areaY, &areaWidth, &areaHeight);
+    if (areaWidth <= 0 || areaHeight <= 0) return;
+
+    int windowWidth = 0, windowHeight = 0;
+    glfwGetWindowSize(window, &windowWidth, &windowHeight);
+    if (windowWidth > areaWidth || windowHeight > areaHeight) {
+        windowWidth = std::min(windowWidth, areaWidth);
+        windowHeight = std::min(windowHeight, areaHeight);
+        glfwSetWindowSize(window, windowWidth, windowHeight);
+    }
+    glfwSetWindowPos(window, areaX + (areaWidth - windowWidth) / 2, areaY + (areaHeight - windowHeight) / 2);
 }
 
 GlfwInteropTarget::~GlfwInteropTarget() {

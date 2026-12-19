@@ -1,0 +1,92 @@
+#include "OperationWrapper.cuh"
+#include "../../include/Kernels/LayerComposite.cuh"
+
+void OperationWrapper::initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::initializeCompositeFromRgb<<<gridSize, blockSize>>>(d_rgb, d_rgba, width, height, rgbChannels, alpha);
+
+    checkKernelError("Initialize Composite");
+}
+
+void OperationWrapper::compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::compositeLayerRgba8<<<gridSize, blockSize>>>(d_rgba, d_layer, width, height, opacity, blendMode);
+
+    checkKernelError("Composite Layer");
+}
+
+void OperationWrapper::convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::convertRgbToRgba8<<<gridSize, blockSize>>>(d_rgb, d_rgba8, width, height, rgbChannels);
+
+    checkKernelError("Convert RGB to RGBA8");
+
+    cudaDeviceSynchronize();
+}
+
+void OperationWrapper::convertRgba8ToRgb(const unsigned char* d_rgba8, float* d_rgb, int width, int height, int rgbChannels) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::convertRgba8ToRgb<<<gridSize, blockSize>>>(d_rgba8, d_rgb, width, height, rgbChannels);
+
+    checkKernelError("Convert RGBA8 to RGB");
+}
+
+void OperationWrapper::convertRgbToRgba8KeepAlpha(const float* d_rgb, const unsigned char* d_alphaSource,
+                                                  unsigned char* d_rgba8, int width, int height, int rgbChannels) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::convertRgbToRgba8KeepAlpha<<<gridSize, blockSize>>>(d_rgb, d_alphaSource, d_rgba8, width, height, rgbChannels);
+
+    checkKernelError("Convert RGB to RGBA8 (keep alpha)");
+
+    cudaDeviceSynchronize();
+}
+
+void OperationWrapper::blendRgbByMask(float* d_adjusted, const float* d_original, const unsigned char* d_mask,
+                                      int width, int height, int rgbChannels) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::blendRgbByMask<<<gridSize, blockSize>>>(d_adjusted, d_original, d_mask, width, height, rgbChannels);
+
+    checkKernelError("Blend RGB by mask");
+}
+
+void OperationWrapper::scaleAlphaByMask(unsigned char* d_rgba8, const unsigned char* d_mask, int width, int height, bool keepOutside) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::scaleAlphaByMask<<<gridSize, blockSize>>>(d_rgba8, d_mask, width, height, keepOutside);
+
+    checkKernelError("Scale alpha by mask");
+}
+
+void OperationWrapper::compositeOffsetRgba8(unsigned char* d_dst, const unsigned char* d_base, const unsigned char* d_floating,
+                                            int width, int height, int offsetX, int offsetY) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::compositeOffsetRgba8<<<gridSize, blockSize>>>(d_dst, d_base, d_floating, width, height, offsetX, offsetY);
+
+    checkKernelError("Composite offset RGBA8");
+}
+
+void OperationWrapper::applyLightingRgba(float* d_rgba, int width, int height,
+                                         const float* d_shade, const float* d_specular, int lightWidth, int lightHeight,
+                                         float opacity) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::applyLightingRgba<<<gridSize, blockSize>>>(d_rgba, width, height, d_shade, d_specular, lightWidth, lightHeight, opacity);
+
+    checkKernelError("Apply lighting");
+}

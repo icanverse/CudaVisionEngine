@@ -20,7 +20,11 @@
 #include "Processing/ClipboardPipeline.h"
 #include "Processing/MagneticLassoPipeline.h"
 #include "Processing/LightingPipeline.h"
+#include "Processing/MaterialPipeline.h"
 #include "Tools/LightingEditor.h"
+#include "Tools/NodeGraphEditor.h"
+#include "Dialogs/SaveAsDialog.h"
+#include "Dialogs/ExportDialog.h"
 #include "Processing/WorkspaceHistory.h"
 #include "Tools/DepthLayerEditor.h"
 #include "Shaders/LiquidShader.cuh"
@@ -90,7 +94,11 @@ private:
     Kui::ClipboardPipeline clipboardPipeline;
     Kui::MagneticLassoPipeline magneticPipeline;
     Kui::LightingPipeline lightingPipeline;
+    Kui::MaterialPipeline materialPipeline;
     Kui::LightingEditor lightingEditor;
+    Kui::NodeGraphEditor nodeGraphEditor;
+    Kui::SaveAsDialog saveAsDialog;
+    Kui::ExportDialog exportDialog;
     Kui::DepthLayerEditor depthLayerEditor;
     Kui::WorkspaceHistory workspaceHistory;
 
@@ -120,7 +128,11 @@ private:
     void savePreferences();
     void closeWorkspace();
     void saveWorkspaceProject();
+    void saveProjectAs();       // Farklı kaydet penceresi onaylanınca
+    void exportImage();         // Dışa aktar penceresi onaylanınca
     void processWorkspaceInput();
+    // Materyal grafiğinden / menüden gelen "materyal katmanı oluştur" isteği (seçim maske olur).
+    void createMaterialLayer();
     void processStartScreenInput();
     void showStartScreen();
     void hideStartScreen();

@@ -107,7 +107,9 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         WorkspaceTopPanel::drawBottomFade(ImGui::GetWindowDrawList(), contentPos.x, contentPos.x + editorWidth, contentPos.y);
         // Araç çubukları Katmanlar › Araç Çubukları menüsünden gizlenip açılır.
         const Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
-        if (toolbars.properties) quickInspectorToolbox.render(state, editorWidth, editorHeight);
+        // Betik paneli açıkken Özellikler'in yerini alır (daha uzun ve geniş).
+        if (state->editors.script.open) scriptPanel.render(state, editorWidth, editorHeight);
+        else if (toolbars.properties) quickInspectorToolbox.render(state, editorWidth, editorHeight);
         if (toolbars.leftPanel) quickToolbar.render(state, editorWidth, editorHeight);
 
         const float margin = ToolboxUI::PANEL_MARGIN;

@@ -56,9 +56,6 @@ private:
     std::string projectSavePath;
     bool focusNameRequested = false;
 
-    // --- Görsel Öğeler ---
-    CudaDynamicTexture* shaderPreviewTexture;
-    float flowTime;
 
     // Birakma alaninin son karedeki ekran dikdortgeni (min x, min y, max x, max y)
     float dropZoneRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};

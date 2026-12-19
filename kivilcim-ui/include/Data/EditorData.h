@@ -1,4 +1,6 @@
 #pragma once
+#include "Export/ImageExporter.h"
+
 #include <string>
 // Gerekirse Node veya IsoLine yapılarını buraya include edebilirsin
 
@@ -37,16 +39,44 @@ namespace Kdata {
         int editingLayerId = -1;
     };
 
-    // Çıktı ayarlarının verileri
+    // Dışa aktarma (Dosya › Dışa aktar...). Klasör / ad boşsa pencere açılışta doldurur.
+    // Dışa aktarma biçimi kivilcim-io'nundur (Kio::ImageExporter).
+    using ExportFormat = Kio::ExportFormat;
+
     struct ExportContext {
-        int format = 0;         // 0: PNG, 1: JPG, 2: KVLCM
-        int quality = 100;
-        std::string exportPath = "";
+        ExportFormat format = ExportFormat::PNG;
+        int quality = 92;               // JPEG / PDF (1-100)
+        bool keepTransparency = true;   // PNG / TGA; diğerlerinde beyaz zemine düzleştirilir
+        float scale = 1.0f;             // proje boyutuna göre (customSize kapalıyken)
+        bool customSize = false;
+        int customWidth = 0;
+        int customHeight = 0;
+        bool lockAspect = true;
+        std::string folder;
+        std::string fileName;
+    };
+
+    // Farklı kaydet: projenin kopyası (yeni kimlik) kütüphaneye eklenir.
+    struct SaveAsContext {
+        std::string name;
+        std::string folder;
+        bool continueWithCopy = true;   // çalışma alanı kopyaya geçer
     };
 
     // Node tabanlı sistem verileri
+    // Materyal grafiği (Araçlar › Materyal grafiği) ve materyal katmanları arasındaki istekler.
     struct NodeGraphContext {
-        // Node bağlantıları, aktif node vb.
+        // Pencere açılınca bu materyal katmanının grafiği düzenlenir (-1: bağımsız grafik).
+        int editingMaterialLayerId = -1;
+
+        // Yeni materyal katmanı isteği (MainUI karşılar: seçim maske olur).
+        bool createLayerRequested = false;
+        std::string createLayerGraph;      // .kvlcm-materyal metni
+        std::string createLayerPath;       // UTF-8 dosya yolu (boş olabilir)
+        std::string createLayerName;
+
+        // Seçili materyal katmanının derleme durumu (MainUI yazar, Özellikler paneli gösterir; boş: hazır).
+        std::string activeLayerStatus;
     };
 
     // ==========================================
@@ -67,13 +97,23 @@ namespace Kdata {
         }
     };
 
+    // Betik paneli (Araçlar › Betik düzenleyici): Özellikler'in yerinde açılır,
+    // aşağı doğru uzayıp Katmanlar'ı küçültür, sütunu genişletip tuvali daraltır.
+    struct ScriptPanelData {
+        bool open = false;
+        bool generateRequested = false;   // açılışta çalışma alanından betik üret
+        int language = 0;                 // Kscript::Language (Ayarlar'dan; MainUI her kare yazar)
+    };
+
     struct EditorData {
         ExclusiveEditor activeEditor = ExclusiveEditor::NONE;
         ToolbarVisibility toolbars;
+        ScriptPanelData script;
 
         IsoDepthContext isoDepthCtx;
         LightingContext lightingCtx;
         ExportContext exportCtx;
+        SaveAsContext saveAsCtx;
         NodeGraphContext nodeGraphCtx;
 
         bool isEditorActive() const {
@@ -81,4 +121,4 @@ namespace Kdata {
         }
     };
 
-}
+}

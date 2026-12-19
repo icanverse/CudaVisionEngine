@@ -1,0 +1,207 @@
+#include "Persistence/FileDialogs.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shobjidl.h>
+#include <shellapi.h>
+#endif
+
+namespace Kui {
+
+std::filesystem::path FileDialogs::fromUtf8(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+std::string FileDialogs::toUtf8(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+bool FileDialogs::isValidUtf8(const std::string& text) {
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        int length = 0;
+        if (c < 0x80) length = 1;
+        else if ((c & 0xE0) == 0xC0 && c >= 0xC2) length = 2;
+        else if ((c & 0xF0) == 0xE0) length = 3;
+        else if ((c & 0xF8) == 0xF0 && c <= 0xF4) length = 4;
+        else return false;
+        if (i + length > text.size()) return false;
+        for (int k = 1; k < length; ++k) {
+            if ((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) return false;
+        }
+        i += length;
+    }
+    return true;
+}
+
+std::string FileDialogs::systemToUtf8(const std::string& text) {
+    if (isValidUtf8(text)) return text;
+#ifdef _WIN32
+    const int wideLength = MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (wideLength <= 0) return text;
+    std::wstring wide(wideLength, L'\0');
+    MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), wide.data(), wideLength);
+    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), wideLength, nullptr, 0, nullptr, nullptr);
+    std::string result(length, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), wideLength, result.data(), length, nullptr, nullptr);
+    return result;
+#else
+    return text;
+#endif
+}
+
+std::string FileDialogs::sanitizeFileName(const std::string& name) {
+    std::string result;
+    for (char c : name) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 32 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' || c == '|' ||
+            c == '?' || c == '*') {
+            result += '_';
+        } else {
+            result += c;
+        }
+    }
+    while (!result.empty() && (result.back() == ' ' || result.back() == '.')) result.pop_back();
+    return result.empty() ? std::string("adsız") : result;
+}
+
+#ifdef _WIN32
+
+std::string FileDialogs::pickFolder(const std::string& initialUtf8, const char* title) {
+    std::string result;
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    IFileOpenDialog* dialog = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+        DWORD options = 0;
+        dialog->GetOptions(&options);
+        dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+
+        const std::wstring wideTitle = fromUtf8(title != nullptr ? title : "").wstring();
+        if (!wideTitle.empty()) dialog->SetTitle(wideTitle.c_str());
+
+        if (!initialUtf8.empty()) {
+            IShellItem* folder = nullptr;
+            const std::wstring initial = fromUtf8(initialUtf8).wstring();
+            if (SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
+                dialog->SetFolder(folder);
+                folder->Release();
+            }
+        }
+
+        if (SUCCEEDED(dialog->Show(GetActiveWindow()))) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                    result = toUtf8(std::filesystem::path(path));
+                    CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+        }
+        dialog->Release();
+    }
+
+    if (SUCCEEDED(init)) CoUninitialize();
+    return result;
+}
+
+namespace {
+
+// Ortak dosya penceresi: save true ise kaydet.
+std::string pickFile(bool save, const std::string& initialUtf8, const char* title, const char* filterName,
+                     const char* extension) {
+    std::string result;
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    IFileDialog* dialog = nullptr;
+    const HRESULT created = save
+        ? CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(reinterpret_cast<IFileSaveDialog**>(&dialog)))
+        : CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(reinterpret_cast<IFileOpenDialog**>(&dialog)));
+    if (SUCCEEDED(created) && dialog != nullptr) {
+        DWORD options = 0;
+        dialog->GetOptions(&options);
+        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+
+        const std::wstring wideTitle = FileDialogs::fromUtf8(title != nullptr ? title : "").wstring();
+        if (!wideTitle.empty()) dialog->SetTitle(wideTitle.c_str());
+
+        const std::wstring name = FileDialogs::fromUtf8(filterName != nullptr ? filterName : "").wstring();
+        const std::wstring wideExtension = FileDialogs::fromUtf8(extension != nullptr ? extension : "").wstring();
+        const std::wstring pattern = L"*" + wideExtension;
+        const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {L"Tüm dosyalar", L"*.*"}};
+        dialog->SetFileTypes(2, filters);
+        if (wideExtension.size() > 1) dialog->SetDefaultExtension(wideExtension.c_str() + 1);
+
+        const std::filesystem::path initial = FileDialogs::fromUtf8(initialUtf8);
+        std::error_code error;
+        const std::filesystem::path folder = std::filesystem::is_directory(initial, error) ? initial : initial.parent_path();
+        if (!folder.empty()) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(folder.wstring().c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+                dialog->SetFolder(item);
+                item->Release();
+            }
+        }
+        if (save && initial.has_filename() && !std::filesystem::is_directory(initial, error)) {
+            dialog->SetFileName(initial.filename().wstring().c_str());
+        }
+
+        if (SUCCEEDED(dialog->Show(GetActiveWindow()))) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                    result = FileDialogs::toUtf8(std::filesystem::path(path));
+                    CoTaskMemFree(path);
+                }
+                item->Release();
+            }
+        }
+        dialog->Release();
+    }
+
+    if (SUCCEEDED(init)) CoUninitialize();
+    return result;
+}
+
+} // namespace
+
+std::string FileDialogs::openFile(const std::string& initialFolderUtf8, const char* title, const char* filterName,
+                                  const char* extension) {
+    return pickFile(false, initialFolderUtf8, title, filterName, extension);
+}
+
+std::string FileDialogs::saveFile(const std::string& initialPathUtf8, const char* title, const char* filterName,
+                                  const char* extension) {
+    return pickFile(true, initialPathUtf8, title, filterName, extension);
+}
+
+void FileDialogs::revealInExplorer(const std::string& pathUtf8) {
+    const std::filesystem::path path = fromUtf8(pathUtf8);
+    std::error_code error;
+    if (std::filesystem::is_regular_file(path, error)) {
+        const std::wstring arguments = L"/select,\"" + path.wstring() + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
+    } else {
+        const std::filesystem::path folder = std::filesystem::is_directory(path, error) ? path : path.parent_path();
+        ShellExecuteW(nullptr, L"open", folder.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
+#else
+
+std::string FileDialogs::pickFolder(const std::string&, const char*) { return {}; }
+std::string FileDialogs::openFile(const std::string&, const char*, const char*, const char*) { return {}; }
+std::string FileDialogs::saveFile(const std::string&, const char*, const char*, const char*) { return {}; }
+void FileDialogs::revealInExplorer(const std::string&) {}
+
+#endif
+
+} // namespace Kui

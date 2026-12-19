@@ -1,0 +1,277 @@
+#include "Dialogs/ExportDialog.h"
+
+#include "Dialogs/DialogFrame.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Persistence/AppPaths.h"
+#include "Persistence/FileDialogs.h"
+#include "Export/ImageExporter.h"
+#include "Theme/SircaTheme.h"
+#include "Theme/SircaWidgets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace Kui {
+
+namespace {
+
+constexpr float DIALOG_WIDTH = 600.0f;
+constexpr float PREVIEW_WIDTH = 190.0f;
+constexpr float SCALE_PRESETS[] = {0.25f, 0.5f, 1.0f, 2.0f};
+
+std::string defaultExportFolder(const Kdata::ProjectData& project) {
+#ifdef _WIN32
+    if (const char* profile = std::getenv("USERPROFILE")) {
+        const std::filesystem::path pictures = std::filesystem::path(profile) / "Pictures";
+        std::error_code error;
+        if (std::filesystem::is_directory(pictures, error)) return FileDialogs::toUtf8(pictures);
+    }
+#endif
+    return FileDialogs::toUtf8(project.kvlcmDir.empty() ? std::filesystem::path(AppPaths::defaultProjectsDirectory())
+                                                        : std::filesystem::path(project.kvlcmDir));
+}
+
+// Kırpma uygulanmış proje boyutu.
+void baseSize(const Kdata::WorkspaceStateData& state, int& width, int& height) {
+    width = std::max(1, static_cast<int>(std::lround(state.project.projectWidth * state.crop.width())));
+    height = std::max(1, static_cast<int>(std::lround(state.project.projectHeight * state.crop.height())));
+}
+
+} // namespace
+
+void ExportDialog::outputSize(const Kdata::WorkspaceStateData& state, int& width, int& height) {
+    const Kdata::ExportContext& context = state.editors.exportCtx;
+    if (context.customSize) {
+        width = std::max(1, context.customWidth);
+        height = std::max(1, context.customHeight);
+        return;
+    }
+    baseSize(state, width, height);
+    width = std::max(1, static_cast<int>(std::lround(width * context.scale)));
+    height = std::max(1, static_cast<int>(std::lround(height * context.scale)));
+}
+
+std::string ExportDialog::outputPath(const Kdata::WorkspaceStateData& state) {
+    const Kdata::ExportContext& context = state.editors.exportCtx;
+    const std::filesystem::path path = FileDialogs::fromUtf8(context.folder) /
+                                       FileDialogs::fromUtf8(FileDialogs::sanitizeFileName(context.fileName) +
+                                                             Kio::ImageExporter::extension(context.format));
+    return FileDialogs::toUtf8(path);
+}
+
+void ExportDialog::reportResult(bool success, const std::string& message) {
+    lastSuccess = success;
+    lastMessage = message;
+}
+
+void ExportDialog::close(Kdata::WorkspaceStateData& state) {
+    if (ImGui::IsPopupOpen(POPUP_ID)) ImGui::CloseCurrentPopup();
+    state.editors.activeEditor = Kdata::ExclusiveEditor::NONE;
+    opened = false;
+    lastMessage.clear();
+}
+
+bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, unsigned int previewTexture,
+                          int workingWidth, int workingHeight) {
+    if (state.editors.activeEditor != Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
+        opened = false;
+        return false;
+    }
+
+    Kdata::ExportContext& context = state.editors.exportCtx;
+    if (!opened) {
+        if (context.folder.empty()) context.folder = defaultExportFolder(state.project);
+        context.fileName = state.project.name;
+        if (context.customWidth <= 0) baseSize(state, context.customWidth, context.customHeight);
+        std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", context.fileName.c_str());
+        lastMessage.clear();
+        DialogFrame::open(POPUP_ID);
+        opened = true;
+    }
+
+    if (!DialogFrame::begin(POPUP_ID, viewportId, DIALOG_WIDTH)) return false;
+    const ThemePalette& palette = SircaTheme::palette();
+
+    DialogFrame::header(Icon::Export, "Dışa aktar", "Birleştirilmiş görüntü seçilen formatta dosyaya yazılır.");
+
+    // ---------------------------------------------------------------- önizleme
+    int baseWidth = 0, baseHeight = 0;
+    baseSize(state, baseWidth, baseHeight);
+    ImGui::BeginGroup();
+    DialogFrame::preview(previewTexture, static_cast<float>(baseWidth) / baseHeight, ImVec2(PREVIEW_WIDTH, PREVIEW_WIDTH * 0.8f),
+                         state.crop.left, state.crop.top, state.crop.right, state.crop.bottom);
+    SircaTheme::pushFont(FontRole::SMALL);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + PREVIEW_WIDTH);
+    if (state.crop.isCropped()) ImGui::TextUnformatted("Kırpma uygulanır.");
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    SircaTheme::popFont();
+    ImGui::EndGroup();
+    ImGui::SameLine(0.0f, 18.0f);
+
+    // ---------------------------------------------------------------- ayarlar
+    ImGui::BeginGroup();
+    const float fieldWidth = ImGui::GetContentRegionAvail().x;
+
+    // Format: üstte görsel, altta belge / sunum (seçili olmayan satırda seçim görünmez).
+    DialogFrame::fieldLabel("Görsel");
+    static const char* const imageFormats[] = {"PNG", "JPEG", "BMP", "TGA"};
+    static const char* const documentFormats[] = {"PDF", "PPTX", "ODP"};
+    const int format = static_cast<int>(context.format);
+    int imageFormat = format <= static_cast<int>(Kdata::ExportFormat::TGA) ? format : -1;
+    if (DialogFrame::segmented("##ExportImageFormat", &imageFormat, imageFormats, 4, fieldWidth)) {
+        context.format = static_cast<Kdata::ExportFormat>(imageFormat);
+    }
+    DialogFrame::fieldLabel("Belge ve sunum");
+    const int firstDocument = static_cast<int>(Kdata::ExportFormat::PDF);
+    int documentFormat = format >= firstDocument ? format - firstDocument : -1;
+    if (DialogFrame::segmented("##ExportDocumentFormat", &documentFormat, documentFormats, 3, fieldWidth)) {
+        context.format = static_cast<Kdata::ExportFormat>(firstDocument + documentFormat);
+    }
+    if (context.format == Kdata::ExportFormat::PPTX || context.format == Kdata::ExportFormat::ODP) {
+        SircaTheme::pushFont(FontRole::SMALL);
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
+        ImGui::TextUnformatted(context.format == Kdata::ExportFormat::PPTX
+                                   ? "Tek slaytlık sunum: PowerPoint, Google Slaytlar ve Keynote açar."
+                                   : "Tek slaytlık sunum: LibreOffice Impress açar.");
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        SircaTheme::popFont();
+    }
+
+    const bool lossy = context.format == Kdata::ExportFormat::JPEG || context.format == Kdata::ExportFormat::PDF;
+    if (lossy) {
+        DialogFrame::fieldLabel("Kalite");
+        float quality = static_cast<float>(context.quality);
+        ImGui::SetNextItemWidth(fieldWidth);
+        if (SircaWidgets::slider("##ExportQuality", &quality, 1.0f, 100.0f, "%.0f", SircaWidgets::SliderOptions{false, 92.0f})) {
+            context.quality = static_cast<int>(std::lround(quality));
+        }
+    } else if (Kio::ImageExporter::supportsTransparency(context.format)) {
+        SircaWidgets::toggle("Şeffaflığı koru", &context.keepTransparency);
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+        ImGui::TextUnformatted("BMP şeffaflık taşımaz; beyaz zemine düzleştirilir.");
+        ImGui::PopStyleColor();
+    }
+
+    // Boyut
+    DialogFrame::fieldLabel("Boyut");
+    static const char* const scales[] = {"%25", "%50", "%100", "%200", "Özel"};
+    int scaleIndex = 4;
+    if (!context.customSize) {
+        for (int i = 0; i < 4; ++i) {
+            if (std::fabs(context.scale - SCALE_PRESETS[i]) < 1e-4f) scaleIndex = i;
+        }
+    }
+    if (DialogFrame::segmented("##ExportScale", &scaleIndex, scales, 5, fieldWidth)) {
+        if (scaleIndex < 4) {
+            context.customSize = false;
+            context.scale = SCALE_PRESETS[scaleIndex];
+        } else {
+            int width = 0, height = 0;
+            outputSize(state, width, height);
+            context.customSize = true;
+            context.customWidth = width;
+            context.customHeight = height;
+        }
+    }
+    if (context.customSize) {
+        const float lockWidth = 34.0f;
+        const float inputWidth = (fieldWidth - lockWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f) * 0.5f;
+        const float aspect = static_cast<float>(baseWidth) / baseHeight;
+        ImGui::SetNextItemWidth(inputWidth);
+        if (ImGui::InputInt("##ExportWidth", &context.customWidth, 0, 0)) {
+            context.customWidth = std::clamp(context.customWidth, 1, 30000);
+            if (context.lockAspect) context.customHeight = std::max(1, static_cast<int>(std::lround(context.customWidth / aspect)));
+        }
+        ImGui::SameLine();
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2((lockWidth - 18.0f) * 0.5f, (ImGui::GetFrameHeight() - 18.0f) * 0.5f));
+        if (ToolboxUI::toolButton("##ExportLock", context.lockAspect ? Icon::Link : Icon::Unlink, 18.0f, context.lockAspect,
+                                  context.lockAspect ? "En-boy oranı kilitli" : "En-boy oranı serbest")) {
+            context.lockAspect = !context.lockAspect;
+        }
+        ImGui::PopStyleVar();
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(inputWidth);
+        if (ImGui::InputInt("##ExportHeight", &context.customHeight, 0, 0)) {
+            context.customHeight = std::clamp(context.customHeight, 1, 30000);
+            if (context.lockAspect) context.customWidth = std::max(1, static_cast<int>(std::lround(context.customHeight * aspect)));
+        }
+    }
+
+    int outputWidth = 0, outputHeight = 0;
+    outputSize(state, outputWidth, outputHeight);
+    const int workingCropWidth = std::max(1, static_cast<int>(std::lround(workingWidth * state.crop.width())));
+    const int workingCropHeight = std::max(1, static_cast<int>(std::lround(workingHeight * state.crop.height())));
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
+    if (outputWidth > workingCropWidth || outputHeight > workingCropHeight) {
+        ImGui::Text("Çalışma çözünürlüğü %d × %d; daha büyük çıktı büyütülerek üretilir.", workingCropWidth, workingCropHeight);
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+
+    // Dosya
+    DialogFrame::fieldLabel("Dosya adı");
+    const float extensionWidth = ImGui::CalcTextSize(".jpeg").x + 8.0f;
+    ImGui::SetNextItemWidth(fieldWidth - extensionWidth);
+    const bool enterPressed = ImGui::InputText("##ExportName", nameBuffer, sizeof(nameBuffer),
+                                               ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    context.fileName = nameBuffer;
+    ImGui::SameLine(0.0f, 6.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(palette.textMuted, "%s", Kio::ImageExporter::extension(context.format));
+
+    DialogFrame::fieldLabel("Klasör");
+    const float buttonWidth = 92.0f;
+    const float pathWidth = fieldWidth - buttonWidth - ImGui::GetStyle().ItemSpacing.x;
+    {
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const float height = ImGui::GetFrameHeight();
+        drawList->AddRectFilled(min, ImVec2(min.x + pathWidth, min.y + height), SircaTheme::u32(palette.frameBg), 8.0f);
+        ImGui::PushClipRect(min, ImVec2(min.x + pathWidth - 8.0f, min.y + height), true);
+        drawList->AddText(ImVec2(min.x + 10.0f, min.y + (height - ImGui::GetTextLineHeight()) * 0.5f),
+                          SircaTheme::u32(palette.text), context.folder.c_str());
+        ImGui::PopClipRect();
+        ImGui::Dummy(ImVec2(pathWidth, height));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", context.folder.c_str());
+    }
+    ImGui::SameLine();
+    if (DialogFrame::secondaryButton("Değiştir…##ExportFolder", ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
+        const std::string picked = FileDialogs::pickFolder(context.folder, "Dışa aktarma klasörünü seçin");
+        if (!picked.empty()) context.folder = picked;
+    }
+    ImGui::EndGroup();
+
+    // ---------------------------------------------------------------- sonuç
+    if (!lastMessage.empty()) {
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, lastSuccess ? palette.accent : palette.danger);
+        ImGui::TextWrapped("%s", lastMessage.c_str());
+        ImGui::PopStyleColor();
+        if (lastSuccess) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Klasörde göster")) FileDialogs::revealInExplorer(lastPath);
+        }
+    }
+
+    const bool valid = !context.fileName.empty() && !context.folder.empty();
+    char info[64];
+    std::snprintf(info, sizeof(info), "%d × %d px", outputWidth, outputHeight);
+    bool cancelled = false;
+    const bool confirmed = DialogFrame::footer(info, "Dışa aktar", valid, cancelled, lastSuccess ? "Kapat" : "Vazgeç") ||
+                           (enterPressed && valid);
+    DialogFrame::end();
+
+    if (confirmed) lastPath = outputPath(state);
+    if (cancelled) close(state);
+    return confirmed;
+}
+
+} // namespace Kui

@@ -1,0 +1,127 @@
+#ifndef KIVILCIM_SCRIPT_SCRIPT_COMMANDREGISTRY_H
+#define KIVILCIM_SCRIPT_SCRIPT_COMMANDREGISTRY_H
+
+#include "Script/ScriptTypes.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kscript {
+
+    enum class CommandId {
+        // Giriş / çıkış
+        READ, PRINT, SAVE,
+        // Ayarlar (resmi yerinde değiştirir; isteğe bağlı son argüman maske)
+        BRIGHTNESS, CONTRAST, SATURATION, HUE, EXPOSURE, GAMMA, WHITE_BALANCE, SHADOWS, HIGHLIGHTS,
+        // Filtreler
+        BLUR, GAUSSIAN_BLUR, SHARPEN, EMBOSS, RETINEX,
+        // Analiz (yeni değer döndürür)
+        EDGES, SOBEL_X, SOBEL_Y, DEPTH_MAP, MOTION,
+        // Görselleştirme (döngüdeki önceki resme göre hareket)
+        MOTION_COLOR, MOTION_ARROWS, NORMAL_MAP,
+        // Renk
+        SELECT_COLOR, RECOLOR,
+        // Birleştirme ve geometri
+        BLEND, CROP, RESIZE,
+        // Katmanlar: metin ekleme, ışıklandırma
+        ADD_TEXT, ILLUMINATE, AMBIENT, SHADOW_STRENGTH,
+        // Metin
+        TEXT_POSITION, TEXT_SIZE, TEXT_FONT, TEXT_COLOR, TEXT_BOLD, TEXT_ITALIC, TEXT_ALIGN, TEXT_WIDTH,
+        TEXT_OUTLINE, TEXT_SHADOW,
+        // Işık
+        POINT_LIGHT, PARALLEL_LIGHT, SPOT_LIGHT,
+        LIGHT_COLOR, LIGHT_POWER, LIGHT_HEIGHT, LIGHT_REACH, LIGHT_CONE,
+        // Maske
+        MASK_BOX, MASK_ELLIPSE, MASK_FREEFORM,
+        MASK_UNION, MASK_SUBTRACT, MASK_INTERSECT, MASK_INVERT, MASK_FEATHER,
+        // Fiziksel katman
+        DEPTH_CONTOUR, DEPTH_REGION
+    };
+
+    enum class CommandKind {
+        FUNCTION,   // oku("...")
+        METHOD      // resim.parlak(0.1)
+    };
+
+    enum class CommandCategory { INPUT_OUTPUT, ADJUSTMENT, FILTER, ANALYSIS, VISUALIZATION, COLOR, COMPOSE,
+                                 TEXT, LIGHT, MASK, DEPTH };
+
+    struct Parameter {
+        const char* turkish;
+        const char* english;
+        ValueType type;
+        bool optional;
+        double defaultNumber;
+        bool variadic = false;     // son parametre: aynı türden istenen sayıda (hat: x1, y1, x2, y2, …)
+    };
+
+    // Bir komut: iki dilde ad, hedef türü (yöntemlerde), parametreler, dönüş ve açıklama.
+    // mutates: hedefi yerinde değiştirir ve hedefi döndürür (zincirlenir);
+    // false ise hedefe dokunmadan yeni değer döndürür.
+    struct Command {
+        CommandId id;
+        CommandKind kind;
+        CommandCategory category;
+        ValueType target;            // METHOD: hangi türün üzerinde çağrılır; FUNCTION: NONE
+        const char* turkish;
+        const char* english;
+        std::vector<Parameter> parameters;
+        ValueType returns;
+        bool mutates;
+        const char* docTurkish;
+        const char* docEnglish;
+
+        [[nodiscard]] const char* name(Language language) const {
+            return language == Language::ENGLISH ? english : turkish;
+        }
+        [[nodiscard]] const char* doc(Language language) const {
+            return language == Language::ENGLISH ? docEnglish : docTurkish;
+        }
+        [[nodiscard]] int requiredCount() const;
+        [[nodiscard]] bool isVariadic() const { return !parameters.empty() && parameters.back().variadic; }
+        [[nodiscard]] std::string signature(Language language) const;   // parlak(miktar: sayı, maske?: maske)
+    };
+
+    // Anahtar kelimeler: döngü (her / for) ve işlem tanımı (islem / function).
+    struct Keywords {
+        static constexpr const char* LOOP_TURKISH = "her";
+        static constexpr const char* LOOP_ENGLISH = "for";
+        static constexpr const char* PROCEDURE_TURKISH = "islem";
+        static constexpr const char* PROCEDURE_ENGLISH = "function";
+
+        [[nodiscard]] static bool isLoop(std::string_view word) { return word == LOOP_TURKISH || word == LOOP_ENGLISH; }
+        [[nodiscard]] static bool isProcedure(std::string_view word) {
+            return word == PROCEDURE_TURKISH || word == PROCEDURE_ENGLISH;
+        }
+        [[nodiscard]] static const char* loop(Language language) { return language == Language::ENGLISH ? LOOP_ENGLISH : LOOP_TURKISH; }
+        [[nodiscard]] static const char* procedure(Language language) {
+            return language == Language::ENGLISH ? PROCEDURE_ENGLISH : PROCEDURE_TURKISH;
+        }
+    };
+
+    class CommandRegistry {
+    public:
+        [[nodiscard]] static const std::vector<Command>& all();
+        [[nodiscard]] static const Command& get(CommandId id);
+
+        // İşlev adı (iki dilde).
+        [[nodiscard]] static const Command* findFunction(std::string_view name);
+        // Yöntem: ad + hedef türü. Hedef ANY ise ada uyan ilk yöntem.
+        [[nodiscard]] static const Command* findMethod(std::string_view name, ValueType target);
+        [[nodiscard]] static const Command* findAny(std::string_view name);
+
+        // Argümanları parametrelere bağlar. Maske gibi isteğe bağlı sondaki bir parametre,
+        // aradaki isteğe bağlı parametreler atlanarak doğrudan verilebilir
+        // (foto.beyazDenge(25, sol)). Değişken parametre kalan tüm argümanları alır.
+        // parameterOf[i]: i. argümanın parametre indeksi. Hata: false + Türkçe mesaj.
+        [[nodiscard]] static bool bind(const Command& command, const std::vector<ValueType>& arguments,
+                                       std::vector<int>& parameterOf, std::string& error, Language language);
+
+        // Bilinmeyen ad için en yakın komut (düzenleme uzaklığına göre; yoksa nullptr).
+        [[nodiscard]] static const Command* closest(std::string_view name, CommandKind kind, ValueType target, Language language);
+    };
+
+} // namespace Kscript
+
+#endif // KIVILCIM_SCRIPT_SCRIPT_COMMANDREGISTRY_H

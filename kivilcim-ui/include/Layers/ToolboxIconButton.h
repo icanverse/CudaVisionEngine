@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "AssetsManager/IconManager.h"
 #include "Theme/SircaTheme.h"
+#include "Theme/SircaWidgets.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -224,13 +225,8 @@ inline void barLabel(const char* text, float iconSide) {
 // 0..1 aralığındaki bir değeri yüzde olarak düzenleyen kaydırıcı.
 // pushInlineFieldStyle() içinde çağrılır.
 inline bool percentSlider(const char* id, float& value, float width) {
-    int percent = static_cast<int>(value * 100.0f + 0.5f);
     ImGui::SetNextItemWidth(width);
-    if (ImGui::SliderInt(id, &percent, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
-        value = static_cast<float>(percent) / 100.0f;
-        return true;
-    }
-    return false;
+    return Kui::SircaWidgets::percentSlider(id, &value);
 }
 
 // Bar içinde renk kutusu (tıklanınca seçici açılır).

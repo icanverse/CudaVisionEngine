@@ -12,7 +12,15 @@
 #include "Persistence/AppPaths.h"
 #include "Theme/SircaTheme.h"
 #include "Persistence/ProjectStore.h"
+#include "Processing/LayerAdjustments.h"
+#include "Io/MaterialFile.h"
+#include <fstream>
+#include <sstream>
 #include "Persistence/KvlcmSerializer.h"
+#include "Persistence/FileDialogs.h"
+#include "Export/ImageExporter.h"
+#include "Dialogs/DialogFrame.h"
+#include <ctime>
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
 MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), logFont(nullptr) {
@@ -123,6 +131,7 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     // Işık katmanlarının aydınlatması birleştirmede okunur.
     adjustmentPipeline.setLightingSource(&lightingPipeline);
+    adjustmentPipeline.setMaterialSource(&materialPipeline);
 
     Kui::AppPaths::migrateLegacyFile(
         Kui::AppPaths::legacyDesktopFile("sirca_workspace.kvlcm-project-library"),
@@ -145,6 +154,8 @@ MainUI::~MainUI() {
         glDeleteTextures(1, &logoTextureId);
     }
 
+    nodeGraphEditor.release();
+    Kui::DialogFrame::releaseBackdrop();
     IconManager::shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
@@ -195,6 +206,7 @@ void MainUI::openProject(int projectId) {
     clipboardPipeline.release();
     magneticPipeline.reset();
     lightingPipeline.reset();
+    materialPipeline.reset();
 
     appState.resetState();
     appState.tools.adjustmentCtx = Kdata::AdjustmentContext{};   // eski genel ayar alani; ayarlar artik katmanlarda
@@ -529,6 +541,77 @@ void MainUI::saveWorkspaceProject() {
     }
 }
 
+// Kopya yeni kimlikle seçilen klasöre kaydedilir; başarılıysa kütüphaneye eklenir.
+// "Kopyayla devam et" açıksa çalışma alanı kopyaya geçer, değilse özgün proje açık kalır.
+void MainUI::saveProjectAs() {
+    if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
+    const Kdata::SaveAsContext& context = appState.editors.saveAsCtx;
+
+    std::error_code error;
+    const std::filesystem::path folder = Kui::FileDialogs::fromUtf8(context.folder);
+    std::filesystem::create_directories(folder, error);
+    if (!std::filesystem::is_directory(folder, error)) {
+        saveAsDialog.reportFailure("Klasör oluşturulamadı veya erişilemiyor.");
+        return;
+    }
+
+    const Kdata::ProjectData original = appState.project;
+    Kdata::ProjectData copy = original;
+    copy.id = leftPanel.reserveProjectId();
+    copy.name = context.name;
+    copy.kvlcmDir = folder.string();
+    copy.isFavorite = false;
+    copy.isTrashed = false;
+    copy.trashedAt = 0;
+    copy.createdAt = static_cast<long long>(std::time(nullptr));
+    copy.lastOpenedAt = copy.createdAt;
+
+    appState.project = copy;
+    if (!Kui::ProjectStore::save(appState, layerStack)) {
+        appState.project = original;
+        saveAsDialog.reportFailure("Proje kaydedilemedi. Klasöre yazma izniniz olduğundan emin olun.");
+        return;
+    }
+
+    leftPanel.addProjectToStack(copy);
+    leftPanel.saveWorkspace();
+
+    if (context.continueWithCopy) {
+        workspaceHistory.markSaved();
+        leftPanel.markProjectOpened(copy.id);
+    } else {
+        appState.project = original;
+    }
+    saveAsDialog.close(appState);
+}
+
+void MainUI::exportImage() {
+    if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
+    const Kdata::ExportContext& context = appState.editors.exportCtx;
+
+    std::vector<float> composite;
+    if (!adjustmentPipeline.readComposite(composite)) {
+        exportDialog.reportResult(false, "Görüntü hazır değil, birazdan tekrar deneyin.");
+        return;
+    }
+
+    std::error_code error;
+    std::filesystem::create_directories(Kui::FileDialogs::fromUtf8(context.folder), error);
+
+    int width = 0, height = 0;
+    Kui::ExportDialog::outputSize(appState, width, height);
+    const std::string path = Kui::ExportDialog::outputPath(appState);
+    const Kio::ImageExporter::CropRect crop{appState.crop.left, appState.crop.top, appState.crop.right, appState.crop.bottom};
+
+    std::string message;
+    const bool ok = Kio::ImageExporter::exportImage(composite, adjustmentPipeline.getProxyWidth(),
+                                                    adjustmentPipeline.getProxyHeight(), crop, context.format,
+                                                    width, height, context.quality, context.keepTransparency,
+                                                    std::max(1, appState.project.resolution), path, message);
+    if (ok) message = "Kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
+    exportDialog.reportResult(ok, message);
+}
+
 void MainUI::closeWorkspace() {
     // Kaydedilmemis degisiklik varsa calisma alani kapanirken otomatik kaydedilir.
     if (currentMode == AppMode::WORKSPACE && workspaceHistory.isDirty()) {
@@ -544,6 +627,7 @@ void MainUI::closeWorkspace() {
     clipboardPipeline.release();
     magneticPipeline.reset();
     lightingPipeline.reset();
+    materialPipeline.reset();
 
     appState.project.proxyID = 0;
     appState.project.textureID = 0;
@@ -575,12 +659,69 @@ void MainUI::onFilesDropped(GLFWwindow* window, int count, const char** paths) {
     hasPendingDrop = true;
 }
 
+void MainUI::createMaterialLayer() {
+    Kdata::NodeGraphContext& request = appState.editors.nodeGraphCtx;
+    if (!request.createLayerRequested) return;
+    request.createLayerRequested = false;
+    if (request.createLayerGraph.empty() && !request.createLayerPath.empty()) {
+        // Menüden: dosyadan okunur.
+        std::ifstream file(Kui::FileDialogs::fromUtf8(request.createLayerPath), std::ios::binary);
+        std::ostringstream text;
+        text << file.rdbuf();
+        request.createLayerGraph = text.str();
+    }
+    Knode::NodeGraph graph;
+    std::vector<std::string> errors;
+    if (request.createLayerGraph.empty() || !Knode::MaterialFile::read(request.createLayerGraph, graph, errors)) {
+        std::cerr << "[Materyal] katman oluşturulamadı: " << (errors.empty() ? std::string("dosya okunamadı") : errors.front()) << "\n";
+        request.createLayerGraph.clear();
+        request.createLayerPath.clear();
+        request.createLayerName.clear();
+        return;
+    }
+    if (request.createLayerName.empty()) request.createLayerName = graph.name;
+
+    Kdata::MaterialLayerSettings settings;
+    settings.graphText = request.createLayerGraph;
+    settings.filePath = request.createLayerPath;
+    if (appState.selection.hasSelection()) {
+        settings.maskShapes = appState.selection.shapes;
+        settings.maskFeather = appState.tools.selectionCtx.feather;
+    }
+    // Fiziksel katman varsa desen derinliğe sarılır (ilk fiziksel katman).
+    for (const Kdata::Layer& layer : appState.layers.layers) {
+        if (layer.type == Kdata::LayerType::DEPTH) {
+            settings.projection = Kdata::MaterialProjection::DEPTH;
+            settings.depthLayerId = layer.id;
+            break;
+        }
+    }
+    if (layerStack.addMaterialLayer(appState.layers, settings, request.createLayerName) >= 0) {
+        Kui::LayerAdjustments::selectLayer(appState, appState.layers.activeLayerIndex);
+    }
+    request.createLayerGraph.clear();
+    request.createLayerPath.clear();
+    request.createLayerName.clear();
+}
+
 void MainUI::processWorkspaceInput() {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || appState.showPreferences ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH ||
-        appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING) {
-        return;   // editorun kendi kisayollari var
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::SAVE_AS_DIALOG ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
+        return;   // editorun / pencerenin kendi kisayollari var
+    }
+
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) {
+        appState.editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
+        return;
+    }
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_E)) {
+        appState.editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        return;
     }
 
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
@@ -714,10 +855,21 @@ void MainUI::renderPanels() {
         // Metin katmanlarının piksel hali (yalnızca içerik değişince yeniden üretilir).
         textPipeline.update(appState, layerStack, appState.project.projectWidth);
         lightingPipeline.update(appState, layerStack);
+        createMaterialLayer();
+        materialPipeline.update(appState, layerStack);
         adjustmentPipeline.render(appState.layers, layerStack);
+        {
+            // Seçili materyal katmanının derleme durumu (Özellikler paneli)
+            const Kdata::LayerData& layers = appState.layers;
+            const bool material = layers.activeLayerIndex >= 0 && layers.activeLayerIndex < static_cast<int>(layers.layers.size()) &&
+                                  layers.layers[layers.activeLayerIndex].type == Kdata::LayerType::MATERIAL;
+            appState.editors.nodeGraphCtx.activeLayerStatus =
+                material ? materialPipeline.status(layers.layers[layers.activeLayerIndex].id) : std::string();
+        }
         selectionPipeline.update(appState, io.DeltaTime);
 
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
+        appState.editors.script.language = userPrefs.scriptLanguage;   // betik dili Ayarlar'dan
         workspaceUI.render(&appState, io.DisplaySize.x, io.DisplaySize.y);
         updateWorkspaceFade(io.DeltaTime);
 
@@ -728,6 +880,16 @@ void MainUI::renderPanels() {
 
         depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
         lightingEditor.render(appState, layerStack);
+        nodeGraphEditor.render(appState);
+
+        // Dosya pencereleri (çalışma alanı penceresinin ortasında)
+        if (saveAsDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId())) {
+            saveProjectAs();
+        }
+        if (exportDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId(),
+                                adjustmentPipeline.getProxyWidth(), adjustmentPipeline.getProxyHeight())) {
+            exportImage();
+        }
 
         // Kare sonunda: durum degistiyse ve hicbir oge etkin degilse yeni geri alma adimi.
         // Fiziksel Katman editoru acikken askiya alinir (kendi gecmisi var).
