@@ -51,20 +51,33 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(glfw)
 
-# 2. FFmpeg (Video I/O İşlemleri İçin)
-if(WIN32)
-    # Sadece Windows tarafında hazır derlenmiş kütüphaneyi indir
-    FetchContent_Declare(
-            ffmpeg_bins
-            URL "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
-    )
-    FetchContent_MakeAvailable(ffmpeg_bins)
-    FetchContent_GetProperties(ffmpeg_bins)
-    set(FFMPEG_DIR ${ffmpeg_bins_SOURCE_DIR})
+# 2. FFmpeg (video çözme: Demuxer, NvDecoder, NetworkStream, video benchmark'ı)
+# Ana uygulama ve KivilcimHeadless FFmpeg kullanmaz; video parçaları bu seçeneğin arkasındadır.
+option(KIVILCIM_VIDEO "Video çözme parçalarını (FFmpeg + NVDEC) derle" OFF)
+
+if(KIVILCIM_VIDEO)
+    if(WIN32)
+        # Sabit sürüm: FFmpeg 9.1 kararlı dalı, LGPL, paylaşımlı (BtbN/FFmpeg-Builds ay sonu derlemesi).
+        # Sürümü değiştirirken etiketi, dosya adını ve SHA256'yı birlikte güncelleyin.
+        set(KIVILCIM_FFMPEG_TAG  "autobuild-2026-11-30-12-45")
+        set(KIVILCIM_FFMPEG_FILE "ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip")
+        set(KIVILCIM_FFMPEG_SHA256 "6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7")
+        FetchContent_Declare(
+                ffmpeg_bins
+                URL "https://github.com/BtbN/FFmpeg-Builds/releases/download/${KIVILCIM_FFMPEG_TAG}/${KIVILCIM_FFMPEG_FILE}"
+                URL_HASH SHA256=${KIVILCIM_FFMPEG_SHA256}
+        )
+        FetchContent_MakeAvailable(ffmpeg_bins)
+        FetchContent_GetProperties(ffmpeg_bins)
+        set(FFMPEG_DIR ${ffmpeg_bins_SOURCE_DIR})
+    else()
+        # Linux (Jetson Orin, DGX Spark): sistemde kurulu FFmpeg (pkg-config)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(FFMPEG REQUIRED libavcodec libavformat libavutil libswscale)
+    endif()
+    message(STATUS "Kivilcim: video parcalari ACIK (FFmpeg + NVDEC)")
 else()
-    # Linux (Jetson) tarafında sisteme kurulu donanımsal FFmpeg'i bul
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(FFMPEG REQUIRED libavcodec libavformat libavutil libswscale)
+    message(STATUS "Kivilcim: video parcalari KAPALI (-DKIVILCIM_VIDEO=ON ile acilir)")
 endif()
 
 # =========================================================================

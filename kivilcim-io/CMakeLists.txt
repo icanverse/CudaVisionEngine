@@ -6,6 +6,10 @@ file(GLOB_RECURSE IO_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu"
 )
+# Video parçaları (FFmpeg + NVDEC) yalnızca KIVILCIM_VIDEO açıkken derlenir.
+if(NOT KIVILCIM_VIDEO)
+    list(FILTER IO_SOURCES EXCLUDE REGEX "/src/Video/")
+endif()
 
 # Klasör boşsa hata vermemesi için dummy dosya kontrolü
 if(NOT IO_SOURCES)
@@ -28,14 +32,29 @@ target_include_directories(kivilcim-io PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
+target_link_libraries(kivilcim-io PUBLIC
+        kivilcim-core
+        glfw
+        OpenGL::GL
+        CUDA::cuda_driver
+)
+
+# stb_image*.h (lib/ klasöründe)
+target_include_directories(kivilcim-io PUBLIC "${CMAKE_SOURCE_DIR}/lib")
+
 # =========================================================================
-# PLATFORM BAĞIMSIZ FFMPEG & NVDEC BAĞLANTISI
+# FFMPEG & NVDEC BAĞLANTISI (yalnızca KIVILCIM_VIDEO açıkken)
 # =========================================================================
+if(NOT KIVILCIM_VIDEO)
+    return()
+endif()
+
+target_compile_definitions(kivilcim-io PUBLIC KIVILCIM_VIDEO=1)
+
 if(WIN32)
     # WINDOWS (RTX 4070) İÇİN AYARLAR
     target_include_directories(kivilcim-io PUBLIC
             "${FFMPEG_DIR}/include"
-            "${CMAKE_SOURCE_DIR}/lib"
     )
 
     find_library(AVCODEC_LIBRARY NAMES avcodec PATHS "${FFMPEG_DIR}/lib" REQUIRED NO_DEFAULT_PATH)
@@ -51,10 +70,6 @@ if(WIN32)
     )
 
     target_link_libraries(kivilcim-io PUBLIC
-            kivilcim-core
-            glfw
-            OpenGL::GL
-            CUDA::cuda_driver
             "${NVCUVID_LIBRARY}"
             "${AVCODEC_LIBRARY}"
             "${AVFORMAT_LIBRARY}"
@@ -65,14 +80,9 @@ else()
     # Ana CMake'teki pkg_check_modules ile bulunan FFMPEG değişkenlerini kullanıyoruz
     target_include_directories(kivilcim-io PUBLIC
             ${FFMPEG_INCLUDE_DIRS}
-            "${CMAKE_SOURCE_DIR}/lib"
     )
 
     target_link_libraries(kivilcim-io PUBLIC
-            kivilcim-core
-            glfw
-            OpenGL::GL
-            CUDA::cuda_driver
             nvcuvid
             ${FFMPEG_LIBRARIES}
     )

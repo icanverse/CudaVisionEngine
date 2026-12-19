@@ -5,8 +5,13 @@ project(kivilcim-test LANGUAGES CXX CUDA)
 # =========================================================================
 # BENCHMARK HEDEFI
 # Motorun performans/kararlilik olcumleri icin bagimsiz calistirilabilir.
-# Arayuz (kivilcim-ui) gerektirmez.
+# Arayuz (kivilcim-ui) gerektirmez. Video cozme kullandigi icin yalnizca
+# KIVILCIM_VIDEO acikken olusur.
 # =========================================================================
+
+if(NOT KIVILCIM_VIDEO)
+    return()
+endif()
 
 add_executable(kivilcim-benchmark
         src/Benchmark/VideoBenchmark.cpp
@@ -42,3 +47,12 @@ target_link_libraries(kivilcim-benchmark
         kivilcim-io
         CUDA::cudart
 )
+
+# FFmpeg DLL'lerini exe'nin yanina kopyala (Windows'ta calismasi icin gerekir)
+if(WIN32)
+    file(GLOB KIVILCIM_FFMPEG_DLLS "${FFMPEG_DIR}/bin/*.dll")
+    add_custom_command(TARGET kivilcim-benchmark POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${KIVILCIM_FFMPEG_DLLS} "$<TARGET_FILE_DIR:kivilcim-benchmark>"
+            COMMENT "FFmpeg DLL'leri kopyalaniyor"
+    )
+endif()
