@@ -111,6 +111,12 @@ Configuration hedefi `CudaVisionEngine` olmalıdır.
 - [FFmpeg](https://ffmpeg.org/) — video demux ve medya altyapısı
 - NVIDIA CUDA / NVDEC — GPU hesaplama ve donanım video çözme
 
+## Lisans
+
+Kıvılcım ve Sırça [Mozilla Public License 2.0](LICENSE) ile lisanslanmıştır. Üçüncü parti
+kütüphaneler kendi lisanslarıyla gelir; `resources/` altındaki varlıkların kaynak ve lisans
+dökümü [resources/KAYNAKLAR.md](resources/KAYNAKLAR.md) içindedir.
+
 ## Belgeler
 
 - [Kullanım Rehberi](mdSource/USAGE.md)
