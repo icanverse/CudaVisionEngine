@@ -40,7 +40,7 @@ void QuickLeftToolbox::render(Kdata::WorkspaceStateData* state, float displayWid
                 state->tools.activeCanvasTool = tool.id;
             }
             // Yeni bir araç seçildiğinde sağ paneldeki ayar editörü kapanır.
-            state->tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+            state->tools.activeAdjustment.clear();
         }
     }
 

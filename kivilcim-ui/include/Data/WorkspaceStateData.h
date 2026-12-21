@@ -58,7 +58,7 @@ namespace Kdata {
         void resetState() {
             // Araçları ve Editörleri Sıfırla
             tools.activeCanvasTool = CanvasTool::NONE;
-            tools.activeAdjustment = AdjustmentTool::NONE;
+            tools.activeAdjustment.clear();
             editors.activeEditor = ExclusiveEditor::NONE;
 
             // Katmanları Sıfırla

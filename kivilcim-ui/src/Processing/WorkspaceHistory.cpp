@@ -35,7 +35,7 @@ bool sameLayers(const Kdata::LayerData& a, const Kdata::LayerData& b) {
         for (std::size_t k = 0; k < x.adjustments.size(); ++k) {
             const Kdata::LayerAdjustment& p = x.adjustments[k];
             const Kdata::LayerAdjustment& q = y.adjustments[k];
-            if (p.id != q.id || p.type != q.type || p.isVisible != q.isVisible || !sameAdjustments(p.params, q.params) ||
+            if (p.id != q.id || p.kind != q.kind || p.isVisible != q.isVisible || p.params != q.params ||
                 p.maskFeather != q.maskFeather || p.maskShapes != q.maskShapes) {
                 return false;
             }
@@ -120,12 +120,12 @@ void WorkspaceHistory::apply(const Step& step, Kdata::WorkspaceStateData& state,
 
     // Seçili ayar hâlâ varsa seçili kalır, yoksa özellikler paneli kapanır.
     state.layers.activeAdjustmentId = -1;
-    state.tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+    state.tools.activeAdjustment.clear();
     if (state.layers.hasActiveLayer()) {
         for (const Kdata::LayerAdjustment& adjustment : state.layers.layers[state.layers.activeLayerIndex].adjustments) {
             if (adjustment.id == previousAdjustment) {
                 state.layers.activeAdjustmentId = adjustment.id;
-                state.tools.activeAdjustment = adjustment.type;
+                state.tools.activeAdjustment = adjustment.kind;
             }
         }
     }

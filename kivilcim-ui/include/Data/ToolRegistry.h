@@ -16,13 +16,14 @@ namespace UIRegistry {
         std::string info;
     };
 
-    // Sağ araç paneli (ayar araçları)
+    // Sağ araç paneli (ayar araçları): Krender::AdjustmentRegistry'deki her ayar (yerleşik + eklenti).
     struct AdjustmentUI_Info {
-        Kdata::AdjustmentTool id;
-        std::string name;
-        std::string tooltip;
+        std::string id;          // ayar kimliği
+        std::string name;        // ImGui kimliği
+        std::string tooltip;     // görünen ad
         Icon icon;
-        std::string info;
+        std::string info;        // açıklama
+        bool fromPlugin = false; // yerleşik değil (eklentiden)
     };
 
     // Baz Bar ve katman paneli (anlık eylemler)
@@ -60,7 +61,7 @@ namespace UIRegistry {
 
         // Kayıtlı değilse nullptr döner.
         static const ToolUI_Info* findCanvasTool(Kdata::CanvasTool id);
-        static const AdjustmentUI_Info* findAdjustmentTool(Kdata::AdjustmentTool id);
+        static const AdjustmentUI_Info* findAdjustmentTool(const std::string& id);
     };
 
 }

@@ -445,14 +445,20 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
     }
 
     // Tür ikonu ve adı
-    const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(adjustment.type);
+    // Eklentisi kurulu olmayan ayar: kimliğiyle ve rozetle gösterilir, etkisiz geçer, kaydederken korunur.
+    const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(adjustment.kind);
+    const std::string missingName = info == nullptr ? adjustment.kind + " (eklenti bulunamadı)" : std::string();
     const float iconLeft = rowMin.x + 4.0f + smallButton + 6.0f;
     const float iconSide = 16.0f;
-    if (info != nullptr) {
-        ToolboxUI::drawIcon(drawList, info->icon,
-                            ImVec2(iconLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - iconSide) * 0.5f),
-                            ImVec2(iconLeft + iconSide, rowMin.y + (ADJUSTMENT_ROW_HEIGHT + iconSide) * 0.5f),
-                            Kui::SircaTheme::u32(adjustment.isVisible ? palette.accent : palette.textFaint));
+    {
+        const ImVec2 iconMin(iconLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - iconSide) * 0.5f);
+        const ImVec2 iconMax(iconLeft + iconSide, rowMin.y + (ADJUSTMENT_ROW_HEIGHT + iconSide) * 0.5f);
+        const ImVec4 iconColor = info == nullptr ? palette.danger : (adjustment.isVisible ? palette.accent : palette.textFaint);
+        ToolboxUI::drawIcon(drawList, info != nullptr ? info->icon : Icon::Adjustment, iconMin, iconMax,
+                            Kui::SircaTheme::u32(iconColor));
+        if (info == nullptr && ImGui::IsMouseHoveringRect(iconMin, iconMax)) {
+            ImGui::SetTooltip("Bu ayarın eklentisi kurulu değil: etkisiz geçer, değerleri kayıtta korunur.");
+        }
     }
 
     const float nameLeft = iconLeft + iconSide + 8.0f;
@@ -471,7 +477,7 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
     drawList->PushClipRect(ImVec2(nameLeft, rowMin.y), ImVec2(nameRight, rowMax.y), true);
     drawList->AddText(ImVec2(nameLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - ImGui::GetTextLineHeight()) * 0.5f),
                       Kui::SircaTheme::u32(adjustment.isVisible ? palette.text : palette.textFaint),
-                      info != nullptr ? info->tooltip.c_str() : "Ayar");
+                      info != nullptr ? info->tooltip.c_str() : missingName.c_str());
     drawList->PopClipRect();
 
     // Sil

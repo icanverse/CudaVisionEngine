@@ -24,6 +24,9 @@ Parameter mask() {
 Parameter points() {
     return {"noktalar", "points", T::NUMBER, false, 0.0, true};
 }
+Parameter values() {
+    return {"degerler", "values", T::NUMBER, false, 0.0, true};
+}
 
 // Resim ayarı / filtresi: isteğe bağlı maske son argümandır.
 Command adjustment(CommandId id, C category, const char* turkish, const char* english, std::vector<Parameter> parameters,
@@ -60,6 +63,11 @@ std::vector<Command> buildCommands() {
                "tiff, tiff16, pdf (png16 / tiff16: 16 bit). Profile: srgb (default), p3, adobergb; embedded in png / jpeg / tiff."),
 
         // ---------------------------------------------------------------- ayarlar
+        method(CommandId::ADJUST, C::ADJUSTMENT, T::IMAGE, "ayar", "adjust", {text("kimlik", "id"), values()}, T::IMAGE, true,
+               "Kayıt defterindeki bir ayarı uygular (yerleşik ya da eklenti). Değerler ayarın parametre sırasıyla; "
+               "verilmeyenler etkisiz kalır. Ör. foto.ayar(\"kivilcim.film/film_greni\", 0.4, 1.5).",
+               "Applies an adjustment from the registry (built-in or plugin). Values follow the adjustment's parameter order; "
+               "missing ones stay neutral. E.g. photo.adjust(\"kivilcim.film/film_greni\", 0.4, 1.5)."),
         adjustment(CommandId::BRIGHTNESS, C::ADJUSTMENT, "parlak", "brightness", {number("miktar", "amount", 0.0, false)},
                    "Parlaklık ekler (-1 … 1, 0 etkisiz).", "Adds brightness (-1 … 1, 0 = none)."),
         adjustment(CommandId::CONTRAST, C::ADJUSTMENT, "kontrast", "contrast", {number("carpan", "factor", 1.0, false)},

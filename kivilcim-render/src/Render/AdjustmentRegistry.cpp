@@ -1,10 +1,17 @@
 #include "Render/AdjustmentRegistry.h"
 
 #include "EngineFactory/EngineFactory.cuh"
+#include "KernelProgram.h"
+#include "Plugin/PluginRegistry.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <iostream>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <system_error>
 
 namespace Krender {
 
@@ -59,39 +66,77 @@ void blurSharpen(EngineFactory& vision, const AdjustmentValues& v) {
     if (isNot(v[1], 0.0f)) vision.applySharpen(v[1]);
 }
 
-std::vector<AdjustmentDefinition> builtins() {
-    std::vector<AdjustmentDefinition> list;
-    list.push_back({AdjustmentIds::BRIGHTNESS_CONTRAST, "Parlaklık / Kontrast", "Brightness / Contrast",
-                    {{"parlaklik", "Parlaklık", "Brightness", 0.0f, -1.0f, 1.0f},
-                     {"kontrast", "Kontrast", "Contrast", 1.0f, 0.0f, 3.0f}},
-                    brightnessContrast});
-    list.push_back({AdjustmentIds::COLOR_BALANCE, "Renk dengesi", "Color balance",
-                    {{"sicaklik", "Sıcaklık", "Temperature", 0.0f, -100.0f, 100.0f},
-                     {"ton", "Ton", "Tint", 0.0f, -100.0f, 100.0f}},
-                    colorBalance});
-    list.push_back({AdjustmentIds::EXPOSURE_GAMMA, "Pozlama / Gama", "Exposure / Gamma",
-                    {{"pozlama", "Pozlama", "Exposure", 0.0f, -5.0f, 5.0f},
-                     {"gama", "Gama", "Gamma", 1.0f, 0.1f, 3.0f}},
-                    exposureGamma});
-    list.push_back({AdjustmentIds::SHADOWS_HIGHLIGHTS, "Gölge / Işık", "Shadows / Highlights",
-                    {{"golge", "Gölge", "Shadows", 0.0f, -1.0f, 1.0f},
-                     {"isik", "Işık", "Highlights", 0.0f, -1.0f, 1.0f}},
-                    shadowsHighlights});
-    list.push_back({AdjustmentIds::HUE_SATURATION, "Ton / Doygunluk", "Hue / Saturation",
-                    {{"aci", "Ton açısı", "Hue", 0.0f, -180.0f, 180.0f},
-                     {"doygunluk", "Doygunluk", "Saturation", 1.0f, 0.0f, 3.0f},
-                     {"aciklik", "Açıklık", "Lightness", 1.0f, 0.0f, 3.0f}},
-                    hueSaturation});
-    list.push_back({AdjustmentIds::BLUR_SHARPEN, "Bulanıklık / Netlik", "Blur / Sharpen",
-                    {{"bulaniklik", "Bulanıklık", "Blur", 0.0f, 0.0f, 50.0f},
-                     {"netlik", "Netlik", "Sharpen", 0.0f, 0.0f, 5.0f}},
-                    blurSharpen});
-    return list;
+// Yerleşik ayarların uygulama fonksiyonları (manifestte YERLESIK <ad>).
+const std::map<std::string, AdjustmentFunction>& builtinFunctions() {
+    static const std::map<std::string, AdjustmentFunction> functions = {
+        {"parlaklik_kontrast", brightnessContrast},
+        {"renk_dengesi", colorBalance},
+        {"pozlama_gama", exposureGamma},
+        {"golge_isik", shadowsHighlights},
+        {"ton_doygunluk", hueSaturation},
+        {"bulaniklik_netlik", blurSharpen},
+    };
+    return functions;
 }
+
+// Yerleşik ayarlar da eklenti sözleşmesiyle kaydolur: bu manifest programa gömülüdür.
+// Sıra, sağ araç panelindeki ve Filtreler menüsündeki sıradır.
+constexpr const char* BUILTIN_MANIFEST = R"KVLCM(KVLCM_EKLENTI 1
+KIMLIK kivilcim.yerlesik
+AD "Yerleşik ayarlar" "Built-in adjustments"
+ACIKLAMA "Sırça'nın kendi ayarları" "Sırça's own adjustments"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME yerel
+YAYINCI "Kıvılcım"
+
+AYAR ayar.parlaklik_kontrast "Parlaklık / Kontrast" "Brightness / Contrast"
+  ACIKLAMA "Görüntünün parlaklığını ve kontrastını ayarlar." "Adjusts the brightness and contrast of the image."
+  YERLESIK parlaklik_kontrast
+  PARAMETRE parlaklik "Parlaklık" "Brightness" 0 -1 1 "%.2f"
+  PARAMETRE kontrast "Kontrast" "Contrast" 1 0 2 "%.2f"
+SON
+
+AYAR ayar.renk_dengesi "Sıcaklık / Ton" "Temperature / Tint"
+  ACIKLAMA "Renk sıcaklığını ve yeşil-macenta tonunu ayarlar." "Adjusts colour temperature and green-magenta tint."
+  YERLESIK renk_dengesi
+  PARAMETRE sicaklik "Sıcaklık" "Temperature" 0 -100 100 "%.0f"
+  PARAMETRE ton "Ton" "Tint" 0 -100 100 "%.0f"
+SON
+
+AYAR ayar.ton_doygunluk "Ton / Doygunluk" "Hue / Saturation"
+  ACIKLAMA "Renk tonunu, doygunluğu ve açıklığı ayarlar." "Adjusts hue, saturation and lightness."
+  YERLESIK ton_doygunluk
+  PARAMETRE aci "Ton açısı" "Hue" 0 -180 180 "%.0f°"
+  PARAMETRE doygunluk "Doygunluk" "Saturation" 1 0 2 "%.2f"
+  PARAMETRE aciklik "Açıklık" "Lightness" 1 0 2 "%.2f"
+SON
+
+AYAR ayar.pozlama_gama "Pozlama / Gama" "Exposure / Gamma"
+  ACIKLAMA "Pozlamayı ve gama eğrisini ayarlar." "Adjusts exposure and the gamma curve."
+  YERLESIK pozlama_gama
+  PARAMETRE pozlama "Pozlama" "Exposure" 0 -5 5 "%.2f EV"
+  PARAMETRE gama "Gama" "Gamma" 1 0.1 3 "%.2f"
+SON
+
+AYAR ayar.golge_isik "Gölgeler / Işıklar" "Shadows / Highlights"
+  ACIKLAMA "Koyu ve açık bölgeleri ayrı ayrı ayarlar." "Adjusts dark and bright areas separately."
+  YERLESIK golge_isik
+  PARAMETRE golge "Gölgeler" "Shadows" 0 -1 1 "%.2f"
+  PARAMETRE isik "Işıklar" "Highlights" 0 -1 1 "%.2f"
+SON
+
+AYAR ayar.bulaniklik_netlik "Bulanıklık / Netlik" "Blur / Sharpen"
+  ACIKLAMA "Görüntüyü yumuşatır veya keskinleştirir." "Softens or sharpens the image."
+  YERLESIK bulaniklik_netlik
+  PARAMETRE bulaniklik "Bulanıklık" "Blur" 0 0 20 "%.0f px"
+  PARAMETRE netlik "Netlik" "Sharpen" 0 0 2 "%.2f"
+SON
+)KVLCM";
 
 struct RegistryState {
     std::mutex mutex;
-    std::vector<AdjustmentDefinition> definitions = builtins();
+    std::vector<std::unique_ptr<AdjustmentDefinition>> definitions;
 };
 
 RegistryState& state() {
@@ -99,7 +144,211 @@ RegistryState& state() {
     return instance;
 }
 
+bool isIdentifier(const std::string& text) {
+    if (text.empty() || !(std::isalpha(static_cast<unsigned char>(text[0])) || text[0] == '_')) return false;
+    return std::all_of(text.begin(), text.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+// Katkının tam kimliği: yerleşik eklentide olduğu gibi, diğerlerinde "<eklenti>/<yerel kimlik>".
+bool adjustmentId(const Kplugin::PluginInfo& plugin, const std::string& local, std::string& id, std::string& error) {
+    if (plugin.origin == Kplugin::Origin::BUILTIN) {
+        if (!Kplugin::isValidPluginId(local)) {
+            error = "geçersiz ayar kimliği '" + local + "'";
+            return false;
+        }
+        id = local;
+        return true;
+    }
+    if (!Kplugin::isValidLocalId(local)) {
+        error = "geçersiz ayar kimliği '" + local + "' (küçük harf, rakam, _)";
+        return false;
+    }
+    id = plugin.manifest.id + "/" + local;
+    return true;
+}
+
+bool parseParameter(const std::vector<std::string>& tokens, ParameterDefinition& out, std::string& error) {
+    // PARAMETRE anahtar "Ad" "Name" nötr en_az en_çok ["%.2f"]
+    if (tokens.size() != 7 && tokens.size() != 8) {
+        error = "biçim: PARAMETRE <anahtar> \"Ad\" \"Name\" <nötr> <en az> <en çok> [\"%.2f\"]";
+        return false;
+    }
+    out.key = tokens[1];
+    out.nameTr = tokens[2];
+    out.nameEn = tokens[3];
+    if (!Kplugin::isValidLocalId(out.key)) {
+        error = "geçersiz parametre anahtarı '" + out.key + "'";
+        return false;
+    }
+    if (!Kplugin::parseNumber(tokens[4], out.neutral) || !Kplugin::parseNumber(tokens[5], out.minimum) ||
+        !Kplugin::parseNumber(tokens[6], out.maximum)) {
+        error = "parametre değerleri sayı olmalı ('.' ayraçlı)";
+        return false;
+    }
+    if (!(out.minimum < out.maximum) || out.neutral < out.minimum || out.neutral > out.maximum) {
+        error = "parametre aralığı geçersiz (en az < en çok, nötr aralıkta olmalı): " + out.key;
+        return false;
+    }
+    if (tokens.size() == 8) {
+        // Biçim dizgesi tek bir %f içermeli (printf'e kullanıcı verisi gider).
+        const std::string& format = tokens[7];
+        std::size_t specifiers = 0;
+        bool valid = true;
+        for (std::size_t i = 0; i < format.size(); ++i) {
+            if (format[i] != '%') continue;
+            if (i + 1 < format.size() && format[i + 1] == '%') {
+                ++i;
+                continue;
+            }
+            std::size_t j = i + 1;
+            while (j < format.size() && (std::isdigit(static_cast<unsigned char>(format[j])) || format[j] == '.')) ++j;
+            if (j >= format.size() || format[j] != 'f') valid = false;
+            ++specifiers;
+            i = j;
+        }
+        if (!valid || specifiers != 1) {
+            error = "parametre biçimi tek bir %f içermeli (ör. \"%.2f\"): " + format;
+            return false;
+        }
+        out.format = format;
+    }
+    return true;
+}
+
+bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugin::Contribution& contribution,
+                                 std::string& error) {
+    const std::vector<std::string>& args = contribution.arguments;
+    if (args.empty() || args.size() > 3) {
+        error = "biçim: AYAR <kimlik> \"Ad\" [\"Name\"]";
+        return false;
+    }
+    if (plugin.manifest.tier == Kplugin::Tier::CONTENT) {
+        error = "içerik paketi ayar ekleyemez (KADEME cekirdek gerekir)";
+        return false;
+    }
+
+    AdjustmentDefinition definition;
+    if (!adjustmentId(plugin, args[0], definition.id, error)) return false;
+    definition.nameTr = args.size() > 1 ? args[1] : args[0];
+    if (args.size() > 2) definition.nameEn = args[2];
+    definition.pluginId = plugin.manifest.id;
+
+    std::string builtinName;
+    std::string sourcePath;
+    std::string entry;
+    for (const Kplugin::KvlcmLine& line : contribution.body) {
+        const std::string& word = line.tokens.front();
+        const std::size_t count = line.tokens.size();
+        const std::string where = std::to_string(line.number) + ". satır: ";
+        if (word == "ACIKLAMA" && (count == 2 || count == 3)) {
+            definition.descriptionTr = line.tokens[1];
+            if (count == 3) definition.descriptionEn = line.tokens[2];
+        } else if (word == "PARAMETRE") {
+            ParameterDefinition parameter;
+            if (!parseParameter(line.tokens, parameter, error)) {
+                error = where + error;
+                return false;
+            }
+            if (definition.parameterIndex(parameter.key) >= 0) {
+                error = where + "aynı parametre iki kez: " + parameter.key;
+                return false;
+            }
+            definition.parameters.push_back(std::move(parameter));
+        } else if (word == "YERLESIK" && count == 2) {
+            builtinName = line.tokens[1];
+        } else if (word == "KAYNAK" && count == 2) {
+            sourcePath = line.tokens[1];
+        } else if (word == "GIRIS" && count == 2) {
+            entry = line.tokens[1];
+        } else {
+            error = where + "AYAR bloğunda beklenmeyen satır '" + word + "' (ACIKLAMA, PARAMETRE, KAYNAK, GIRIS)";
+            return false;
+        }
+    }
+    if (definition.parameters.size() > static_cast<std::size_t>(MAX_ADJUSTMENT_PARAMETERS)) {
+        error = "en çok " + std::to_string(MAX_ADJUSTMENT_PARAMETERS) + " parametre olabilir";
+        return false;
+    }
+
+    if (!builtinName.empty()) {
+        if (plugin.origin != Kplugin::Origin::BUILTIN) {
+            error = "YERLESIK yalnızca programa gömülü eklentide kullanılabilir";
+            return false;
+        }
+        const auto function = builtinFunctions().find(builtinName);
+        if (function == builtinFunctions().end()) {
+            error = "bilinmeyen yerleşik ayar '" + builtinName + "'";
+            return false;
+        }
+        definition.apply = function->second;
+    } else {
+        if (plugin.manifest.tier != Kplugin::Tier::KERNEL) {
+            error = "KAYNAK ile ayar yalnızca çekirdek eklentisinde (KADEME cekirdek)";
+            return false;
+        }
+        if (sourcePath.empty() || entry.empty()) {
+            error = "ayarın KAYNAK (CUDA dosyası) ve GIRIS (çekirdek adı) satırları gerekli";
+            return false;
+        }
+        if (!Kplugin::isSafeRelativePath(sourcePath)) {
+            error = "KAYNAK paketin içinde ve göreli olmalı: " + sourcePath;
+            return false;
+        }
+        if (!isIdentifier(entry)) {
+            error = "GIRIS geçerli bir C tanımlayıcısı olmalı: " + entry;
+            return false;
+        }
+        std::error_code code;
+        const std::filesystem::path file = plugin.file(sourcePath);
+        if (!std::filesystem::is_regular_file(file, code)) {
+            error = "KAYNAK bulunamadı: " + sourcePath;
+            return false;
+        }
+        // İlk kullanımda derlenir; parametreler tanımdaki sırayla KvParams'a geçer.
+        auto program = std::make_shared<KernelProgram>(plugin.manifest.id, definition.id, file, entry);
+        const std::vector<ParameterDefinition> parameters = definition.parameters;
+        definition.apply = [program, parameters](EngineFactory& engine, const AdjustmentValues& values) {
+            bool neutral = true;
+            for (std::size_t i = 0; i < parameters.size(); ++i) {
+                if (isNot(values[i], parameters[i].neutral)) neutral = false;
+            }
+            if (!neutral || parameters.empty()) program->run(engine, values, static_cast<int>(parameters.size()));
+        };
+    }
+
+    const std::string id = definition.id;
+    if (!AdjustmentRegistry::add(std::move(definition))) {
+        error = "aynı kimlikle bir ayar zaten kayıtlı: " + id;
+        return false;
+    }
+    return true;
+}
+
+void revertAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugin::Contribution& contribution) {
+    std::string id;
+    std::string error;
+    if (!contribution.arguments.empty() && adjustmentId(plugin, contribution.arguments[0], id, error)) {
+        AdjustmentRegistry::remove(id);
+    }
+}
+
+// AYAR işleyicisi ve yerleşik manifest (bir kez).
+void installPluginSupport() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Kplugin::PluginRegistry::registerHandler("AYAR", {applyAdjustmentContribution, revertAdjustmentContribution});
+        std::string error;
+        if (!Kplugin::PluginRegistry::loadBuiltin(BUILTIN_MANIFEST, error)) {
+            std::cerr << "[Krender] Yerleşik ayarlar yüklenemedi: " << error << "\n";
+        }
+    });
+}
+
 } // namespace
+
+bool AdjustmentDefinition::isBuiltin() const {
+    return pluginId == AdjustmentIds::BUILTIN_PLUGIN;
+}
 
 AdjustmentValues AdjustmentDefinition::neutralValues() const {
     AdjustmentValues values{};
@@ -122,30 +371,43 @@ int AdjustmentDefinition::parameterIndex(const std::string& key) const {
 }
 
 bool AdjustmentRegistry::add(AdjustmentDefinition definition) {
-    if (definition.id.empty() || definition.apply == nullptr ||
+    if (definition.id.empty() || !definition.apply ||
         definition.parameters.size() > static_cast<std::size_t>(MAX_ADJUSTMENT_PARAMETERS)) {
         return false;
     }
     RegistryState& registry = state();
     std::lock_guard lock(registry.mutex);
     const bool exists = std::any_of(registry.definitions.begin(), registry.definitions.end(),
-                                    [&](const AdjustmentDefinition& d) { return d.id == definition.id; });
+                                    [&](const auto& d) { return d->id == definition.id; });
     if (exists) return false;
-    registry.definitions.push_back(std::move(definition));
+    registry.definitions.push_back(std::make_unique<AdjustmentDefinition>(std::move(definition)));
     return true;
 }
 
-const AdjustmentDefinition* AdjustmentRegistry::find(const std::string& id) {
+void AdjustmentRegistry::remove(const std::string& id) {
     RegistryState& registry = state();
     std::lock_guard lock(registry.mutex);
-    for (const AdjustmentDefinition& definition : registry.definitions) {
-        if (definition.id == id) return &definition;
+    std::erase_if(registry.definitions, [&](const auto& d) { return d->id == id; });
+}
+
+const AdjustmentDefinition* AdjustmentRegistry::find(const std::string& id) {
+    installPluginSupport();
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    for (const auto& definition : registry.definitions) {
+        if (definition->id == id) return definition.get();
     }
     return nullptr;
 }
 
-const std::vector<AdjustmentDefinition>& AdjustmentRegistry::all() {
-    return state().definitions;
+std::vector<const AdjustmentDefinition*> AdjustmentRegistry::all() {
+    installPluginSupport();
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    std::vector<const AdjustmentDefinition*> list;
+    list.reserve(registry.definitions.size());
+    for (const auto& definition : registry.definitions) list.push_back(definition.get());
+    return list;
 }
 
 bool AdjustmentRegistry::apply(EngineFactory& engine, const std::string& id, const AdjustmentValues& values) {
@@ -153,6 +415,11 @@ bool AdjustmentRegistry::apply(EngineFactory& engine, const std::string& id, con
     if (definition == nullptr) return false;
     definition->apply(engine, values);
     return true;
+}
+
+void loadPlugins() {
+    installPluginSupport();
+    Kplugin::PluginRegistry::loadInstalled();
 }
 
 } // namespace Krender

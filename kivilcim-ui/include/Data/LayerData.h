@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <utility>
 #include <vector>
 #include "MaskData.h"
 #include "ToolData.h"
@@ -35,13 +36,39 @@ namespace Kdata {
         float rotation = 0.0f; // Derece cinsinden açı
     };
 
-    // Katmana bağlı tahribatsız ayar (katmanlar panelinde katmanın alt öğesi).
-    // params içinde yalnızca type'a ait alanlar kullanılır; liste sırasıyla uygulanır.
+    // Ayarın bir parametresinin değeri (anahtar: Krender::ParameterDefinition::key).
+    struct AdjustmentParam {
+        std::string key;
+        float value = 0.0f;
+        bool operator==(const AdjustmentParam&) const = default;
+    };
+
+    // Katmana bağlı tahribatsız ayar (katmanlar panelinde katmanın alt öğesi); liste sırasıyla uygulanır.
+    // kind: ayar kayıt defterindeki kimlik (yerleşik "ayar.parlaklik_kontrast" ya da eklentiden
+    // "<eklenti>/<ayar>"). Değerler anahtar → değer listesidir: verilmeyen parametre etkisiz değerindedir;
+    // tanımda olmayan anahtar (ör. eklenti kurulu değil) silinmez, kaydedilirken korunur.
     struct LayerAdjustment {
         int id = 0;
-        AdjustmentTool type = AdjustmentTool::NONE;
-        AdjustmentContext params;
+        std::string kind;
+        std::vector<AdjustmentParam> params;
         bool isVisible = true;
+
+        // Anahtarın değeri; yoksa fallback.
+        float value(const std::string& key, float fallback) const {
+            for (const AdjustmentParam& param : params) {
+                if (param.key == key) return param.value;
+            }
+            return fallback;
+        }
+        void setValue(const std::string& key, float newValue) {
+            for (AdjustmentParam& param : params) {
+                if (param.key == key) {
+                    param.value = newValue;
+                    return;
+                }
+            }
+            params.push_back({key, newValue});
+        }
 
         // Ayar maskesi: boşsa ayar tüm katmana uygulanır; değilse yalnızca bu
         // seçimde (normalize şekiller + kaynak pikseli cinsinden yumuşatma).
@@ -149,6 +176,10 @@ namespace Kdata {
 
         int activeAdjustmentId = -1;    // aktif katmanın seçili ayarı (-1: katmanın kendisi seçili)
         int nextAdjustmentId = 1;
+
+        // Projenin açıldığında kayıtlı olduğu eklentiler (kimlik, sürüm). Kaydederken, kurulu olmayan
+        // bir eklentinin kaydı korunur (eklenti bulunamadı: ayarları etkisiz ama silinmez).
+        std::vector<std::pair<std::string, std::string>> usedPlugins;
 
         bool hasActiveLayer() const {
             return activeLayerIndex >= 0 && activeLayerIndex < layers.size();

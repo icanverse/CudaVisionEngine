@@ -79,7 +79,7 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, const Adjustment
                 state.textEdit.layerId = id;
                 state.textEdit.focusRequested = true;
                 state.layers.activeAdjustmentId = -1;
-                state.tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+                state.tools.activeAdjustment.clear();
             }
             break;
         }
@@ -102,7 +102,7 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, const Adjustment
 
     // Yapısal işlemden sonra katmanın kendisi seçili olur (ayar seçimi bırakılır).
     layers.activeAdjustmentId = -1;
-    state.tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+    state.tools.activeAdjustment.clear();
     state.tools.lastFiredAction = Kdata::InstantAction::NONE;
     return true;
 }

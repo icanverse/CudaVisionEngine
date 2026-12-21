@@ -4,6 +4,8 @@
 #include "Depth/DepthLayerDocument.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
+#include "Plugin/PluginRegistry.h"
+#include "Render/AdjustmentRegistry.h"
 #include "Processing/AdjustmentPipeline.h"
 #include "Processing/LayerStack.h"
 #include "TextureUtility/TextureUtility.h"
@@ -44,6 +46,36 @@ void removeStaleFiles(const std::filesystem::path& folder, const std::set<std::s
     }
 }
 
+// Projenin ayarlarının geldiği eklentiler (yerleşikler hariç), kimlik ve sürümle. Kurulu olmayan
+// eklentinin kaydı, proje açıldığındaki listeden korunur (ayarları etkisiz ama silinmez).
+std::vector<std::pair<std::string, std::string>> pluginsInUse(const Kdata::LayerData& layers) {
+    std::vector<std::pair<std::string, std::string>> used;
+    const auto add = [&](const std::string& id, const std::string& version) {
+        const bool known = std::any_of(used.begin(), used.end(), [&](const auto& entry) { return entry.first == id; });
+        if (!known && !id.empty()) used.emplace_back(id, version);
+    };
+    for (const Kdata::Layer& layer : layers.layers) {
+        for (const Kdata::LayerAdjustment& adjustment : layer.adjustments) {
+            if (const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(adjustment.kind)) {
+                if (definition->isBuiltin()) continue;
+                const std::optional<Kplugin::PluginInfo> plugin = Kplugin::PluginRegistry::find(definition->pluginId);
+                add(definition->pluginId, plugin ? plugin->manifest.version.text() : "?");
+                continue;
+            }
+            // Eklentisi yok: kimliğin "<eklenti>/<ayar>" önekinden; sürüm önceki kayıttan.
+            const std::size_t slash = adjustment.kind.find('/');
+            if (slash == std::string::npos) continue;
+            const std::string pluginId = adjustment.kind.substr(0, slash);
+            std::string version = "?";
+            for (const auto& [id, savedVersion] : layers.usedPlugins) {
+                if (id == pluginId) version = savedVersion;
+            }
+            add(pluginId, version);
+        }
+    }
+    return used;
+}
+
 } // namespace
 
 std::filesystem::path ProjectStore::projectFolder(const Kdata::ProjectData& project) {
@@ -68,8 +100,10 @@ bool ProjectStore::save(const Kdata::WorkspaceStateData& state, const LayerStack
         return false;
     }
 
+    Kdata::LayerData layersToSave = state.layers;
+    layersToSave.usedPlugins = pluginsInUse(state.layers);
     bool success = Kivilcim::KvlcmSerializer::saveProjectData(
-        FileDialogs::toUtf8(folder / PROJECT_FILE), state.project, state.layers, state.tools.adjustmentCtx, &state.crop);
+        FileDialogs::toUtf8(folder / PROJECT_FILE), state.project, layersToSave, state.tools.adjustmentCtx, &state.crop);
 
     std::set<std::string> keep;
     std::vector<unsigned char> pixels;
@@ -168,24 +202,27 @@ bool ProjectStore::load(Kdata::WorkspaceStateData& state, LayerStack& layerStack
         }
     }
 
-    // Eski kayıtlardaki genel (katmansız) ayarlar arka planın alt öğelerine taşınır.
-    const Kdata::AdjustmentContext neutral{};
-    auto migrate = [&](Kdata::AdjustmentTool type, bool changed) {
-        if (!changed) return;
-        Kdata::LayerAdjustment adjustment;
-        adjustment.type = type;
-        adjustment.params = savedAdjustments;
-        layers.layers.front().adjustments.push_back(adjustment);
-    };
+    // Eski kayıtlardaki genel (katmansız) ayarlar arka planın alt öğelerine taşınır
+    // (eski tür numaraları: 4 pozlama, 3 renk dengesi, 1 parlaklık, 5 gölge, 2 ton, 6 bulanıklık; bu sırayla).
     if (layers.layers.front().adjustments.empty()) {
-        const Kdata::AdjustmentContext& s = savedAdjustments;
-        migrate(Kdata::AdjustmentTool::EXPOSURE_GAMMA, s.exposure != neutral.exposure || s.gamma != neutral.gamma);
-        migrate(Kdata::AdjustmentTool::COLOR_BALANCE, s.temperature != neutral.temperature || s.tint != neutral.tint);
-        migrate(Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST, s.brightness != neutral.brightness || s.contrast != neutral.contrast);
-        migrate(Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS, s.shadows != neutral.shadows || s.highlights != neutral.highlights);
-        migrate(Kdata::AdjustmentTool::HUE_SATURATION, s.hue != neutral.hue || s.saturation != neutral.saturation ||
-                                                       s.lightness != neutral.lightness);
-        migrate(Kdata::AdjustmentTool::BLUR_SHARPEN, s.blur != neutral.blur || s.sharpen != neutral.sharpen);
+        for (const int legacyType : {4, 3, 1, 5, 2, 6}) {
+            if (Kdata::LegacyAdjustments::changed(legacyType, savedAdjustments)) {
+                layers.layers.front().adjustments.push_back(Kdata::LegacyAdjustments::fromContext(legacyType, savedAdjustments));
+            }
+        }
+    }
+
+    // Kayıtlı eklentiler: kurulu olmayanlar bildirilir (ayarları etkisiz geçer, kaydederken korunur).
+    layers.usedPlugins = savedLayers.usedPlugins;
+    for (const auto& [pluginId, version] : layers.usedPlugins) {
+        const std::optional<Kplugin::PluginInfo> plugin = Kplugin::PluginRegistry::find(pluginId);
+        if (!plugin || plugin->status != Kplugin::Status::ACTIVE) {
+            std::cout << "[ProjectStore] Eklenti bulunamadi: " << pluginId << " " << version
+                      << " (ayarlari etkisiz gecer, kayitta korunur)\n";
+        } else if (plugin->manifest.version.text() != version) {
+            std::cout << "[ProjectStore] Eklenti surumu farkli: " << pluginId << " kayitta " << version << ", kurulu "
+                      << plugin->manifest.version.text() << "\n";
+        }
     }
 
     // Ayar kimlikleri yeniden dağıtılır (katmanlar arası benzersiz).

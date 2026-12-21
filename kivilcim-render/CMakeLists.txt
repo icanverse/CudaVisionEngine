@@ -7,8 +7,10 @@ project(kivilcim-render LANGUAGES CXX CUDA)
 #   Ayar kayıt defteri: her ayar kimlikle kaydolur (ayar.parlaklik_kontrast vb.),
 #   parametre tanımlarını ve uygulama fonksiyonunu taşır. Arayüz (AdjustmentPipeline)
 #   ve başsız motor (CudaImageBackend) aynı kayıtları çağırır; ayarın anlamı tek yerde.
-#   Kplugin'in `adjustment` kayıt defteri bunun üstüne kurulacak.
-#   UI içermez. Bağımlılık yönü: core, vision <- render <- headless, ui
+#   Yerleşik ayarlar gömülü bir manifestle (kivilcim.yerlesik) Kplugin üzerinden kaydolur;
+#   eklentilerin AYAR katkıları aynı kayıt defterine gelir. Çekirdek eklentileri (KADEME
+#   cekirdek) NVRTC ile derlenip sürücü API'siyle çalıştırılır (KernelProgram).
+#   UI içermez. Bağımlılık yönü: core, vision, plugin <- render <- headless, ui
 # =========================================================================
 
 file(GLOB_RECURSE RENDER_SOURCES CONFIGURE_DEPENDS
@@ -35,9 +37,12 @@ target_include_directories(kivilcim-render
 target_link_libraries(kivilcim-render
         PUBLIC
         kivilcim-core
+        kivilcim-plugin
         PRIVATE
         kivilcim-vision
         CUDA::cudart
+        CUDA::cuda_driver
+        CUDA::nvrtc
 )
 
 if(MSVC)

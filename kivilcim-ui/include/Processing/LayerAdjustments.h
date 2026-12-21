@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_PROCESSING_LAYERADJUSTMENTS_H
 
 #include "Data/WorkspaceStateData.h"
+#include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
 
 #include <algorithm>
@@ -37,9 +38,10 @@ namespace Kui {
 
         // Aktif katmanda bu türden (ve aynı maskeli) ayar varsa seçer, yoksa ekler.
         // Seçim varsa yeni ayar onunla maskelenir. Özellikler paneli açılır.
-        static bool selectOrAdd(Kdata::WorkspaceStateData& state, Kdata::AdjustmentTool type) {
+        // kind: ayar kayıt defterindeki kimlik (Krender::AdjustmentRegistry).
+        static bool selectOrAdd(Kdata::WorkspaceStateData& state, const std::string& kind) {
             Kdata::LayerData& layers = state.layers;
-            if (type == Kdata::AdjustmentTool::NONE || !layers.hasActiveLayer()) return false;
+            if (kind.empty() || !layers.hasActiveLayer()) return false;
 
             const bool masked = state.selection.hasSelection();
             const float feather = masked ? state.tools.selectionCtx.feather : 0.0f;
@@ -49,7 +51,7 @@ namespace Kui {
                 const bool sameMask = masked
                     ? adjustment.maskShapes == state.selection.shapes && adjustment.maskFeather == feather
                     : !adjustment.hasMask();
-                if (adjustment.type == type && sameMask) {
+                if (adjustment.kind == kind && sameMask) {
                     select(state, layers.activeLayerIndex, adjustment.id);
                     return true;
                 }
@@ -59,7 +61,7 @@ namespace Kui {
 
             Kdata::LayerAdjustment adjustment;
             adjustment.id = layers.nextAdjustmentId++;
-            adjustment.type = type;
+            adjustment.kind = kind;
             if (masked) {
                 adjustment.maskShapes = state.selection.shapes;
                 adjustment.maskFeather = feather;
@@ -75,10 +77,10 @@ namespace Kui {
 
             layers.activeLayerIndex = layerIndex;
             layers.activeAdjustmentId = adjustmentId;
-            state.tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+            state.tools.activeAdjustment.clear();
             for (const Kdata::LayerAdjustment& adjustment : layers.layers[layerIndex].adjustments) {
                 if (adjustment.id == adjustmentId) {
-                    state.tools.activeAdjustment = adjustment.type;
+                    state.tools.activeAdjustment = adjustment.kind;
                     state.tools.activeCanvasTool = Kdata::CanvasTool::NONE;
                 }
             }
@@ -88,12 +90,12 @@ namespace Kui {
         static void selectLayer(Kdata::WorkspaceStateData& state, int layerIndex) {
             state.layers.activeLayerIndex = layerIndex;
             state.layers.activeAdjustmentId = -1;
-            state.tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+            state.tools.activeAdjustment.clear();
         }
 
         static void deselect(Kdata::WorkspaceStateData& state) {
             state.layers.activeAdjustmentId = -1;
-            state.tools.activeAdjustment = Kdata::AdjustmentTool::NONE;
+            state.tools.activeAdjustment.clear();
         }
 
         static bool removeActive(Kdata::WorkspaceStateData& state) {
@@ -129,9 +131,36 @@ namespace Kui {
             return true;
         }
 
-        // Ayarı etkisiz değerlerine döndürür (yalnızca türüne ait alanlar).
+        // Ayarı etkisiz değerlerine döndürür. Tanımı yoksa (eklenti kurulu değil) değerler korunur.
         static void reset(Kdata::LayerAdjustment& adjustment) {
-            adjustment.params = Kdata::AdjustmentContext{};
+            if (definition(adjustment) != nullptr) adjustment.params.clear();
+        }
+
+        // Ön ayarın ayarlarını aktif katmana ekler (her biri yeni ayar; seçim varsa onunla maskeli).
+        // Kayıtlı olmayan ayarlar atlanır. Eklenen ayar sayısı.
+        static int applyPreset(Kdata::WorkspaceStateData& state, const Krender::AdjustmentPreset& preset) {
+            Kdata::LayerData& layers = state.layers;
+            if (!canAdjust(layers)) return 0;
+            const bool masked = state.selection.hasSelection();
+            Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
+            int added = 0;
+            int lastId = -1;
+            for (const Krender::PresetAdjustment& step : preset.adjustments) {
+                if (Krender::AdjustmentRegistry::find(step.id) == nullptr) continue;
+                Kdata::LayerAdjustment adjustment;
+                adjustment.id = layers.nextAdjustmentId++;
+                adjustment.kind = step.id;
+                for (const auto& [key, value] : step.values) adjustment.setValue(key, value);
+                if (masked) {
+                    adjustment.maskShapes = state.selection.shapes;
+                    adjustment.maskFeather = state.tools.selectionCtx.feather;
+                }
+                lastId = adjustment.id;
+                layer.adjustments.push_back(std::move(adjustment));
+                ++added;
+            }
+            if (lastId >= 0) select(state, layers.activeLayerIndex, lastId);
+            return added;
         }
 
         // Görünür ayarların içeriğinden imza (değişince yeniden işlenir).
@@ -147,44 +176,40 @@ namespace Kui {
                 std::memcpy(&bits, &value, sizeof(bits));
                 mix(bits);
             };
+            auto mixText = [&](const std::string& text) {
+                for (const char c : text) mix(static_cast<unsigned char>(c));
+                mix(0xFF);
+            };
             for (const Kdata::LayerAdjustment& a : adjustments) {
                 if (!a.isVisible) continue;
-                mix(static_cast<std::uint64_t>(a.type) + 1);
-                const Kdata::AdjustmentContext& p = a.params;
-                for (float value : {p.brightness, p.contrast, p.temperature, p.tint, p.hue, p.saturation,
-                                    p.lightness, p.exposure, p.gamma, p.shadows, p.highlights, p.blur, p.sharpen}) {
-                    mixFloat(value);
-                }
+                mixText(a.kind);
+                // Etkin değerler tanımın sırasıyla (anahtar sırası ve eksik anahtar imzayı değiştirmez).
+                for (const float value : registryValues(a)) mixFloat(value);
                 if (a.hasMask()) mix(Kutil::selectionSignature(a.maskShapes, a.maskFeather));
             }
             return hash;
         }
 
-        // Ayarın kayıt defterindeki kimliği (Krender::AdjustmentRegistry); bilinmeyen türde boş.
-        static const char* registryId(Kdata::AdjustmentTool type) {
-            switch (type) {
-                case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST: return Krender::AdjustmentIds::BRIGHTNESS_CONTRAST;
-                case Kdata::AdjustmentTool::COLOR_BALANCE:       return Krender::AdjustmentIds::COLOR_BALANCE;
-                case Kdata::AdjustmentTool::EXPOSURE_GAMMA:      return Krender::AdjustmentIds::EXPOSURE_GAMMA;
-                case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:  return Krender::AdjustmentIds::SHADOWS_HIGHLIGHTS;
-                case Kdata::AdjustmentTool::HUE_SATURATION:      return Krender::AdjustmentIds::HUE_SATURATION;
-                case Kdata::AdjustmentTool::BLUR_SHARPEN:        return Krender::AdjustmentIds::BLUR_SHARPEN;
-                default:                                         return "";
-            }
+        // Ayarın kayıt defterindeki tanımı; eklentisi kurulu değilse nullptr.
+        static const Krender::AdjustmentDefinition* definition(const Kdata::LayerAdjustment& adjustment) {
+            return Krender::AdjustmentRegistry::find(adjustment.kind);
         }
 
-        // Ayarın parametreleri, kayıt defterindeki tanımın sırasıyla.
+        // Ayarın parametreleri, kayıt defterindeki tanımın sırasıyla (verilmeyenler etkisiz değerinde).
         static Krender::AdjustmentValues registryValues(const Kdata::LayerAdjustment& adjustment) {
-            const Kdata::AdjustmentContext& a = adjustment.params;
-            switch (adjustment.type) {
-                case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST: return {a.brightness, a.contrast, 0.0f, 0.0f};
-                case Kdata::AdjustmentTool::COLOR_BALANCE:       return {a.temperature, a.tint, 0.0f, 0.0f};
-                case Kdata::AdjustmentTool::EXPOSURE_GAMMA:      return {a.exposure, a.gamma, 0.0f, 0.0f};
-                case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:  return {a.shadows, a.highlights, 0.0f, 0.0f};
-                case Kdata::AdjustmentTool::HUE_SATURATION:      return {a.hue, a.saturation, a.lightness, 0.0f};
-                case Kdata::AdjustmentTool::BLUR_SHARPEN:        return {a.blur, a.sharpen, 0.0f, 0.0f};
-                default:                                         return {};
+            const Krender::AdjustmentDefinition* found = definition(adjustment);
+            if (found == nullptr) return {};
+            Krender::AdjustmentValues values = found->neutralValues();
+            for (std::size_t i = 0; i < found->parameters.size(); ++i) {
+                values[i] = adjustment.value(found->parameters[i].key, values[i]);
             }
+            return values;
+        }
+
+        // Ayarın görünen adı; eklentisi yoksa kimliği.
+        static std::string displayName(const Kdata::LayerAdjustment& adjustment) {
+            const Krender::AdjustmentDefinition* found = definition(adjustment);
+            return found != nullptr ? found->nameTr : adjustment.kind;
         }
 
         static bool hasVisible(const std::vector<Kdata::LayerAdjustment>& adjustments) {

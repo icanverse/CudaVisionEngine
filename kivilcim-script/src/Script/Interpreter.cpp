@@ -683,6 +683,7 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
 
     CallArguments arguments;
     arguments.previous = previousImage ? previousImage->handle : NO_IMAGE;
+    arguments.rest = rest;
     for (std::size_t p = 0; p < parameterCount; ++p) {
         const Value* value = byParameter[p];
         arguments.numbers.push_back(number(p));

@@ -66,5 +66,7 @@ if(WIN32)
     target_link_libraries(KivilcimHeadless PRIVATE shell32)
 endif()
 
-# Metin katmanı fontları -> exe/resources
+# Metin katmanı fontları, programla gelen eklentiler -> exe/resources
 kivilcim_copy_resources(KivilcimHeadless)
+# Çekirdek eklentileri NVRTC ile derlenir: DLL'ler exe'nin yanına
+knode_copy_runtime(KivilcimHeadless)

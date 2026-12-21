@@ -1,0 +1,4 @@
+KVLCM_ONAYAR 1
+AD "Sıcak ton" "Warm tone"
+AYAR ayar.renk_dengesi sicaklik=25 ton=4
+AYAR ayar.ton_doygunluk doygunluk=1.08

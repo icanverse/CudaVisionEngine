@@ -16,6 +16,7 @@ namespace Kscript {
     // Bir resim komutunun çalışma anı argümanları (türleri denetlenmiştir).
     struct CallArguments {
         std::vector<double> numbers;        // parametre sırasıyla (eksik isteğe bağlılar varsayılanla)
+        std::vector<double> rest;           // değişken sayıdaki son parametrenin sayıları
         std::vector<std::string> strings;   // aynı indeksler; yazı olmayanlar boş
         std::vector<ImageHandle> images;    // aynı indeksler; resim olmayanlar NO_IMAGE
         MaskRef mask;                       // isteğe bağlı maske (yoksa boş: tüm resim)

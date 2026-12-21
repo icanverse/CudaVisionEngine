@@ -20,6 +20,7 @@
 #include "Persistence/KvlcmSerializer.h"
 #include "Persistence/FileDialogs.h"
 #include "Export/ImageExporter.h"
+#include "Render/AdjustmentRegistry.h"
 #include "Render/ColorProfile.h"
 #include "Platform/DisplayProfile.h"
 #include "Dialogs/DialogFrame.h"
@@ -131,6 +132,10 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
     });
 
     rightPanel.setDefaultSaveDirectory(Kui::AppPaths::defaultProjectsDirectory());
+
+    // Eklentiler: yerleşik ayarlar (gömülü manifest) ile programla gelen ve kullanıcının kurduğu
+    // eklentiler. Ayar kayıt defterini kullanan her şeyden önce.
+    Krender::loadPlugins();
 
     // Işık katmanlarının aydınlatması birleştirmede okunur.
     adjustmentPipeline.setLightingSource(&lightingPipeline);

@@ -3,6 +3,7 @@
 
 #include "Persistence/FileDialogs.h"
 #include "Persistence/ProjectStore.h"
+#include "Processing/LayerAdjustments.h"
 #include "Script/CommandRegistry.h"
 
 #include <cmath>
@@ -239,39 +240,46 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                 }
             }
 
-            const Kdata::AdjustmentContext& a = adjustment.params;
-            switch (adjustment.type) {
-                case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
-                    if (differs(a.brightness, 0.0f)) chain.add(CommandId::BRIGHTNESS, {number(a.brightness)}, mask);
-                    if (differs(a.contrast, 1.0f)) chain.add(CommandId::CONTRAST, {number(a.contrast)}, mask);
-                    break;
-                case Kdata::AdjustmentTool::COLOR_BALANCE:
-                    if (differs(a.temperature, 0.0f) || differs(a.tint, 0.0f)) {
-                        chain.add(CommandId::WHITE_BALANCE, {number(a.temperature), number(a.tint)}, mask);
-                    }
-                    break;
-                case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
-                    if (differs(a.exposure, 0.0f)) chain.add(CommandId::EXPOSURE, {number(a.exposure)}, mask);
-                    if (differs(a.gamma, 1.0f)) chain.add(CommandId::GAMMA, {number(a.gamma)}, mask);
-                    break;
-                case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
-                    if (differs(a.shadows, 0.0f)) chain.add(CommandId::SHADOWS, {number(a.shadows)}, mask);
-                    if (differs(a.highlights, 0.0f)) chain.add(CommandId::HIGHLIGHTS, {number(a.highlights)}, mask);
-                    break;
-                case Kdata::AdjustmentTool::HUE_SATURATION:
-                    if (differs(a.hue, 0.0f)) chain.add(CommandId::HUE, {number(a.hue)}, mask);
-                    if (differs(a.saturation, 1.0f)) chain.add(CommandId::SATURATION, {number(a.saturation)}, mask);
-                    if (differs(a.lightness, 1.0f)) {
-                        note("açıklık " + number(a.lightness) + " için betikte henüz komut yok",
-                             "lightness " + number(a.lightness) + " has no script command yet");
-                    }
-                    break;
-                case Kdata::AdjustmentTool::BLUR_SHARPEN:
-                    if (std::lround(a.blur) > 0) chain.add(CommandId::BLUR, {number(std::round(a.blur))}, mask);
-                    if (differs(a.sharpen, 0.0f)) chain.add(CommandId::SHARPEN, {number(a.sharpen)}, mask);
-                    break;
-                default:
-                    break;
+            // Değerler tanımın sırasıyla (verilmeyenler etkisiz). Yerleşikler kendi komutlarına çevrilir.
+            const Krender::AdjustmentValues v = LayerAdjustments::registryValues(adjustment);
+            const Krender::AdjustmentDefinition* definition = LayerAdjustments::definition(adjustment);
+            namespace Ids = Krender::AdjustmentIds;
+            const std::string& kind = adjustment.kind;
+            if (definition == nullptr) {
+                note("\"" + kind + "\" ayarının eklentisi kurulu değil, atlandı",
+                     "the plugin of adjustment \"" + kind + "\" is not installed, skipped");
+            } else if (kind == Ids::BRIGHTNESS_CONTRAST) {
+                if (differs(v[0], 0.0f)) chain.add(CommandId::BRIGHTNESS, {number(v[0])}, mask);
+                if (differs(v[1], 1.0f)) chain.add(CommandId::CONTRAST, {number(v[1])}, mask);
+            } else if (kind == Ids::COLOR_BALANCE) {
+                if (differs(v[0], 0.0f) || differs(v[1], 0.0f)) {
+                    chain.add(CommandId::WHITE_BALANCE, {number(v[0]), number(v[1])}, mask);
+                }
+            } else if (kind == Ids::EXPOSURE_GAMMA) {
+                if (differs(v[0], 0.0f)) chain.add(CommandId::EXPOSURE, {number(v[0])}, mask);
+                if (differs(v[1], 1.0f)) chain.add(CommandId::GAMMA, {number(v[1])}, mask);
+            } else if (kind == Ids::SHADOWS_HIGHLIGHTS) {
+                if (differs(v[0], 0.0f)) chain.add(CommandId::SHADOWS, {number(v[0])}, mask);
+                if (differs(v[1], 0.0f)) chain.add(CommandId::HIGHLIGHTS, {number(v[1])}, mask);
+            } else if (kind == Ids::HUE_SATURATION) {
+                if (differs(v[0], 0.0f)) chain.add(CommandId::HUE, {number(v[0])}, mask);
+                if (differs(v[1], 1.0f)) chain.add(CommandId::SATURATION, {number(v[1])}, mask);
+                if (differs(v[2], 1.0f)) {
+                    note("açıklık " + number(v[2]) + " için betikte henüz komut yok",
+                         "lightness " + number(v[2]) + " has no script command yet");
+                }
+            } else if (kind == Ids::BLUR_SHARPEN) {
+                if (std::lround(v[0]) > 0) chain.add(CommandId::BLUR, {number(std::round(v[0]))}, mask);
+                if (differs(v[1], 0.0f)) chain.add(CommandId::SHARPEN, {number(v[1])}, mask);
+            } else if (!definition->isNeutral(v)) {
+                // Eklenti ayarı: genel ayar komutu, değerler parametre sırasıyla. Maske bu komutta henüz yok.
+                std::vector<std::string> arguments = {quoteText(kind)};
+                for (std::size_t p = 0; p < definition->parameters.size(); ++p) arguments.push_back(number(v[p]));
+                chain.add(CommandId::ADJUST, arguments);
+                if (!mask.empty()) {
+                    note("\"" + definition->nameTr + "\" maskeli; betikte tüm resme uygulanır",
+                         "\"" + definition->nameTr + "\" is masked; the script applies it to the whole image");
+                }
             }
         }
     }

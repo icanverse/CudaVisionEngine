@@ -1,0 +1,134 @@
+# Sırça eklentileri: yazar rehberi (motor API 1)
+
+Bir eklenti, içinde `eklenti.kvlcm-eklenti` manifesti bulunan bir klasördür. Sırça açılışta iki yerden yükler:
+
+- Programla gelen: `<program>/resources/eklentiler/<klasör>/`
+- Kullanıcının kurduğu: `%APPDATA%/Sirca/eklentiler/<klasör>/` (Linux: `~/.config/sirca/eklentiler/`).
+  `KIVILCIM_EKLENTILER` ortam değişkeni bu klasörü değiştirir (geliştirme ve test için).
+
+Hatalı bir eklenti uygulamayı çökertmez. Eklenti "hatalı" ya da "devre dışı" işaretlenir ve
+nedeni günlüğe yazılır. `KivilcimHeadless --eklentiler` kurulu eklentileri, ayarları ve
+içerikleri listeler; ön ayarları da okuyup denetler.
+
+## Kademeler
+
+| KADEME | Ne getirir | Kod çalıştırır mı |
+| --- | --- | --- |
+| `icerik` | ön ayar, LUT, betik, materyal, fırça ucu | Hayır |
+| `cekirdek` | CUDA çekirdeğiyle yeni ayar (ARKA_UC cuda gerekir) | Yalnızca ekran kartında, verilen görüntüde |
+| `yerel` | DLL | Bu sürümde desteklenmiyor |
+
+## Manifest
+
+Satır tabanlı .kvlcm biçimindedir:
+
+- Her satırın ilk sözcüğü komut kelimesidir.
+- Boşluk içeren değerler "çift tırnak" içine yazılır.
+- `#` ile başlayan kısım yorumdur.
+
+```text
+KVLCM_EKLENTI 1
+KIMLIK com.ornek.film             # ters alan adı: küçük harf, rakam, _ ve .
+AD "Film efektleri" "Film effects"
+ACIKLAMA "Türkçe açıklama" "English description"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME cekirdek
+ARKA_UC cuda
+YAYINCI "Örnek"
+OZET <sha256>                     # isteğe bağlı paket özeti
+IMZA <imza>                       # mağaza paketleri için; henüz doğrulanmıyor
+```
+
+### Ayar (KADEME cekirdek)
+
+```text
+AYAR film_greni "Film greni" "Film grain"
+  ACIKLAMA "Özellikler panelinde görünen açıklama" "Description"
+  KAYNAK kernels/film.cu           # paket içi göreli yol
+  GIRIS filmGreni                  # extern "C" __global__ çekirdeğin adı
+  PARAMETRE miktar "Miktar" "Amount" 0 0 1 "%.2f"   # anahtar, ad, nötr, en az, en çok, biçim
+SON
+```
+
+Ayarın tam kimliği `<eklenti kimliği>/<ayar>` biçimindedir, örneğin `com.ornek.film/film_greni`.
+Proje dosyası ayarları bu kimlik ve parametre anahtarlarıyla saklar. Bu yüzden yayımlandıktan
+sonra kimliği ve anahtarları değiştirmeyin.
+
+- En çok 16 parametre olabilir.
+- Biçim dizgesi tek bir `%f` içermelidir.
+- Nötr değerdeki ayar atlanır: hiç çalıştırılmaz.
+
+Özellikler panelindeki kaydırıcılar parametre tanımlarından otomatik üretilir; eklenti arayüz kodu yazmaz.
+
+### Çekirdek sözleşmesi
+
+Derleyici `kivilcim_eklenti.cuh` başlığını kaynağın başına kendisi ekler:
+
+```cpp
+struct KvImage  { float* data; const float* source; int width, height, channels; };
+struct KvParams { float values[16]; int count; };
+
+extern "C" __global__ void filmGreni(KvImage image, KvParams params) {
+    int x, y;
+    if (!kvPixel(image, x, y)) return;          // bu iş parçacığının pikseli
+    float3 c = kvLoad(image, x, y);             // kaynaktan oku (kenarda sınırlanır)
+    float m = params.values[0];                 // PARAMETRE sırasıyla
+    kvStore(image, x, y, make_float3(c.x + m, c.y + m, c.z + m));
+}
+```
+
+Görüntünün yapısı:
+
+- Biçim float RGB'dir.
+- Satır 0 alt kenardır.
+- Değerler 0-1 aralığındadır ama sınırlanmaz.
+
+Komşu pikselleri `source`'tan (ya da `kvLoad` ile) okuyun, sonucu `data`'ya yazın.
+
+Hazır yardımcılar:
+
+- `kvLuma(c)`: parlaklık
+- `kvHash(x, y, tohum)`: konuma bağlı sözde rastgele sayı (0-1)
+
+Kaynak ilk kullanımda NVRTC ile derlenir; derleme hatası NVRTC günlüğüyle bildirilir.
+
+### İçerik (KADEME icerik)
+
+```text
+ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak ton" "Warm tone"
+```
+
+İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`. Bu sürümde arayüze bağlı olan tek
+tür `on_ayar`'dır (Filtreler › Ön ayarlar). Ön ayar dosyasının biçimi:
+
+```text
+KVLCM_ONAYAR 1
+AD "Sıcak ton" "Warm tone"
+AYAR ayar.renk_dengesi sicaklik=25 ton=4
+AYAR com.ornek.film/film_greni miktar=0.3
+```
+
+Kurulu olmayan bir eklentinin ayarı ön ayarda atlanır.
+
+## Betikte kullanma
+
+```text
+foto.ayar("com.ornek.film/film_greni", 0.4, 1.5)   # değerler PARAMETRE sırasıyla
+```
+
+## Paket özeti
+
+`KivilcimHeadless --eklenti-ozet <klasör>` iki iş yapar: manifesti doğrular ve `OZET` satırını yazar.
+
+- Özet, manifest dışındaki tüm dosyaların baytlarından hesaplanır.
+- Satır sonu dönüşümü (ör. git) de dosyayı değiştirir; özeti paket son haline geldikten sonra hesaplayın.
+- Özet tutmazsa eklenti yüklenmez.
+
+## Eksik eklenti
+
+Bir proje kurulu olmayan bir eklentinin ayarını kullanıyorsa proje yine açılır:
+
+- Ayar katmanlar panelinde kırmızı ikonla görünür.
+- Görüntüye etkisi yoktur.
+- Değerleri kaydederken silinmez; eklenti kurulunca yeniden etkinleşir.

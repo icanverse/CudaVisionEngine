@@ -467,7 +467,7 @@ void AdjustmentPipeline::pruneAdjustmentMasks(const Kdata::LayerData& layers) {
 
 void AdjustmentPipeline::applyAdjustment(const Kdata::LayerAdjustment& adjustment) {
     // Ayarın anlamı (parametre dönüşümleri, adım sırası, etkisiz değerler) kayıt defterinde tek yerde.
-    Krender::AdjustmentRegistry::apply(*engine, LayerAdjustments::registryId(adjustment.type),
+    Krender::AdjustmentRegistry::apply(*engine, adjustment.kind,
                                        LayerAdjustments::registryValues(adjustment));
 }
 

@@ -9,6 +9,7 @@
 #include <iomanip>
 
 #include "Data/LayerData.h"
+#include "Data/LegacyAdjustments.h"
 #include "Data/PreferenceData.h"
 #include "Data/ProjectData.h"
 #include "Data/RegionData.h"
@@ -332,6 +333,8 @@ namespace Kivilcim {
         // Katman içerikleri (piksel, derinlik) ayrı dosyalardadır (Kui::ProjectStore).
         // crop: tahribatsız kırpma (CROP satırı). Ayar maskeleri L_ADJUSTMENT_MASK satırıyla
         // ayarının hemen ardından yazılır: id yumuşatma şekilSayısı {işlem noktaSayısı x y ...}.
+        // Ayarlar (Faz 2a): L_ADJUST_V2: id görünür kimlik anahtar=değer ... ; eski L_ADJUSTMENT okunur.
+        // Kullanılan eklentiler: PLUGIN: kimlik sürüm (layerData.usedPlugins).
         static bool saveProjectData(const std::string& filepath, const Kdata::ProjectData& project,
                                     const Kdata::LayerData& layerData, const Kdata::AdjustmentContext& adjustments,
                                     const Kdata::CropData* crop = nullptr) {
@@ -362,6 +365,11 @@ namespace Kivilcim {
                      << crop->right << " " << crop->bottom << "\n\n" << std::setprecision(6);
             }
 
+            for (const auto& [pluginId, pluginVersion] : layerData.usedPlugins) {
+                meta << "PLUGIN: " << pluginId << " " << pluginVersion << "\n";
+            }
+            if (!layerData.usedPlugins.empty()) meta << "\n";
+
             meta << "LAYER_COUNT: " << layerData.layers.size() << "\n\n";
 
             for (const auto& layer : layerData.layers) {
@@ -375,13 +383,14 @@ namespace Kivilcim {
                 meta << "L_BACKGROUND: " << layer.isBackground << "\n";
                 meta << "L_OPACITY: " << layer.opacity << "\n";
                 for (const auto& adjustment : layer.adjustments) {
-                    const Kdata::AdjustmentContext& a = adjustment.params;
-                    meta << "L_ADJUSTMENT: " << adjustment.id << " " << static_cast<int>(adjustment.type) << " "
-                         << adjustment.isVisible << " "
-                         << a.brightness << " " << a.contrast << " " << a.temperature << " " << a.tint << " "
-                         << a.hue << " " << a.saturation << " " << a.lightness << " " << a.exposure << " "
-                         << a.gamma << " " << a.shadows << " " << a.highlights << " " << a.blur << " "
-                         << a.sharpen << "\n";
+                    if (adjustment.kind.empty() || adjustment.kind.find_first_of(" \t\r\n") != std::string::npos) continue;
+                    meta << std::setprecision(7) << "L_ADJUST_V2: " << adjustment.id << " " << adjustment.isVisible << " "
+                         << adjustment.kind;
+                    for (const Kdata::AdjustmentParam& param : adjustment.params) {
+                        if (param.key.empty() || param.key.find_first_of(" \t\r\n=") != std::string::npos) continue;
+                        meta << " " << param.key << "=" << param.value;
+                    }
+                    meta << "\n" << std::setprecision(6);
                     if (adjustment.hasMask()) {
                         meta << std::setprecision(7) << "L_ADJUSTMENT_MASK: " << adjustment.id << " "
                              << adjustment.maskFeather << " " << adjustment.maskShapes.size();
@@ -515,6 +524,7 @@ namespace Kivilcim {
             bool inLayer = false;
             Kdata::Layer tempLayer;
             outLayerData.layers.clear();
+            outLayerData.usedPlugins.clear();
 
             while (std::getline(metaParser, line)) {
                 trimLine(line);
@@ -525,6 +535,13 @@ namespace Kivilcim {
                     Kdata::AdjustmentContext& a = *outAdjustments;
                     values >> a.brightness >> a.contrast >> a.temperature >> a.tint >> a.hue >> a.saturation
                            >> a.lightness >> a.exposure >> a.gamma >> a.shadows >> a.highlights >> a.blur >> a.sharpen;
+                }
+                else if (line.find("PLUGIN: ") == 0) {
+                    std::istringstream values(line.substr(8));
+                    std::string pluginId;
+                    std::string pluginVersion;
+                    values >> pluginId >> pluginVersion;
+                    if (!pluginId.empty()) outLayerData.usedPlugins.emplace_back(pluginId, pluginVersion);
                 }
                 else if (line.find("CROP: ") == 0 && outCrop != nullptr) {
                     std::istringstream values(line.substr(6));
@@ -552,18 +569,38 @@ namespace Kivilcim {
                     else if (line.find("L_VISIBLE: ") == 0) tempLayer.isVisible = (line.substr(11) == "1");
                     else if (line.find("L_LOCKED: ") == 0) tempLayer.isLocked = (line.substr(10) == "1");
                     else if (line.find("L_BACKGROUND: ") == 0) tempLayer.isBackground = (line.substr(14) == "1");
-                    else if (line.find("L_ADJUSTMENT: ") == 0) {
-                        std::istringstream values(line.substr(14));
+                    else if (line.find("L_ADJUST_V2: ") == 0) {
+                        std::istringstream values(line.substr(13));
                         Kdata::LayerAdjustment adjustment;
+                        int visible = 1;
+                        values >> adjustment.id >> visible >> adjustment.kind;
+                        adjustment.isVisible = visible != 0;
+                        std::string token;
+                        while (values >> token) {
+                            const std::size_t equals = token.find('=');
+                            if (equals == std::string::npos || equals == 0) continue;
+                            try {
+                                adjustment.params.push_back({token.substr(0, equals), std::stof(token.substr(equals + 1))});
+                            } catch (const std::exception&) {
+                                // bozuk değer atlanır
+                            }
+                        }
+                        if (!adjustment.kind.empty()) tempLayer.adjustments.push_back(adjustment);
+                    }
+                    else if (line.find("L_ADJUSTMENT: ") == 0) {
+                        // Faz 2a öncesi biçim: tür numarası + 13 sabit alan.
+                        std::istringstream values(line.substr(14));
+                        int id = 0;
                         int type = 0;
                         int visible = 1;
-                        Kdata::AdjustmentContext& a = adjustment.params;
-                        values >> adjustment.id >> type >> visible
+                        Kdata::AdjustmentContext a;
+                        values >> id >> type >> visible
                                >> a.brightness >> a.contrast >> a.temperature >> a.tint >> a.hue >> a.saturation
                                >> a.lightness >> a.exposure >> a.gamma >> a.shadows >> a.highlights >> a.blur >> a.sharpen;
-                        adjustment.type = static_cast<Kdata::AdjustmentTool>(type);
+                        Kdata::LayerAdjustment adjustment = Kdata::LegacyAdjustments::fromContext(type, a);
+                        adjustment.id = id;
                         adjustment.isVisible = visible != 0;
-                        if (values) tempLayer.adjustments.push_back(adjustment);
+                        if (values && !adjustment.kind.empty()) tempLayer.adjustments.push_back(adjustment);
                     }
                     else if (line.find("L_LIGHT_DEPTH: ") == 0) tempLayer.lightDepthLayerId = std::stoi(line.substr(15));
                     else if (line.find("L_LIGHTING: ") == 0) {

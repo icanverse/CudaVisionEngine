@@ -3,6 +3,10 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
 #include "Processing/LayerAdjustments.h"
+#include "Data/ToolRegistry.h"
+#include "Plugin/ContentRegistry.h"
+
+#include <iostream>
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
 
@@ -291,17 +295,39 @@ bool WorkspaceTopPanel::render(
     pushMenuStyle();
     if (ImGui::BeginPopup("WorkspaceFiltersMenu")) {
         // Ayarlar seçili katmana alt öğe olarak eklenir.
+        // Liste ayar kayıt defterinden: önce yerleşikler, sonra eklentilerin ayarları.
         const bool canAdjust = Kui::LayerAdjustments::canAdjust(state->layers);
-        auto adjustmentItem = [&](const char* label, Kdata::AdjustmentTool type) {
-            if (ImGui::MenuItem(label, nullptr, false, canAdjust)) Kui::LayerAdjustments::selectOrAdd(*state, type);
-        };
-        adjustmentItem("Parlaklık / Kontrast", Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST);
-        adjustmentItem("Sıcaklık / Ton", Kdata::AdjustmentTool::COLOR_BALANCE);
-        adjustmentItem("Ton / Doygunluk", Kdata::AdjustmentTool::HUE_SATURATION);
-        adjustmentItem("Pozlama / Gama", Kdata::AdjustmentTool::EXPOSURE_GAMMA);
-        adjustmentItem("Gölgeler / Işıklar", Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS);
-        ImGui::Separator();
-        adjustmentItem("Bulanıklık / Netlik", Kdata::AdjustmentTool::BLUR_SHARPEN);
+        bool pluginHeader = false;
+        for (const UIRegistry::AdjustmentUI_Info& tool : UIRegistry::ToolRegistry::getAdjustmentTools()) {
+            if (tool.fromPlugin && !pluginHeader) {
+                ImGui::Separator();
+                ImGui::TextDisabled("Eklentiler");
+                pluginHeader = true;
+            }
+            const std::string label = tool.tooltip + "##Filter_" + tool.id;
+            if (ImGui::MenuItem(label.c_str(), nullptr, false, canAdjust)) Kui::LayerAdjustments::selectOrAdd(*state, tool.id);
+            if (!tool.info.empty()) ImGui::SetItemTooltip("%s", tool.info.c_str());
+        }
+
+        // Ön ayarlar: içerik paketlerinin (on_ayar) getirdiği ayar dizileri.
+        const std::vector<Kplugin::ContentItem> presets = Kplugin::ContentRegistry::ofKind(Kplugin::ContentKinds::PRESET);
+        if (!presets.empty()) {
+            ImGui::Separator();
+            if (ImGui::BeginMenu("Ön ayarlar", canAdjust)) {
+                for (const Kplugin::ContentItem& item : presets) {
+                    const std::string label = item.nameTr + "##Preset_" + item.id;
+                    if (!ImGui::MenuItem(label.c_str())) continue;
+                    Krender::AdjustmentPreset preset;
+                    std::string error;
+                    if (!Krender::AdjustmentPreset::load(item.file, preset, error)) {
+                        std::cerr << "[Ön ayar] " << item.id << " okunamadı: " << error << "\n";
+                    } else if (Kui::LayerAdjustments::applyPreset(*state, preset) == 0) {
+                        std::cerr << "[Ön ayar] " << item.id << ": uygulanacak ayar yok (eklentisi eksik olabilir)\n";
+                    }
+                }
+                ImGui::EndMenu();
+            }
+        }
         if (!canAdjust) {
             ImGui::Separator();
             ImGui::TextDisabled("Seçili katmana ayar uygulanamaz");

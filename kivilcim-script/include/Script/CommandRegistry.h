@@ -14,6 +14,8 @@ namespace Kscript {
         READ, PRINT, SAVE,
         // Ayarlar (resmi yerinde değiştirir; isteğe bağlı son argüman maske)
         BRIGHTNESS, CONTRAST, SATURATION, HUE, EXPOSURE, GAMMA, WHITE_BALANCE, SHADOWS, HIGHLIGHTS,
+        // Kayıt defterindeki herhangi bir ayar (yerleşik ya da eklenti): resim.ayar("kimlik", değerler…)
+        ADJUST,
         // Filtreler
         BLUR, GAUSSIAN_BLUR, SHARPEN, EMBOSS, RETINEX,
         // Analiz (yeni değer döndürür)

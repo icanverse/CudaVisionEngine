@@ -30,16 +30,6 @@ namespace Kdata {
         SELECT_MAGNETIC         // manyetik kement (kenarlara yapışan seçim)
     };
 
-    enum class AdjustmentTool {
-        NONE,
-        BRIGHTNESS_CONTRAST,
-        HUE_SATURATION,
-        COLOR_BALANCE,
-        EXPOSURE_GAMMA,
-        SHADOWS_HIGHLIGHTS,
-        BLUR_SHARPEN
-    };
-
     enum class InstantAction {
         NONE, UNDO, REDO,
         COPY, ACTION_DELETE, // ÇAKIŞMA ÖNLENDİ: DELETE yerine ACTION_DELETE yapıldı
@@ -128,7 +118,7 @@ namespace Kdata {
 
     struct ToolData {
         CanvasTool activeCanvasTool = CanvasTool::NONE;
-        AdjustmentTool activeAdjustment = AdjustmentTool::NONE;
+        std::string activeAdjustment;   // seçili ayarın kayıt defteri kimliği (boş: yok)
         InstantAction lastFiredAction = InstantAction::NONE;
 
         TextToolContext textCtx;
@@ -137,10 +127,10 @@ namespace Kdata {
         ShapeToolContext shapeCtx;
         SelectionToolContext selectionCtx;
         CropToolContext cropCtx;
-        AdjustmentContext adjustmentCtx;
+        AdjustmentContext adjustmentCtx;   // eski (katmansız) kayıtların genel ayarları; yalnızca taşıma için okunur
 
         bool isAdjustmentActive() const {
-            return activeAdjustment != AdjustmentTool::NONE;
+            return !activeAdjustment.empty();
         }
     };
 

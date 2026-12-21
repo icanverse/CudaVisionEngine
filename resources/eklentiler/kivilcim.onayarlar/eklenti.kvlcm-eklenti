@@ -1,0 +1,14 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.onayarlar
+AD "Hazır ön ayarlar" "Built-in presets"
+ACIKLAMA "Ayar ön ayarları; içerik paketi örneği" "Adjustment presets; a content pack example"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME icerik
+YAYINCI "Kıvılcım"
+
+ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak ton" "Warm tone"
+ICERIK on_ayar soguk icerik/soguk.kvlcm-onayar "Soğuk ton" "Cool tone"
+ICERIK on_ayar canli icerik/canli.kvlcm-onayar "Canlı" "Vivid"
+ICERIK on_ayar siyah_beyaz icerik/siyah_beyaz.kvlcm-onayar "Siyah beyaz" "Black and white"
+ICERIK on_ayar eski_film icerik/eski_film.kvlcm-onayar "Eski film" "Old film"

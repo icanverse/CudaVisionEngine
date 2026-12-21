@@ -225,7 +225,7 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
 
 void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
-    const Kdata::AdjustmentTool activeAdjustment = state->tools.activeAdjustment;
+    const std::string activeAdjustment = state->tools.activeAdjustment;
 
     if (const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(activeAdjustment)) {
         toolHeading(info->icon, info->tooltip, info->info);
@@ -264,77 +264,32 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
     }
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
-    Kdata::AdjustmentContext& adjustment = layerAdjustment->params;
-    const Kdata::AdjustmentContext defaults{};
-
-    switch (activeAdjustment) {
-        case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
-            propertySlider("Parlaklık", "##AdjBrightness", &adjustment.brightness, -1.0f, 1.0f, "%.2f", defaults.brightness);
-            propertySlider("Kontrast", "##AdjContrast", &adjustment.contrast, 0.0f, 2.0f, "%.2f", defaults.contrast);
-            break;
-
-        case Kdata::AdjustmentTool::COLOR_BALANCE:
-            propertySlider("Sıcaklık", "##AdjTemperature", &adjustment.temperature, -100.0f, 100.0f, "%.0f", defaults.temperature);
-            propertySlider("Ton", "##AdjTint", &adjustment.tint, -100.0f, 100.0f, "%.0f", defaults.tint);
-            break;
-
-        case Kdata::AdjustmentTool::HUE_SATURATION:
-            propertySlider("Ton açısı", "##AdjHue", &adjustment.hue, -180.0f, 180.0f, "%.0f°", defaults.hue);
-            propertySlider("Doygunluk", "##AdjSaturation", &adjustment.saturation, 0.0f, 2.0f, "%.2f", defaults.saturation);
-            propertySlider("Açıklık", "##AdjLightness", &adjustment.lightness, 0.0f, 2.0f, "%.2f", defaults.lightness);
-            break;
-
-        case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
-            propertySlider("Pozlama", "##AdjExposure", &adjustment.exposure, -5.0f, 5.0f, "%.2f EV", defaults.exposure);
-            propertySlider("Gama", "##AdjGamma", &adjustment.gamma, 0.1f, 3.0f, "%.2f", defaults.gamma);
-            break;
-
-        case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
-            propertySlider("Gölgeler", "##AdjShadows", &adjustment.shadows, -1.0f, 1.0f, "%.2f", defaults.shadows);
-            propertySlider("Işıklar", "##AdjHighlights", &adjustment.highlights, -1.0f, 1.0f, "%.2f", defaults.highlights);
-            break;
-
-        case Kdata::AdjustmentTool::BLUR_SHARPEN:
-            propertySlider("Bulanıklık", "##AdjBlur", &adjustment.blur, 0.0f, 20.0f, "%.0f px", defaults.blur);
-            propertySlider("Netlik", "##AdjSharpen", &adjustment.sharpen, 0.0f, 2.0f, "%.2f", defaults.sharpen);
-            break;
-
-        default:
-            break;
+    // Kaydırıcılar ayarın parametre tanımlarından üretilir (yerleşik ve eklenti ayarları aynı yoldan).
+    const Krender::AdjustmentDefinition* definition = Kui::LayerAdjustments::definition(*layerAdjustment);
+    if (definition == nullptr) {
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
+        ImGui::TextWrapped("Eklenti bulunamadı: %s", layerAdjustment->kind.c_str());
+        ImGui::PopStyleColor();
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+        ImGui::TextWrapped("Ayar etkisiz geçer; değerleri proje kaydında korunur. Eklenti kurulunca yeniden etkinleşir.");
+        ImGui::PopStyleColor();
+    } else {
+        for (const Krender::ParameterDefinition& parameter : definition->parameters) {
+            float value = layerAdjustment->value(parameter.key, parameter.neutral);
+            const std::string id = "##Adj_" + parameter.key;
+            if (propertySlider(parameter.nameTr.c_str(), id.c_str(), &value, parameter.minimum, parameter.maximum,
+                               parameter.format.c_str(), parameter.neutral)) {
+                layerAdjustment->setValue(parameter.key, value);
+            }
+        }
     }
 
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    ImGui::BeginDisabled(definition == nullptr);
     if (ImGui::Button("Sıfırla##Adjustment")) {
-        switch (activeAdjustment) {
-            case Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST:
-                adjustment.brightness = defaults.brightness;
-                adjustment.contrast = defaults.contrast;
-                break;
-            case Kdata::AdjustmentTool::COLOR_BALANCE:
-                adjustment.temperature = defaults.temperature;
-                adjustment.tint = defaults.tint;
-                break;
-            case Kdata::AdjustmentTool::HUE_SATURATION:
-                adjustment.hue = defaults.hue;
-                adjustment.saturation = defaults.saturation;
-                adjustment.lightness = defaults.lightness;
-                break;
-            case Kdata::AdjustmentTool::EXPOSURE_GAMMA:
-                adjustment.exposure = defaults.exposure;
-                adjustment.gamma = defaults.gamma;
-                break;
-            case Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS:
-                adjustment.shadows = defaults.shadows;
-                adjustment.highlights = defaults.highlights;
-                break;
-            case Kdata::AdjustmentTool::BLUR_SHARPEN:
-                adjustment.blur = defaults.blur;
-                adjustment.sharpen = defaults.sharpen;
-                break;
-            default:
-                break;
-        }
+        Kui::LayerAdjustments::reset(*layerAdjustment);
     }
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Kapat##Adjustment")) {
         Kui::LayerAdjustments::deselect(*state);

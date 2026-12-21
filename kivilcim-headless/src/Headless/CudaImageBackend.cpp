@@ -243,6 +243,22 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
     namespace Ids = Krender::AdjustmentIds;
 
     switch (command) {
+        case CommandId::ADJUST: {
+            const std::string id = arguments.strings.empty() ? std::string() : arguments.strings[0];
+            const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(id);
+            if (definition == nullptr) {
+                error = "bilinmeyen ayar: " + id + " (eklentisi kurulu mu?)";
+                return false;
+            }
+            if (arguments.rest.size() > definition->parameters.size()) {
+                error = id + " en çok " + std::to_string(definition->parameters.size()) + " değer alır";
+                return false;
+            }
+            Krender::AdjustmentValues parameters = definition->neutralValues();
+            for (std::size_t i = 0; i < arguments.rest.size(); ++i) parameters[i] = static_cast<float>(arguments.rest[i]);
+            definition->apply(vision, parameters);
+            break;
+        }
         case CommandId::BRIGHTNESS:    adjust(Ids::BRIGHTNESS_CONTRAST, {{0, number(0)}}); break;
         case CommandId::CONTRAST:      adjust(Ids::BRIGHTNESS_CONTRAST, {{1, number(0)}}); break;
         case CommandId::SATURATION:    adjust(Ids::HUE_SATURATION, {{1, number(0)}}); break;

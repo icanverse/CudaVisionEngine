@@ -1,0 +1,8 @@
+KVLCM_ONAYAR 1
+AD "Eski film" "Old film"
+# film greni ve vinyet kivilcim.film eklentisinden; o yoksa atlanır
+AYAR ayar.ton_doygunluk doygunluk=0.75
+AYAR ayar.renk_dengesi sicaklik=18 ton=3
+AYAR ayar.parlaklik_kontrast kontrast=0.92
+AYAR kivilcim.film/film_greni miktar=0.3 boyut=1.5
+AYAR kivilcim.film/vinyet miktar=0.45

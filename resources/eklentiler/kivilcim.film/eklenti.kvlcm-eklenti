@@ -1,0 +1,26 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.film
+AD "Film efektleri" "Film effects"
+ACIKLAMA "Film greni ve vinyet; çekirdek eklentisi örneği" "Film grain and vignette; a kernel plugin example"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME cekirdek
+ARKA_UC cuda
+YAYINCI "Kıvılcım"
+
+AYAR film_greni "Film greni" "Film grain"
+  ACIKLAMA "Orta tonlarda belirgin, konuma bağlı film greni ekler." "Adds position-based film grain, strongest in the midtones."
+  KAYNAK kernels/film.cu
+  GIRIS filmGreni
+  PARAMETRE miktar "Miktar" "Amount" 0 0 1 "%.2f"
+  PARAMETRE boyut "Tane boyutu" "Grain size" 1.5 0.5 6 "%.1f px"
+SON
+
+AYAR vinyet "Vinyet" "Vignette"
+  ACIKLAMA "Kenarları karartır (eksi değer aydınlatır)." "Darkens the edges (negative values brighten)."
+  KAYNAK kernels/film.cu
+  GIRIS vinyet
+  PARAMETRE miktar "Miktar" "Amount" 0 -1 1 "%.2f"
+  PARAMETRE yaricap "Yarıçap" "Radius" 0.8 0.1 1.5 "%.2f"
+  PARAMETRE yumusaklik "Yumuşaklık" "Softness" 0.45 0.01 1 "%.2f"
+SON

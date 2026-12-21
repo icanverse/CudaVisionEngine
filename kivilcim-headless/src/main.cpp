@@ -1,6 +1,8 @@
 // Kıvılcım başsız motor: betik dosyasını arayüz olmadan çalıştırır.
 //
 //   KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]
+//   KivilcimHeadless --eklentiler               kurulu eklentileri ve ayarları listeler
+//   KivilcimHeadless --eklenti-ozet <klasör>    paketi doğrular, manifestin OZET satırını yazar
 //
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
@@ -10,6 +12,13 @@
 
 #include "Cuda/GpuCheck.h"
 #include "Headless/ScriptRunner.h"
+#include "Plugin/ContentRegistry.h"
+#include "Plugin/PluginRegistry.h"
+#include "Plugin/Sha256.h"
+#include "Render/AdjustmentPreset.h"
+#include "Render/AdjustmentRegistry.h"
+
+#include <filesystem>
 
 #include <cstdlib>
 #include <iostream>
@@ -44,6 +53,70 @@ std::vector<std::string> utf8Arguments(int argc, char** argv) {
     return arguments;
 }
 
+// Paketi doğrular ve özetini yazar (eklenti yazarları manifestin OZET satırına koyar).
+int printDigest(const std::string& folderUtf8) {
+    const std::filesystem::path folder(std::u8string(folderUtf8.begin(), folderUtf8.end()));
+    Kplugin::Manifest manifest;
+    std::string error;
+    if (!Kplugin::PluginRegistry::validatePackage(folder, manifest, error)) {
+        std::cerr << "Manifest hatalı: " << error << "\n";
+        return 2;
+    }
+    std::string digest;
+    if (!Kplugin::computePackageDigest(folder, digest, error)) {
+        std::cerr << "Özet hesaplanamadı: " << error << "\n";
+        return 2;
+    }
+    std::cout << manifest.id << " " << manifest.version.text() << "\n";
+    std::cout << "OZET " << digest << "\n";
+    if (!manifest.digest.empty()) {
+        std::cout << (manifest.digest == digest ? "Manifestteki özet tutuyor.\n" : "Manifestteki özet TUTMUYOR.\n");
+    }
+    return 0;
+}
+
+// Kurulu eklentiler ve kayıt defterindeki ayarlar.
+int listPlugins() {
+    Krender::loadPlugins();
+    const auto show = [](const std::filesystem::path& path) {
+        const std::u8string text = path.u8string();
+        return std::string(text.begin(), text.end());
+    };
+    std::cout << "Program klasörü: " << show(Kplugin::PluginRegistry::programFolder()) << "\n";
+    std::cout << "Kullanıcı klasörü: " << show(Kplugin::PluginRegistry::userFolder()) << "\n";
+    for (const Kplugin::PluginInfo& plugin : Kplugin::PluginRegistry::plugins()) {
+        std::cout << "- " << plugin.manifest.id << " " << plugin.manifest.version.text() << " ["
+                  << Kplugin::statusName(plugin.status) << ", " << Kplugin::tierName(plugin.manifest.tier) << ", "
+                  << Kplugin::originName(plugin.origin) << "]" << (plugin.message.empty() ? "" : " " + plugin.message) << "\n";
+    }
+    std::cout << "Ayarlar:\n";
+    for (const Krender::AdjustmentDefinition* definition : Krender::AdjustmentRegistry::all()) {
+        std::cout << "  " << definition->id << " (" << definition->nameTr << "):";
+        for (const Krender::ParameterDefinition& parameter : definition->parameters) std::cout << " " << parameter.key;
+        std::cout << "\n";
+    }
+    std::cout << "İçerik:\n";
+    for (const Kplugin::ContentItem& item : Kplugin::ContentRegistry::all()) {
+        std::cout << "  " << item.kind << " " << item.id << " (" << item.nameTr << ")";
+        if (item.kind == Kplugin::ContentKinds::PRESET) {
+            Krender::AdjustmentPreset preset;
+            std::string error;
+            if (!Krender::AdjustmentPreset::load(item.file, preset, error)) {
+                std::cout << " HATALI: " << error;
+            } else {
+                int missing = 0;
+                for (const Krender::PresetAdjustment& step : preset.adjustments) {
+                    if (Krender::AdjustmentRegistry::find(step.id) == nullptr) ++missing;
+                }
+                std::cout << ": " << preset.adjustments.size() << " ayar";
+                if (missing > 0) std::cout << ", " << missing << " ayarın eklentisi yok";
+            }
+        }
+        std::cout << "\n";
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -54,11 +127,20 @@ int main(int argc, char** argv) {
     Kheadless::ScriptRunner::Options options;
     int gpu = -1;
     bool help = false;
+    bool listOnly = false;
     const std::vector<std::string> arguments = utf8Arguments(argc, argv);
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string& argument = arguments[i];
         if (argument == "--en") options.language = Kscript::Language::ENGLISH;
         else if (argument == "-h" || argument == "--help") help = true;
+        else if (argument == "--eklenti-ozet") {
+            if (i + 1 >= arguments.size()) {
+                std::cerr << "--eklenti-ozet bir paket klasörü bekler.\n";
+                return 2;
+            }
+            return printDigest(arguments[i + 1]);
+        }
+        else if (argument == "--eklentiler") listOnly = true;
         else if (argument == "--gpu") {
             const std::string value = i + 1 < arguments.size() ? arguments[++i] : "";
             char* end = nullptr;
@@ -71,8 +153,10 @@ int main(int argc, char** argv) {
         }
         else script = argument;
     }
-    if (script.empty() || help) {
-        std::cout << "Kullanim: KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]\n";
+    if ((script.empty() && !listOnly) || help) {
+        std::cout << "Kullanim: KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]\n"
+                     "          KivilcimHeadless --eklentiler\n"
+                     "          KivilcimHeadless --eklenti-ozet <paket klasoru>\n";
         return 2;
     }
 
@@ -83,5 +167,9 @@ int main(int argc, char** argv) {
         return 3;
     }
     std::cout << Kcore::GpuCheck::message(selection, english) << "\n";
+    if (listOnly) return listPlugins();
+
+    // Eklentiler (yerleşik ayarlar + program ve kullanıcı klasörleri) betikten önce yüklenir.
+    Krender::loadPlugins();
     return Kheadless::ScriptRunner::runFile(script, options);
 }

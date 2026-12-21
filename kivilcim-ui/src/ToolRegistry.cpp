@@ -1,5 +1,9 @@
 #include "../include/Data/ToolRegistry.h"
 
+#include "Render/AdjustmentRegistry.h"
+
+#include <map>
+
 namespace UIRegistry {
 
     // Sol Araç Paneli. Şekil ve çizim araçlarının alt seçimleri (daire, silgi...)
@@ -21,16 +25,37 @@ namespace UIRegistry {
         return canvasTools;
     }
 
-    // Sağ Araç Paneli
+    // Sağ Araç Paneli: ayar kayıt defterinden üretilir (sıra: yerleşikler, sonra eklentiler).
+    // Yerleşiklerin ikonu atlastan; eklenti ayarları varsayılan ayar ikonunu kullanır.
     const std::vector<AdjustmentUI_Info>& ToolRegistry::getAdjustmentTools() {
-        static const std::vector<AdjustmentUI_Info> adjustmentTools = {
-            { Kdata::AdjustmentTool::BRIGHTNESS_CONTRAST, "Kontrast##QuickRight",   "Parlaklık / Kontrast", Icon::Contrast,           "Görüntünün parlaklığını ve kontrastını ayarlar." },
-            { Kdata::AdjustmentTool::COLOR_BALANCE,       "Sicaklik##QuickRight",   "Sıcaklık / Ton",       Icon::Temperature,        "Renk sıcaklığını ve yeşil-macenta tonunu ayarlar." },
-            { Kdata::AdjustmentTool::HUE_SATURATION,      "TonDoygun##QuickRight",  "Ton / Doygunluk",      Icon::Hue_Saturation,     "Renk tonunu, doygunluğu ve açıklığı ayarlar." },
-            { Kdata::AdjustmentTool::EXPOSURE_GAMMA,      "Pozlama##QuickRight",    "Pozlama / Gama",       Icon::Exposure,           "Pozlamayı ve gama eğrisini ayarlar." },
-            { Kdata::AdjustmentTool::SHADOWS_HIGHLIGHTS,  "GolgeIsik##QuickRight",  "Gölgeler / Işıklar",   Icon::Shadows_Highlights, "Koyu ve açık bölgeleri ayrı ayrı ayarlar." },
-            { Kdata::AdjustmentTool::BLUR_SHARPEN,        "Bulaniklik##QuickRight", "Bulanıklık / Netlik",  Icon::Blur,               "Görüntüyü yumuşatır veya keskinleştirir." }
+        static const std::map<std::string, Icon> builtinIcons = {
+            {Krender::AdjustmentIds::BRIGHTNESS_CONTRAST, Icon::Contrast},
+            {Krender::AdjustmentIds::COLOR_BALANCE, Icon::Temperature},
+            {Krender::AdjustmentIds::HUE_SATURATION, Icon::Hue_Saturation},
+            {Krender::AdjustmentIds::EXPOSURE_GAMMA, Icon::Exposure},
+            {Krender::AdjustmentIds::SHADOWS_HIGHLIGHTS, Icon::Shadows_Highlights},
+            {Krender::AdjustmentIds::BLUR_SHARPEN, Icon::Blur},
         };
+        static std::vector<AdjustmentUI_Info> adjustmentTools;
+        static std::size_t builtFrom = 0;
+
+        // Kayıt defteri yalnızca açılışta büyür; boyut değişince liste yeniden kurulur.
+        const std::vector<const Krender::AdjustmentDefinition*> definitions = Krender::AdjustmentRegistry::all();
+        if (definitions.size() != builtFrom) {
+            adjustmentTools.clear();
+            for (const Krender::AdjustmentDefinition* definition : definitions) {
+                const auto icon = builtinIcons.find(definition->id);
+                AdjustmentUI_Info info;
+                info.id = definition->id;
+                info.name = "##QuickRight_" + definition->id;
+                info.tooltip = definition->nameTr;
+                info.icon = icon != builtinIcons.end() ? icon->second : Icon::Adjustment;
+                info.info = definition->descriptionTr;
+                info.fromPlugin = !definition->isBuiltin();
+                adjustmentTools.push_back(std::move(info));
+            }
+            builtFrom = definitions.size();
+        }
         return adjustmentTools;
     }
 
@@ -78,7 +103,7 @@ namespace UIRegistry {
         return nullptr;
     }
 
-    const AdjustmentUI_Info* ToolRegistry::findAdjustmentTool(Kdata::AdjustmentTool id) {
+    const AdjustmentUI_Info* ToolRegistry::findAdjustmentTool(const std::string& id) {
         for (const AdjustmentUI_Info& tool : getAdjustmentTools()) {
             if (tool.id == id) return &tool;
         }
