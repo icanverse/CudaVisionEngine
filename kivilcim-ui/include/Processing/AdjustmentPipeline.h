@@ -49,15 +49,20 @@ namespace Kui {
     // Materyal katmanı o ana kadarki birleşimden RGBA8 bir katman üretir (MaterialPipeline)
     // ve piksel katmanı gibi opaklık / karışım moduyla birleştirilir.
     //
+    // Belge çözünürlüğü: kaynağın kendi boyutu (uzun kenar en çok MAX_DOCUMENT_SIDE). Piksel / metin
+    // katmanları ve seçim maskesi bu boyutta saklanır (LayerStack); önizleme proxy boyutunda üretilir,
+    // katmanlar GPU'da proxy'ye küçültülür (OperationWrapper::resizeRgba8).
+    //
     // Ekransız mod (offscreen = true): GL dokusu kurulmaz; dışa aktarma için aynı belge
-    // herhangi bir çözünürlükte (ör. kaynağın tam boyutunda) üretilir. Metin katmanları bu boyutta
-    // ayarlarından yeniden çizilir (keskin); fırça / yapıştırma katmanları LayerStack'te proxy
-    // boyutunda saklandığından bu boyuta büyütülür.
+    // herhangi bir çözünürlükte (ör. kaynağın tam boyutunda) üretilir. Belge bu boyuttan küçükse
+    // (MAX_DOCUMENT_SIDE sınırı) katmanlar büyütülür, metin katmanları bu boyutta yeniden çizilir.
     class AdjustmentPipeline {
     public:
         static constexpr int DEFAULT_PROXY_SIDE = 2048;
         // Kaynak hangi boyutta olursa olsun küçültmeden yüklemek için maxProxySide.
         static constexpr int FULL_RESOLUTION = 1 << 30;
+        // Katmanların saklandığı belge çözünürlüğünün uzun kenar sınırı (VRAM: 8192x5461 RGBA8 ~ 179 MB / katman).
+        static constexpr int MAX_DOCUMENT_SIDE = 8192;
 
         explicit AdjustmentPipeline(bool offscreen = false);
         ~AdjustmentPipeline();
@@ -104,6 +109,15 @@ namespace Kui {
         [[nodiscard]] int getProxyHeight() const { return proxyHeight; }
         [[nodiscard]] int getOriginalWidth() const { return originalWidth; }
         [[nodiscard]] int getOriginalHeight() const { return originalHeight; }
+        // Katmanların ve seçim maskesinin saklandığı belge çözünürlüğü.
+        [[nodiscard]] int getDocumentWidth() const { return documentWidth; }
+        [[nodiscard]] int getDocumentHeight() const { return documentHeight; }
+
+        // Ayarlanmış arka plan (float RGB, satır 0 alt kenar) istenen boyutta. Proxy boyutundaysa
+        // getAdjustedRgb(); değilse kaynak bu boyutta ekransız bir hatta yeniden işlenir (önbellekli,
+        // ayarlar değişince yenilenir). Pano, arka plandan belge çözünürlüğünde kopyalamak için kullanır.
+        // İşaretçi bir sonraki çağrıya kadar geçerlidir; başarısızsa nullptr.
+        const float* adjustedBackgroundAt(const Kdata::LayerData& layers, int width, int height);
 
     private:
         static constexpr int CHANNELS = 3;
@@ -122,6 +136,7 @@ namespace Kui {
         struct ScaledLayer {
             Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // bu hattın boyutunda RGBA8
             unsigned long long revision = ~0ULL;
+            const unsigned char* source = nullptr;   // ölçeklendiği katman tamponu (kopyala-yaz sonrası değişir)
         };
 
         struct AdjustedLayer {
@@ -175,6 +190,13 @@ namespace Kui {
         int proxyHeight = 0;
         int originalWidth = 0;
         int originalHeight = 0;
+        int documentWidth = 0;
+        int documentHeight = 0;
+
+        // Kaynağın tanımı: belge çözünürlüğünde arka plan yeniden üretilebilsin.
+        std::string sourcePath;                  // boşsa düz renk tuval
+        float solidColor[3] = {1.0f, 1.0f, 1.0f};
+        std::unique_ptr<AdjustmentPipeline> documentBackground;   // ekransız, istenen boyutta
     };
 
 } // namespace Kui

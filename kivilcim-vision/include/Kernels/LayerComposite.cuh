@@ -47,6 +47,12 @@ __global__ void applyLightingRgba(float* d_rgba, int width, int height,
                                   const float* d_shade, const float* d_specular, int lightWidth, int lightHeight,
                                   float opacity);
 
+// RGBA8 yeniden boyutlandırma (alfa ağırlıklı: saydam piksellerin rengi kenara sızmaz).
+// Küçültmede hedef pikselin kaynaktaki alanının ortalaması, büyütmede çift doğrusal örnekleme.
+// İki tampon da satır 0 alt kenar düzeninde ve aynı yönde.
+__global__ void resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHeight,
+                            unsigned char* d_dst, int dstWidth, int dstHeight);
+
 // Matris/TRC renk dönüşümü (RGBA, alfa korunur): çözme LUT'u → 3x3 matris → kodlama LUT'u (sqrt(doğrusal) dizinli).
 // d_decode / d_encode: kanal başına lutSize öğe (R, G, B ardışık), d_matrix: 9 öğe satır düzeni.
 __global__ void applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,

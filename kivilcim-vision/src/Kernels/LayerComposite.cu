@@ -238,3 +238,59 @@ __global__ void applyColorTransformRgba(float* d_rgba, int width, int height, co
     pixel[1] = lookupLut(d_encode + lutSize, lutSize, sqrtf(fmaxf(m[3] * r + m[4] * g + m[5] * b, 0.0f)));
     pixel[2] = lookupLut(d_encode + 2 * lutSize, lutSize, sqrtf(fmaxf(m[6] * r + m[7] * g + m[8] * b, 0.0f)));
 }
+
+__global__ void resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHeight,
+                            unsigned char* d_dst, int dstWidth, int dstHeight) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= dstWidth || y >= dstHeight) return;
+
+    const float scaleX = static_cast<float>(srcWidth) / dstWidth;
+    const float scaleY = static_cast<float>(srcHeight) / dstHeight;
+    float sum[4] = {0.0f, 0.0f, 0.0f, 0.0f};   // renk alfa ile ağırlıklı, sum[3] alfa toplamı
+    float weightSum = 0.0f;
+
+    const auto accumulate = [&](int sx, int sy, float weight) {
+        const unsigned char* p = d_src + (static_cast<size_t>(sy) * srcWidth + sx) * 4;
+        const float alpha = p[3] * weight;
+        sum[0] += p[0] * alpha;
+        sum[1] += p[1] * alpha;
+        sum[2] += p[2] * alpha;
+        sum[3] += alpha;
+        weightSum += weight;
+    };
+
+    if (scaleX > 1.0f || scaleY > 1.0f) {
+        // Alan ortalaması: hedef pikselin kapladığı kaynak dikdörtgeni (kenarlar kısmi ağırlıkla).
+        const float x0 = x * scaleX, x1 = (x + 1) * scaleX;
+        const float y0 = y * scaleY, y1 = (y + 1) * scaleY;
+        const int ix0 = static_cast<int>(floorf(x0)), ix1 = min(static_cast<int>(ceilf(x1)), srcWidth);
+        const int iy0 = static_cast<int>(floorf(y0)), iy1 = min(static_cast<int>(ceilf(y1)), srcHeight);
+        for (int sy = iy0; sy < iy1; ++sy) {
+            const float wy = fminf(y1, sy + 1.0f) - fmaxf(y0, static_cast<float>(sy));
+            for (int sx = ix0; sx < ix1; ++sx) {
+                const float wx = fminf(x1, sx + 1.0f) - fmaxf(x0, static_cast<float>(sx));
+                if (wx > 0.0f && wy > 0.0f) accumulate(sx, sy, wx * wy);
+            }
+        }
+    } else {
+        // Çift doğrusal: piksel merkezleri hizalı.
+        const float fx = fminf(fmaxf((x + 0.5f) * scaleX - 0.5f, 0.0f), srcWidth - 1.0f);
+        const float fy = fminf(fmaxf((y + 0.5f) * scaleY - 0.5f, 0.0f), srcHeight - 1.0f);
+        const int sx0 = static_cast<int>(fx), sy0 = static_cast<int>(fy);
+        const int sx1 = min(sx0 + 1, srcWidth - 1), sy1 = min(sy0 + 1, srcHeight - 1);
+        const float tx = fx - sx0, ty = fy - sy0;
+        accumulate(sx0, sy0, (1.0f - tx) * (1.0f - ty));
+        accumulate(sx1, sy0, tx * (1.0f - ty));
+        accumulate(sx0, sy1, (1.0f - tx) * ty);
+        accumulate(sx1, sy1, tx * ty);
+    }
+
+    unsigned char* out = d_dst + (static_cast<size_t>(y) * dstWidth + x) * 4;
+    if (sum[3] <= 0.0f || weightSum <= 0.0f) {
+        out[0] = out[1] = out[2] = out[3] = 0;
+        return;
+    }
+    for (int c = 0; c < 3; ++c) out[c] = static_cast<unsigned char>(fminf(sum[c] / sum[3], 255.0f) + 0.5f);
+    out[3] = static_cast<unsigned char>(fminf(sum[3] / weightSum, 255.0f) + 0.5f);
+}

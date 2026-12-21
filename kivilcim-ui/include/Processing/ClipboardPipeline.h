@@ -19,7 +19,7 @@ namespace Kui {
     // alınır. Piksel katmanında kes ve taşı gerçekten boşluk açar; arka plan ve
     // metin katmanı değişmez (kopyala gibi davranır), taşınan parça yeni katmana
     // gider. Yapıştır içeriği yerinde, yeni bir piksel katmanı olarak ekler.
-    // Fiziksel (DEPTH) katmandan alınmaz. Pano proxy boyutundadır.
+    // Fiziksel (DEPTH) katmandan alınmaz. Pano katmanlarla aynı (belge) boyuttadır.
     class ClipboardPipeline {
     public:
         ClipboardPipeline();
@@ -27,11 +27,11 @@ namespace Kui {
 
         // Pano eylemleri (Kdata::InstantAction: COPY, CUT, PASTE, COPY_TO_LAYER, CUT_TO_LAYER, ACTION_DELETE).
         void handleAction(Kdata::WorkspaceStateData& state, LayerStack& layerStack,
-                          const AdjustmentPipeline& adjustments, const SelectionPipeline& selection);
+                          AdjustmentPipeline& adjustments, const SelectionPipeline& selection);
 
         // Taşıma aracının sürükleme girdisi (Kdata::MoveInput).
         void updateMove(Kdata::WorkspaceStateData& state, LayerStack& layerStack,
-                        const AdjustmentPipeline& adjustments, const SelectionPipeline& selection);
+                        AdjustmentPipeline& adjustments, const SelectionPipeline& selection);
 
         [[nodiscard]] bool hasContent() const { return hasClipboard; }
         void release();
@@ -55,7 +55,7 @@ namespace Kui {
 
         // Seçili katmanın (seçimle maskelenmiş) piksellerini out'a alır.
         static bool capture(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack,
-                            const AdjustmentPipeline& adjustments, const unsigned char* mask, Buffer& out);
+                            AdjustmentPipeline& adjustments, const unsigned char* mask, Buffer& out);
         // Seçili katman kesilebilir mi (piksel katmanı, kilitsiz)?
         static bool canRemove(const Kdata::WorkspaceStateData& state);
         static bool removeSelected(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const unsigned char* mask);

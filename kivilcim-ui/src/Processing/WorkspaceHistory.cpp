@@ -1,6 +1,10 @@
 #include "Processing/WorkspaceHistory.h"
 
+#include <cuda_runtime.h>
+
 #include <algorithm>
+#include <iostream>
+#include <unordered_set>
 
 namespace Kui {
 
@@ -93,6 +97,7 @@ void WorkspaceHistory::captureIfChanged(Kdata::WorkspaceStateData& state, const 
         --current;
         if (savedStep >= 0) --savedStep;
     }
+    enforceMemoryBudget(layerStack);
     updateFlags(state);
 }
 
@@ -165,6 +170,50 @@ void WorkspaceHistory::updateFlags(Kdata::WorkspaceStateData& state) const {
     state.history.currentStepIndex = current;
     state.history.totalSteps = static_cast<int>(steps.size());
     state.history.maxHistorySize = static_cast<int>(maxSteps);
+}
+
+std::size_t WorkspaceHistory::memoryBudget() {
+    static const std::size_t budget = [] {
+        std::size_t freeBytes = 0, totalBytes = 0;
+        if (cudaMemGetInfo(&freeBytes, &totalBytes) != cudaSuccess || totalBytes == 0) {
+            cudaGetLastError();
+            return FALLBACK_BUDGET;
+        }
+        return static_cast<std::size_t>(static_cast<double>(totalBytes) * VRAM_BUDGET_FRACTION);
+    }();
+    return budget;
+}
+
+void WorkspaceHistory::enforceMemoryBudget(const LayerStack& layerStack) {
+    // Katmanın şu anki tamponları zaten bellekte; geçmişin ek yükü yalnızca başka tamponlardır.
+    std::unordered_set<const void*> live;
+    for (const auto& [id, buffer] : layerStack.captureContent().pixels) live.insert(buffer.get());
+
+    const auto historyBytes = [&] {
+        std::unordered_set<const void*> seen;
+        std::size_t bytes = 0;
+        for (const Step& step : steps) {
+            for (const auto& [id, buffer] : step.content.pixels) {
+                if (buffer && !live.count(buffer.get()) && seen.insert(buffer.get()).second) bytes += buffer->size();
+            }
+        }
+        return bytes;
+    };
+
+    const std::size_t budget = memoryBudget();
+    std::size_t bytes = historyBytes();
+    std::size_t dropped = 0;
+    while (bytes > budget && steps.size() > MIN_STEPS && current > 0) {
+        steps.erase(steps.begin());
+        --current;
+        if (savedStep >= 0) --savedStep;
+        ++dropped;
+        bytes = historyBytes();
+    }
+    if (dropped > 0) {
+        std::cout << "[WorkspaceHistory] Bellek siniri (" << (budget >> 20) << " MB): en eski " << dropped
+                  << " adim dusuruldu, gecmis " << (bytes >> 20) << " MB\n";
+    }
 }
 
 } // namespace Kui

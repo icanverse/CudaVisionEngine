@@ -21,7 +21,7 @@ namespace Kui {
     // boya yalnızca seçimin içine (yumuşatmasıyla) düşer.
     class PaintPipeline {
     public:
-        // projectWidth: fırça yarıçapı proje pikseli cinsindendir, proxy'ye ölçeklenir.
+        // projectWidth: fırça yarıçapı proje pikseli cinsindendir, katman (belge) pikseline ölçeklenir.
         bool update(Kdata::WorkspaceStateData& state, LayerStack& layerStack,
                     const SelectionPipeline& selection, int projectWidth);
         void cancel();

@@ -36,7 +36,7 @@ void ClipboardPipeline::release() {
 }
 
 bool ClipboardPipeline::capture(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack,
-                                const AdjustmentPipeline& adjustments, const unsigned char* mask, Buffer& out) {
+                                AdjustmentPipeline& adjustments, const unsigned char* mask, Buffer& out) {
     const Kdata::Layer* layer = activeLayer(state);
     const int width = layerStack.getWidth();
     const int height = layerStack.getHeight();
@@ -47,8 +47,8 @@ bool ClipboardPipeline::capture(const Kdata::WorkspaceStateData& state, const La
     if (out.size() != count) out.resizeDiscard(count);
 
     if (layer->isBackground) {
-        // Arka plan: ayarlanmış hali opak RGBA8 olarak alınır.
-        const float* adjusted = adjustments.getAdjustedRgb();
+        // Arka plan: ayarlanmış hali katmanların boyutunda (belge çözünürlüğü) opak RGBA8 olarak alınır.
+        const float* adjusted = adjustments.adjustedBackgroundAt(state.layers, width, height);
         if (adjusted == nullptr) return false;
         OperationWrapper::convertRgbToRgba8(adjusted, out.data(), width, height, 3);
     } else {
@@ -85,7 +85,7 @@ int ClipboardPipeline::pasteAsLayer(Kdata::WorkspaceStateData& state, LayerStack
 }
 
 void ClipboardPipeline::handleAction(Kdata::WorkspaceStateData& state, LayerStack& layerStack,
-                                     const AdjustmentPipeline& adjustments, const SelectionPipeline& selection) {
+                                     AdjustmentPipeline& adjustments, const SelectionPipeline& selection) {
     const Kdata::InstantAction action = state.tools.lastFiredAction;
     switch (action) {
         case Kdata::InstantAction::COPY:
@@ -154,7 +154,7 @@ void ClipboardPipeline::cancelMove() {
 }
 
 void ClipboardPipeline::updateMove(Kdata::WorkspaceStateData& state, LayerStack& layerStack,
-                                   const AdjustmentPipeline& adjustments, const SelectionPipeline& selection) {
+                                   AdjustmentPipeline& adjustments, const SelectionPipeline& selection) {
     Kdata::MoveInput& input = state.moveInput;
     const int width = layerStack.getWidth();
     const int height = layerStack.getHeight();

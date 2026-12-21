@@ -11,8 +11,8 @@ class CudaDynamicTexture;
 
 namespace Kui {
 
-    // Çalışma alanının aktif seçimi: Kdata::SelectionData şekillerinden proxy
-    // boyutunda GPU maskesi üretir (Kutil::SelectionMask) ve tuval kaplamasını
+    // Çalışma alanının aktif seçimi: Kdata::SelectionData şekillerinden katmanlarla
+    // aynı (belge) boyutta GPU maskesi üretir (Kutil::SelectionMask) ve tuval kaplamasını
     // (koyulaşan dışarısı + yürüyen karıncalar) bir dokuya yazar.
     //
     // Maske yalnızca şekiller veya yumuşatma değişince yeniden üretilir; kaplama
@@ -35,7 +35,7 @@ namespace Kui {
         void update(Kdata::WorkspaceStateData& state, float deltaTime);
 
         [[nodiscard]] bool hasSelection() const { return !mask.empty(); }
-        // Yumuşatılmış seçim maskesi (proxy boyutu, satır 0 alt kenar). Seçim yoksa nullptr.
+        // Yumuşatılmış seçim maskesi (initialize'daki boyut, satır 0 alt kenar). Seçim yoksa nullptr.
         [[nodiscard]] const unsigned char* maskData() const { return mask.data(); }
 
         // Kaynak pikseli cinsinden yumuşatmayı proxy pikseline çevirir.

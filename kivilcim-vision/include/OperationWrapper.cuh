@@ -79,6 +79,8 @@ public:
     static void applyLightingRgba(float* d_rgba, int width, int height,
                                   const float* d_shade, const float* d_specular, int lightWidth, int lightHeight,
                                   float opacity);
+    static void resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHeight,
+                            unsigned char* d_dst, int dstWidth, int dstHeight);
     static void applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,
                                         const float* d_matrix, const float* d_encode, int lutSize);
     static void scaleAlphaByMask(unsigned char* d_rgba8, const unsigned char* d_mask, int width, int height, bool keepOutside);

@@ -100,3 +100,13 @@ void OperationWrapper::applyColorTransformRgba(float* d_rgba, int width, int hei
 
     checkKernelError("Apply color transform");
 }
+
+void OperationWrapper::resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHeight,
+                                   unsigned char* d_dst, int dstWidth, int dstHeight) {
+    dim3 gridSize, blockSize;
+    calculateGrid(dstWidth, dstHeight, gridSize, blockSize);
+
+    ::resizeRgba8<<<gridSize, blockSize>>>(d_src, srcWidth, srcHeight, d_dst, dstWidth, dstHeight);
+
+    checkKernelError("Resize RGBA8");
+}

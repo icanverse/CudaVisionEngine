@@ -136,23 +136,8 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
     adjustmentPipeline.setLightingSource(&lightingPipeline);
     adjustmentPipeline.setMaterialSource(&materialPipeline);
 
-    // Renk yönetimi: monitör profili sRGB değilse önizleme o profile çevrilir.
-    {
-        std::string profilePath;
-        const std::vector<unsigned char> displayIcc = Kcore::DisplayProfile::primaryIcc(&profilePath);
-        Krender::ColorProfile displayProfile;
-        std::string profileError;
-        if (displayIcc.empty()) {
-            std::cout << "[Renk] Ekran profili yok, sRGB kabul edildi\n";
-        } else if (!Krender::ColorProfile::parse(displayIcc, displayProfile, profileError)) {
-            std::cout << "[Renk] Ekran profili kullanılamadı (" << profileError << "): " << profilePath << "\n";
-        } else if (displayProfile.isSrgbEquivalent()) {
-            std::cout << "[Renk] Ekran profili sRGB: " << profilePath << "\n";
-        } else {
-            adjustmentPipeline.setDisplayProfile(&displayProfile);
-            std::cout << "[Renk] Önizleme ekran profiline çevriliyor: " << displayProfile.name << " (" << profilePath << ")\n";
-        }
-    }
+    // Renk yönetimi: monitör profili sRGB değilse önizleme o profile çevrilir (updateDisplayProfile).
+    updateDisplayProfile();
 
     Kui::AppPaths::migrateLegacyFile(
         Kui::AppPaths::legacyDesktopFile("sirca_workspace.kvlcm-project-library"),
@@ -248,14 +233,16 @@ void MainUI::openProject(int projectId) {
     }
 
     if (adjustmentPipeline.isReady()) {
-        layerStack.initialize(appState.layers, adjustmentPipeline.getProxyWidth(),
-                              adjustmentPipeline.getProxyHeight(), appState.project.textureID);
+        // Katmanlar belge çözünürlüğünde (kaynağın kendi boyutu, uzun kenar en çok 8192 px); önizleme proxy'dir.
+        layerStack.initialize(appState.layers, adjustmentPipeline.getDocumentWidth(),
+                              adjustmentPipeline.getDocumentHeight(), appState.project.textureID);
 
         // Daha once kaydedilmis katmanlar, fiziksel katmanlar ve ayarlar geri yuklenir.
         Kui::ProjectStore::load(appState, layerStack, adjustmentPipeline);
 
-        // Secim maskesi proxy boyutunda; yumusatma kaynak pikseli cinsinden.
-        selectionPipeline.initialize(adjustmentPipeline.getProxyWidth(), adjustmentPipeline.getProxyHeight(),
+        // Seçim maskesi katmanlarla aynı (belge) boyutta: fırça ve pano onu katman pikseline uygular.
+        // Yumuşatma kaynak pikseli cinsinden.
+        selectionPipeline.initialize(adjustmentPipeline.getDocumentWidth(), adjustmentPipeline.getDocumentHeight(),
                                      adjustmentPipeline.getOriginalWidth());
 
         adjustmentPipeline.render(appState.layers, layerStack);
@@ -438,6 +425,40 @@ void MainUI::beginWorkspaceClose() {
     workspaceClosing = true;
     workspaceCloseProgress = 0.0f;
     showStartScreen();
+}
+
+// Çalışma alanı penceresinin (yoksa ana pencerenin) ortasındaki monitörün profili. Pencere başka
+// monitöre geçince yeniden okunur; monitör kimliği her karede ucuzca sorulur.
+void MainUI::updateDisplayProfile() {
+    GLFWwindow* window = currentMode == AppMode::WORKSPACE ? workspaceWindow() : nullptr;
+    if (window == nullptr) window = windowHandle;
+    int x = 0, y = 0, width = 0, height = 0;
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    const int centerX = x + width / 2;
+    const int centerY = y + height / 2;
+
+    const std::uintptr_t monitor = Kcore::DisplayProfile::monitorAt(centerX, centerY);
+    if (monitor == displayMonitor && displayMonitor != 0) return;
+    displayMonitor = monitor;
+
+    std::string profilePath;
+    const std::vector<unsigned char> displayIcc = Kcore::DisplayProfile::iccAt(centerX, centerY, &profilePath);
+    Krender::ColorProfile displayProfile;
+    std::string profileError;
+    if (displayIcc.empty()) {
+        adjustmentPipeline.setDisplayProfile(nullptr);
+        std::cout << "[Renk] Ekran profili yok, sRGB kabul edildi\n";
+    } else if (!Krender::ColorProfile::parse(displayIcc, displayProfile, profileError)) {
+        adjustmentPipeline.setDisplayProfile(nullptr);
+        std::cout << "[Renk] Ekran profili kullanılamadı (" << profileError << "): " << profilePath << "\n";
+    } else if (displayProfile.isSrgbEquivalent()) {
+        adjustmentPipeline.setDisplayProfile(nullptr);
+        std::cout << "[Renk] Ekran profili sRGB: " << profilePath << "\n";
+    } else {
+        adjustmentPipeline.setDisplayProfile(&displayProfile);
+        std::cout << "[Renk] Önizleme ekran profiline çevriliyor: " << displayProfile.name << " (" << profilePath << ")\n";
+    }
 }
 
 GLFWwindow* MainUI::workspaceWindow() const {
@@ -918,6 +939,7 @@ void MainUI::renderPanels() {
         lightingPipeline.update(appState, layerStack);
         createMaterialLayer();
         materialPipeline.update(appState, layerStack);
+        updateDisplayProfile();
         adjustmentPipeline.render(appState.layers, layerStack);
         {
             // Seçili materyal katmanının derleme durumu (Özellikler paneli)

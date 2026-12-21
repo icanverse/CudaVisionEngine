@@ -55,6 +55,7 @@ bool AdjustmentPipeline::loadSource(const std::string& imagePath, int maxProxySi
                                              CHANNELS, image.iccProfile, colorNote);
     if (!colorNote.empty()) std::cout << "[AdjustmentPipeline] Renk: " << colorNote << "\n";
     if (!uploadSource(image.pixels.data(), image.width, image.height, sourceWidth, sourceHeight)) return false;
+    sourcePath = imagePath;
     sourceBits = image.sourceBits;
     sourceIcc = std::move(image.iccProfile);
     return true;
@@ -74,7 +75,10 @@ bool AdjustmentPipeline::loadSolidColor(int canvasWidth, int canvasHeight, const
         for (int c = 0; c < CHANNELS; ++c) pixels[i + c] = std::clamp(rgb[c], 0.0f, 1.0f);
     }
 
-    return uploadSource(pixels.data(), width, height, canvasWidth, canvasHeight);
+    if (!uploadSource(pixels.data(), width, height, canvasWidth, canvasHeight)) return false;
+    sourcePath.clear();
+    std::copy(rgb, rgb + 3, solidColor);
+    return true;
 }
 
 bool AdjustmentPipeline::uploadSource(const float* pixels, int width, int height,
@@ -106,6 +110,12 @@ bool AdjustmentPipeline::uploadSource(const float* pixels, int width, int height
     proxyHeight = height;
     originalWidth = sourceWidth;
     originalHeight = sourceHeight;
+    {
+        const int longSide = std::max(sourceWidth, sourceHeight);
+        const double scale = longSide > MAX_DOCUMENT_SIDE ? static_cast<double>(MAX_DOCUMENT_SIDE) / longSide : 1.0;
+        documentWidth = std::max(1, static_cast<int>(sourceWidth * scale + 0.5));
+        documentHeight = std::max(1, static_cast<int>(sourceHeight * scale + 0.5));
+    }
     hasRendered = false;
     backgroundSignature = 0;
     adjustedLayers.clear();
@@ -138,7 +148,42 @@ void AdjustmentPipeline::release() {
     proxyHeight = 0;
     originalWidth = 0;
     originalHeight = 0;
+    documentWidth = 0;
+    documentHeight = 0;
+    documentBackground.reset();
+    sourcePath.clear();
     hasRendered = false;
+}
+
+const float* AdjustmentPipeline::adjustedBackgroundAt(const Kdata::LayerData& layers, int width, int height) {
+    if (width == proxyWidth && height == proxyHeight) return getAdjustedRgb();
+    if (width <= 0 || height <= 0 || engine == nullptr) return nullptr;
+
+    try {
+        const int side = std::max(width, height);
+        if (!documentBackground || documentBackground->proxyWidth != width || documentBackground->proxyHeight != height) {
+            documentBackground = std::make_unique<AdjustmentPipeline>(true);
+            const bool loaded = !sourcePath.empty()
+                ? documentBackground->loadSource(sourcePath, side)
+                : documentBackground->loadSolidColor(originalWidth, originalHeight, solidColor, side);
+            if (!loaded || documentBackground->proxyWidth != width || documentBackground->proxyHeight != height) {
+                std::cerr << "[AdjustmentPipeline] Belge cozunurlugunde arka plan uretilemedi (" << width << "x" << height << ")\n";
+                documentBackground.reset();
+                return nullptr;
+            }
+        }
+        const Kdata::Layer* background = nullptr;
+        for (const Kdata::Layer& layer : layers.layers) {
+            if (layer.isBackground) { background = &layer; break; }
+        }
+        documentBackground->processBackground(background);
+        documentBackground->hasRendered = true;   // aynı ayarlarla tekrar istenirse yeniden işlenmez
+        return documentBackground->backgroundRgb.data();
+    } catch (const std::exception& error) {
+        std::cerr << "[AdjustmentPipeline] Belge arka plani: " << error.what() << "\n";
+        documentBackground.reset();
+        return nullptr;
+    }
 }
 
 bool AdjustmentPipeline::isReady() const {
@@ -215,6 +260,7 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
 }
 
 void AdjustmentPipeline::setDisplayProfile(const Krender::ColorProfile* profile) {
+    lastContentRevision = ~0ULL;   // doku yeni profille yeniden yazılır
     if (profile == nullptr || profile->isSrgbEquivalent()) {
         displayDecode.reset();
         displayMatrix.reset();
@@ -342,36 +388,35 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
     if (stackWidth == proxyWidth && stackHeight == proxyHeight) return pixels;
     if (stackWidth <= 0 || stackHeight <= 0) return nullptr;
 
+    // Katman belge çözünürlüğünde; bu hattın boyutu farklı (önizleme: küçük, dışa aktarma: büyük olabilir).
     ScaledLayer& scaled = scaledLayers[layerId];
-    if (!scaled.pixels.empty() && scaled.revision == layerStack.getContentRevision()) return scaled.pixels.data();
+    if (!scaled.pixels.empty() && scaled.revision == layerStack.getContentRevision() && scaled.source == pixels) {
+        return scaled.pixels.data();
+    }
+    const std::size_t count = static_cast<std::size_t>(proxyWidth) * proxyHeight * 4;
+    if (scaled.pixels.size() != count) scaled.pixels.resizeDiscard(count);
 
-    // Metin: bu boyutta ayarlarından yeniden çizilir (TextPipeline ile aynı ölçek: proje pikseli → tampon).
-    if (layer.type == Kdata::LayerType::TEXT) {
+    // Metin büyütülecekse bu boyutta ayarlarından yeniden çizilir (keskin; TextPipeline ile aynı ölçek).
+    const bool upscale = proxyWidth > stackWidth || proxyHeight > stackHeight;
+    if (upscale && layer.type == Kdata::LayerType::TEXT) {
         if (!textRasterizer) textRasterizer = std::make_unique<Kutil::TextRasterizer>();
         const Kdata::TextContent& content = layer.text;
         const float projectToBuffer = originalWidth > 0 ? static_cast<float>(proxyWidth) / originalWidth : 1.0f;
         std::vector<unsigned char> rgba;
         Kutil::TextLayout layout;
         if (textRasterizer->render(content.text, content.x, content.y, content.boxWidth, content.style, proxyWidth,
-                                   proxyHeight, projectToBuffer, rgba, layout)) {
-            scaled.pixels.resizeDiscard(rgba.size());
+                                   proxyHeight, projectToBuffer, rgba, layout) && rgba.size() == count) {
             scaled.pixels.copyFromHost(rgba.data(), rgba.size());
             scaled.revision = layerStack.getContentRevision();
+            scaled.source = pixels;
             return scaled.pixels.data();
         }
-        // Font yüklenemezse proxy büyütülür.
+        // Font yüklenemezse katman büyütülür.
     }
 
-    // Fırça / yapıştırma: proxy boyutundaki katman bu hattın boyutuna büyütülür (alfa ağırlıklı).
-
-    std::vector<unsigned char> source(static_cast<std::size_t>(stackWidth) * stackHeight * 4);
-    cudaMemcpy(source.data(), pixels, source.size(), cudaMemcpyDeviceToHost);
-    std::vector<unsigned char> resized(static_cast<std::size_t>(proxyWidth) * proxyHeight * 4);
-    stbir_resize_uint8_generic(source.data(), stackWidth, stackHeight, 0, resized.data(), proxyWidth, proxyHeight, 0, 4, 3,
-                               0, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT, STBIR_COLORSPACE_LINEAR, nullptr);
-    scaled.pixels.resizeDiscard(resized.size());
-    scaled.pixels.copyFromHost(resized.data(), resized.size());
+    OperationWrapper::resizeRgba8(pixels, stackWidth, stackHeight, scaled.pixels.data(), proxyWidth, proxyHeight);
     scaled.revision = layerStack.getContentRevision();
+    scaled.source = pixels;
     return scaled.pixels.data();
 }
 

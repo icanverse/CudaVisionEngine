@@ -1,6 +1,7 @@
 #pragma once
 #include <GLFW/glfw3.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,9 @@ private:
     // Calisma alanindaki gorselin proxy'si ve tahribatsiz ayar hatti.
     // Proje acilinca yuklenir, calisma alani kapaninca serbest birakilir.
     Kui::AdjustmentPipeline adjustmentPipeline;
+    // Önizlemenin çevrildiği ekran profili: çalışma alanı penceresinin bulunduğu monitörünki.
+    std::uintptr_t displayMonitor = 0;
+    void updateDisplayProfile();
 
     // Katmanların GPU içeriği ve yapısal işlemleri; Fiziksel Katman editörü.
     Kui::LayerStack layerStack;

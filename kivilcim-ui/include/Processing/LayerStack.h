@@ -19,7 +19,7 @@ namespace Kui {
     //
     // Kdata::LayerData katmanların tanımını (ad, sıra, görünürlük, opaklık...)
     // tutar; bu sınıf her katmanın içeriğine sahiptir:
-    //   - PIXEL  : proxy boyutunda RGBA8 tampon
+    //   - PIXEL  : belge çözünürlüğünde RGBA8 tampon (AdjustmentPipeline::getDocumentWidth; önizleme bunu proxy'ye küçültür)
     //   - DEPTH  : Kdepth::DepthLayerDocument (derinlik haritası, hatlar, alanlar)
     //   - Arka plan içeriği AdjustmentPipeline'daki görüntüdür.
     // İçerikler shared_ptr ile tutulur: geçmiş adımları silinen bir katmanın
@@ -75,7 +75,7 @@ namespace Kui {
         // Yazmadan önce kopyalar (copy-on-write): geçmiş adımları eski tamponu tutmaya
         // devam eder, katman yeni kopyayı alır. Yazılabilir kopyayı döndürür; katman yoksa nullptr.
         PixelBuffer* beginPixelWrite(int layerId);
-        // Katmanın içeriğini CPU'daki RGBA8 tampondan (proxy boyutu, satır 0 alt kenar)
+        // Katmanın içeriğini CPU'daki RGBA8 tampondan (belge çözünürlüğü, satır 0 alt kenar)
         // yeni bir tampona yükler; tampon yoksa oluşturur. Eski tampon geçmişte kalır.
         bool replacePixels(int layerId, const unsigned char* hostRgba);
         [[nodiscard]] bool downloadPixels(int layerId, std::vector<unsigned char>& outRgba) const;
