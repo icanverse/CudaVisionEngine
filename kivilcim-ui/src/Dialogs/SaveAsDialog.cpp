@@ -47,8 +47,8 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         // Varsayılanlar: "<ad> kopyası", projenin bulunduğu klasör.
         context.name = state.project.name + " kopyası";
         context.folder = FileDialogs::toUtf8(state.project.kvlcmDir.empty()
-                                                 ? std::filesystem::path(AppPaths::defaultProjectsDirectory())
-                                                 : std::filesystem::path(state.project.kvlcmDir));
+                                                 ? FileDialogs::fromUtf8(AppPaths::defaultProjectsDirectory())
+                                                 : FileDialogs::fromUtf8(state.project.kvlcmDir));
         std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", context.name.c_str());
         error.clear();
         DialogFrame::open(POPUP_ID);

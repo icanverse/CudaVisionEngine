@@ -1,4 +1,5 @@
 #include "Persistence/ProjectStore.h"
+#include "Persistence/FileDialogs.h"
 
 #include "Depth/DepthLayerDocument.h"
 #include "Persistence/AppPaths.h"
@@ -47,8 +48,8 @@ void removeStaleFiles(const std::filesystem::path& folder, const std::set<std::s
 
 std::filesystem::path ProjectStore::projectFolder(const Kdata::ProjectData& project) {
     const std::filesystem::path base = project.kvlcmDir.empty()
-        ? std::filesystem::path(AppPaths::defaultProjectsDirectory())
-        : std::filesystem::path(project.kvlcmDir);
+        ? FileDialogs::fromUtf8(AppPaths::defaultProjectsDirectory())
+        : FileDialogs::fromUtf8(project.kvlcmDir);
     return base / ("kivilcim_" + std::to_string(project.id));
 }
 
@@ -68,7 +69,7 @@ bool ProjectStore::save(const Kdata::WorkspaceStateData& state, const LayerStack
     }
 
     bool success = Kivilcim::KvlcmSerializer::saveProjectData(
-        (folder / PROJECT_FILE).string(), state.project, state.layers, state.tools.adjustmentCtx, &state.crop);
+        FileDialogs::toUtf8(folder / PROJECT_FILE), state.project, state.layers, state.tools.adjustmentCtx, &state.crop);
 
     std::set<std::string> keep;
     std::vector<unsigned char> pixels;
@@ -77,7 +78,7 @@ bool ProjectStore::save(const Kdata::WorkspaceStateData& state, const LayerStack
         if (layer.type == Kdata::LayerType::PIXEL && !layer.isBackground) {
             const std::filesystem::path path = pixelFile(folder, layer.id);
             if (layerStack.downloadPixels(layer.id, pixels) &&
-                TextureUtility::savePixelsPng(path.string(), pixels.data(), layerStack.getWidth(), layerStack.getHeight(), 4)) {
+                TextureUtility::savePixelsPng(FileDialogs::toUtf8(path), pixels.data(), layerStack.getWidth(), layerStack.getHeight(), 4)) {
                 keep.insert(path.filename().string());
             } else {
                 success = false;
@@ -109,7 +110,7 @@ bool ProjectStore::load(Kdata::WorkspaceStateData& state, LayerStack& layerStack
     Kdata::LayerData savedLayers;
     Kdata::AdjustmentContext savedAdjustments;
     Kdata::CropData savedCrop;
-    if (!Kivilcim::KvlcmSerializer::loadProject(projectPath.string(), savedProject, savedLayers, &savedAdjustments,
+    if (!Kivilcim::KvlcmSerializer::loadProject(FileDialogs::toUtf8(projectPath), savedProject, savedLayers, &savedAdjustments,
                                                 &savedCrop)) {
         std::cerr << "[ProjectStore] Proje dosyasi okunamadi: " << projectPath.string() << "\n";
         return false;
@@ -142,7 +143,7 @@ bool ProjectStore::load(Kdata::WorkspaceStateData& state, LayerStack& layerStack
         if (saved.type == Kdata::LayerType::PIXEL) {
             int width = 0, height = 0, sourceWidth = 0, sourceHeight = 0;
             unsigned char* pixels = TextureUtility::loadFittedPixels(
-                pixelFile(folder, saved.id).string(), UNLIMITED_SIDE, 4, width, height, sourceWidth, sourceHeight);
+                FileDialogs::toUtf8(pixelFile(folder, saved.id)), UNLIMITED_SIDE, 4, width, height, sourceWidth, sourceHeight);
             if (pixels == nullptr) continue;
 
             const bool attached = layerStack.attachPixelLayer(saved.id, pixels, width, height);

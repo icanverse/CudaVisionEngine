@@ -12,6 +12,8 @@
 namespace Kui {
 
 std::filesystem::path FileDialogs::fromUtf8(const std::string& utf8) {
+    // Eski sürümlerin kaydettiği ANSI yollar (geçersiz UTF-8) sistem kod sayfasıyla yorumlanır.
+    if (!isValidUtf8(utf8)) return std::filesystem::path(utf8);
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
@@ -116,7 +118,7 @@ namespace {
 
 // Ortak dosya penceresi: save true ise kaydet.
 std::string pickFile(bool save, const std::string& initialUtf8, const char* title, const char* filterName,
-                     const char* extension) {
+                     const std::vector<std::string>& extensions) {
     std::string result;
     const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
@@ -133,11 +135,16 @@ std::string pickFile(bool save, const std::string& initialUtf8, const char* titl
         if (!wideTitle.empty()) dialog->SetTitle(wideTitle.c_str());
 
         const std::wstring name = FileDialogs::fromUtf8(filterName != nullptr ? filterName : "").wstring();
-        const std::wstring wideExtension = FileDialogs::fromUtf8(extension != nullptr ? extension : "").wstring();
-        const std::wstring pattern = L"*" + wideExtension;
+        const std::wstring wideExtension = extensions.empty() ? std::wstring() : FileDialogs::fromUtf8(extensions.front()).wstring();
+        std::wstring pattern;
+        for (const std::string& extension : extensions) {
+            if (!pattern.empty()) pattern += L";";
+            pattern += L"*" + FileDialogs::fromUtf8(extension).wstring();
+        }
+        if (pattern.empty()) pattern = L"*.*";
         const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {L"Tüm dosyalar", L"*.*"}};
         dialog->SetFileTypes(2, filters);
-        if (wideExtension.size() > 1) dialog->SetDefaultExtension(wideExtension.c_str() + 1);
+        if (save && wideExtension.size() > 1) dialog->SetDefaultExtension(wideExtension.c_str() + 1);
 
         const std::filesystem::path initial = FileDialogs::fromUtf8(initialUtf8);
         std::error_code error;
@@ -175,12 +182,17 @@ std::string pickFile(bool save, const std::string& initialUtf8, const char* titl
 
 std::string FileDialogs::openFile(const std::string& initialFolderUtf8, const char* title, const char* filterName,
                                   const char* extension) {
-    return pickFile(false, initialFolderUtf8, title, filterName, extension);
+    return pickFile(false, initialFolderUtf8, title, filterName, {extension != nullptr ? extension : ""});
+}
+
+std::string FileDialogs::openFile(const std::string& initialFolderUtf8, const char* title, const char* filterName,
+                                  const std::vector<std::string>& extensions) {
+    return pickFile(false, initialFolderUtf8, title, filterName, extensions);
 }
 
 std::string FileDialogs::saveFile(const std::string& initialPathUtf8, const char* title, const char* filterName,
                                   const char* extension) {
-    return pickFile(true, initialPathUtf8, title, filterName, extension);
+    return pickFile(true, initialPathUtf8, title, filterName, {extension != nullptr ? extension : ""});
 }
 
 void FileDialogs::revealInExplorer(const std::string& pathUtf8) {
@@ -199,6 +211,7 @@ void FileDialogs::revealInExplorer(const std::string& pathUtf8) {
 
 std::string FileDialogs::pickFolder(const std::string&, const char*) { return {}; }
 std::string FileDialogs::openFile(const std::string&, const char*, const char*, const char*) { return {}; }
+std::string FileDialogs::openFile(const std::string&, const char*, const char*, const std::vector<std::string>&) { return {}; }
 std::string FileDialogs::saveFile(const std::string&, const char*, const char*, const char*) { return {}; }
 void FileDialogs::revealInExplorer(const std::string&) {}
 

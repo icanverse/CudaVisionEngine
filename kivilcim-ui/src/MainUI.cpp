@@ -580,7 +580,7 @@ void MainUI::saveProjectAs() {
     Kdata::ProjectData copy = original;
     copy.id = leftPanel.reserveProjectId();
     copy.name = context.name;
-    copy.kvlcmDir = folder.string();
+    copy.kvlcmDir = Kui::FileDialogs::toUtf8(folder);
     copy.isFavorite = false;
     copy.isTrashed = false;
     copy.trashedAt = 0;

@@ -4,6 +4,9 @@
 
 #include "../include/stb_impl.h"
 
+// Windows'ta stbi_load / stbi_write_* dosya adını UTF-8 kabul eder (Kcore::Resources, arayüz yolları UTF-8).
+#define STBI_WINDOWS_UTF8
+#define STBIW_WINDOWS_UTF8
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"         // <--- "lib/" ibaresini sildik
 

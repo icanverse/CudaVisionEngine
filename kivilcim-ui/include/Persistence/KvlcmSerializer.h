@@ -24,12 +24,31 @@ namespace Kivilcim {
             }
         }
 
+        // Yollar UTF-8'dir; geçerli UTF-8 değilse (eski ANSI kayıt) sistem kod sayfasıyla açılır.
+        // Kui::FileDialogs::fromUtf8 ile aynı kural (bu başlık kivilcim-graphics'te de kullanılıyor).
+        static std::filesystem::path toPath(const std::string& text) {
+            std::size_t i = 0;
+            bool valid = true;
+            while (i < text.size() && valid) {
+                const unsigned char c = static_cast<unsigned char>(text[i]);
+                int length = c < 0x80 ? 1 : ((c & 0xE0) == 0xC0 && c >= 0xC2) ? 2 : (c & 0xF0) == 0xE0 ? 3
+                           : ((c & 0xF8) == 0xF0 && c <= 0xF4) ? 4 : 0;
+                if (length == 0 || i + length > text.size()) { valid = false; break; }
+                for (int k = 1; k < length; ++k) {
+                    if ((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) valid = false;
+                }
+                i += length;
+            }
+            if (!valid) return std::filesystem::path(text);
+            return std::filesystem::path(std::u8string(text.begin(), text.end()));
+        }
+
         static std::ifstream readFile(const std::string& filepath) {
-            return std::ifstream(filepath);
+            return std::ifstream(toPath(filepath));
         }
 
         static std::ofstream writeFile(const std::string& filepath) {
-            std::ofstream file(filepath);
+            std::ofstream file(toPath(filepath));
             if (!file.is_open()) std::cout << "Kütüphane Dosyası Açılamadı\n";
             return file;
         }
@@ -235,6 +254,7 @@ namespace Kivilcim {
                     else if (line.find("[B]: ") == 0) temp.bgColor[2] = std::stof(line.substr(5));
                     else if (line.find("IMAGE_PATH ~") == 0) {
                         std::string path = line.substr(12);
+                        // Eski sürümler ANSI yazıyordu; UTF-8'e çeviri arayüzde yapılır (LeftPanel).
                         temp.imagePath = (path == "NONE") ? "" : path;
                     }
                     else if (line.find("DEPENDENCY_PATH ~") == 0) {
@@ -299,8 +319,8 @@ namespace Kivilcim {
             outFile.close();
 
             try {
-                std::filesystem::remove(filepath);
-                std::filesystem::rename(tempFilepath, filepath);
+                std::filesystem::remove(toPath(filepath));
+                std::filesystem::rename(toPath(tempFilepath), toPath(filepath));
                 return true;
             } catch (const std::filesystem::filesystem_error& e) { return false; }
         }
@@ -315,7 +335,7 @@ namespace Kivilcim {
         static bool saveProjectData(const std::string& filepath, const Kdata::ProjectData& project,
                                     const Kdata::LayerData& layerData, const Kdata::AdjustmentContext& adjustments,
                                     const Kdata::CropData* crop = nullptr) {
-            std::ofstream file(filepath, std::ios::binary | std::ios::out);
+            std::ofstream file(toPath(filepath), std::ios::binary | std::ios::out);
             if (!file.is_open()) return false;
 
             const char magic[8] = {'K','V','L','C','M','_','V','2'};
@@ -475,7 +495,7 @@ namespace Kivilcim {
         static bool loadProject(const std::string& filepath, Kdata::ProjectData& outProject, Kdata::LayerData& outLayerData,
                                 Kdata::AdjustmentContext* outAdjustments = nullptr,
                                 Kdata::CropData* outCrop = nullptr) {
-            std::ifstream file(filepath, std::ios::binary | std::ios::in);
+            std::ifstream file(toPath(filepath), std::ios::binary | std::ios::in);
             if (!file.is_open()) return false;
 
             char magic[8];

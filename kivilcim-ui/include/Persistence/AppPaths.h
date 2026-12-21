@@ -36,16 +36,16 @@ namespace Kui {
         }
 
         static std::string libraryFile() {
-            return (dataDirectory() / "sirca_workspace.kvlcm-project-library").string();
+            return utf8(dataDirectory() / "sirca_workspace.kvlcm-project-library");
         }
 
         static std::string preferencesFile() {
-            return (dataDirectory() / "user_prefs.kvlcm-user-pref").string();
+            return utf8(dataDirectory() / "user_prefs.kvlcm-user-pref");
         }
 
         // Yeni projelerin varsayilan kayit klasoru: Belgeler/KivilcimProjects
         static std::string defaultProjectsDirectory() {
-            return (homeDirectory() / "Documents" / "KivilcimProjects").string();
+            return utf8(homeDirectory() / "Documents" / "KivilcimProjects");
         }
 
         // Materyal grafiklerinin (.kvlcm-materyal) varsayilan klasoru: Belgeler/KivilcimProjects/Materyaller
@@ -54,12 +54,12 @@ namespace Kui {
             const std::filesystem::path directory = homeDirectory() / "Documents" / "KivilcimProjects" / "Materyaller";
             std::error_code error;
             std::filesystem::create_directories(directory, error);
-            return directory.string();
+            return utf8(directory);
         }
 
         // Eski surumler dosyalari Masaustu'ne yaziyordu.
         static std::string legacyDesktopFile(const std::string& fileName) {
-            return (homeDirectory() / "Desktop" / fileName).string();
+            return utf8(homeDirectory() / "Desktop" / fileName);
         }
 
         // Yeni konumda dosya yoksa eski konumdakini bir kez kopyalar. Eski dosya silinmez.
@@ -67,16 +67,25 @@ namespace Kui {
             namespace fs = std::filesystem;
 
             std::error_code error;
-            if (fs::exists(newPath, error) || !fs::exists(legacyPath, error)) {
+            if (fs::exists(path(newPath), error) || !fs::exists(path(legacyPath), error)) {
                 return;
             }
 
-            fs::copy_file(legacyPath, newPath, fs::copy_options::skip_existing, error);
+            fs::copy_file(path(legacyPath), path(newPath), fs::copy_options::skip_existing, error);
             if (error) {
                 std::cout << "[AppPaths - UYARI] Eski dosya tasinamadi: " << legacyPath << "\n";
             } else {
                 std::cout << "[AppPaths] Eski dosya yeni konuma kopyalandi: " << newPath << "\n";
             }
+        }
+
+        // Bu sınıfın döndürdüğü yollar UTF-8'dir (Kui::FileDialogs::fromUtf8 ile dosya sistemine geçilir).
+        static std::string utf8(const std::filesystem::path& value) {
+            const std::u8string text = value.u8string();
+            return std::string(text.begin(), text.end());
+        }
+        static std::filesystem::path path(const std::string& utf8Text) {
+            return std::filesystem::path(std::u8string(utf8Text.begin(), utf8Text.end()));
         }
 
     private:

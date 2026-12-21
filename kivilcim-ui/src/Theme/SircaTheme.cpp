@@ -150,7 +150,7 @@ ImFont* loadFont(const char* fileName) {
     const std::string path = Kcore::Resources::pathUtf8(std::string(FONT_DIRECTORY) + fileName);
 
     std::error_code error;
-    if (!std::filesystem::exists(path, error)) {
+    if (!std::filesystem::exists(std::filesystem::path(std::u8string(path.begin(), path.end())), error)) {
         std::cout << "[SircaTheme - UYARI] Font bulunamadi: " << path << "\n";
         return nullptr;
     }

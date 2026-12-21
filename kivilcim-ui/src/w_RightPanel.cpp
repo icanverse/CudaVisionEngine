@@ -1,5 +1,6 @@
 #include "w_RightPanel.h"
 #include "Codec/RawDecoder.h"
+#include "Persistence/FileDialogs.h"
 #include "w_TopPanel.h"
 #include "imgui.h"
 
@@ -72,7 +73,8 @@ constexpr int CUSTOM_PRESET = PRESET_COUNT - 1;
 const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff" };
 
 std::string lowerExtension(const std::string& path) {
-    std::string extension = std::filesystem::path(path).extension().string();
+    const std::string extension8 = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).extension());
+    std::string extension = extension8;
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
@@ -87,7 +89,7 @@ bool isSupportedImage(const std::string& path) {
 }
 
 std::string fileStem(const std::string& path) {
-    return std::filesystem::path(path).stem().string();
+    return Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).stem());
 }
 
 void sectionLabel(const char* text) {
@@ -97,48 +99,17 @@ void sectionLabel(const char* text) {
     SircaTheme::popFont();
 }
 
-#ifdef _WIN32
-    std::string openFileDialog() {
-        char filename[MAX_PATH];
-        OPENFILENAMEA ofn;
-        ZeroMemory(&filename, sizeof(filename));
-        ZeroMemory(&ofn, sizeof(ofn));
-        ofn.lStructSize = sizeof(ofn);
-        ofn.hwndOwner = NULL;
-        ofn.lpstrFilter = "Gorsel Dosyalari\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.tif;*.tiff;*.dng;*.cr2;*.cr3;*.crw;*.nef;*.nrw;*.arw;*.srf;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.srw;*.3fr;*.fff;*.iiq;*.erf;*.mrw;*.mos;*.kdc;*.dcr;*.x3f\0"
-                          "RAW Dosyalari\0*.dng;*.cr2;*.cr3;*.crw;*.nef;*.nrw;*.arw;*.srf;*.sr2;*.raf;*.orf;*.rw2;*.rwl;*.pef;*.srw;*.3fr;*.fff;*.iiq;*.erf;*.mrw;*.mos;*.kdc;*.dcr;*.x3f\0Tum Dosyalar\0*.*\0";
-        ofn.lpstrFile = filename;
-        ofn.nMaxFile = MAX_PATH;
-        ofn.lpstrTitle = "Gorselden Proje Olustur";
-        ofn.Flags = OFN_DONTADDTORECENT | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+// İşletim sistemi pencereleri (Kui::FileDialogs: Unicode, yol UTF-8 döner).
+std::string openFileDialog(const std::string& initialFolderUtf8) {
+    std::vector<std::string> extensions(std::begin(IMAGE_EXTENSIONS), std::end(IMAGE_EXTENSIONS));
+    const auto& raw = Kio::RawDecoder::extensions();
+    if (Kio::RawDecoder::supported()) extensions.insert(extensions.end(), raw.begin(), raw.end());
+    return Kui::FileDialogs::openFile(initialFolderUtf8, "Görselden proje oluştur", "Görseller", extensions);
+}
 
-        if (GetOpenFileNameA(&ofn)) {
-            return std::string(filename);
-        }
-        return "";
-    }
-
-    std::string openFolderDialog() {
-        char path[MAX_PATH];
-        BROWSEINFOA bi = { 0 };
-        bi.lpszTitle = "Proje Kayit Klasorunu Sec";
-        bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-
-        LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
-        if (pidl != nullptr) {
-            std::string result;
-            if (SHGetPathFromIDListA(pidl, path)) {
-                result = std::string(path);
-            }
-            CoTaskMemFree(pidl);
-            return result;
-        }
-        return "";
-    }
-#else
-    std::string openFileDialog() { return ""; }
-    std::string openFolderDialog() { return ""; }
-#endif
+std::string openFolderDialog(const std::string& initialUtf8) {
+    return Kui::FileDialogs::pickFolder(initialUtf8, "Proje kayıt klasörünü seç");
+}
 
 } // namespace
 
@@ -196,8 +167,9 @@ void RightPanel::openImageDialogAndCreate() {
         return;
     }
 
-    const std::string path = openFileDialog();
+    const std::string path = openFileDialog(lastImageFolder);
     if (!path.empty()) {
+        lastImageFolder = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).parent_path());
         createFromImage(path);
     }
 }
@@ -675,7 +647,7 @@ void RightPanel::renderAdvanced() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Gözat", ImVec2(-FLT_MIN, 0.0f))) {
-            std::string chosenFolder = openFolderDialog();
+            std::string chosenFolder = openFolderDialog(projectSavePath);
             if (!chosenFolder.empty()) projectSavePath = chosenFolder;
         }
 

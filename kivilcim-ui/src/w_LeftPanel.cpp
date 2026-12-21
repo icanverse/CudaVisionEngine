@@ -1,4 +1,5 @@
 #include "w_LeftPanel.h"
+#include "Persistence/FileDialogs.h"
 #include "Dialogs/DialogFrame.h"
 
 #include <algorithm>
@@ -785,19 +786,15 @@ void LeftPanel::emptyTrash() {
 }
 
 void LeftPanel::showInExplorer(const Kdata::ProjectData& project) const {
-#ifdef _WIN32
+    // Yollar UTF-8 (Kui::FileDialogs); görsel varsa Gezgin'de seçili gösterilir, yoksa proje klasörü açılır.
     std::error_code error;
-    if (!project.imagePath.empty() && std::filesystem::exists(project.imagePath, error)) {
-        const std::string arguments = "/select,\"" + project.imagePath + "\"";
-        ShellExecuteA(nullptr, "open", "explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
-    } else if (!project.kvlcmDir.empty() && std::filesystem::exists(project.kvlcmDir, error)) {
-        ShellExecuteA(nullptr, "open", project.kvlcmDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (!project.imagePath.empty() && std::filesystem::exists(Kui::FileDialogs::fromUtf8(project.imagePath), error)) {
+        Kui::FileDialogs::revealInExplorer(project.imagePath);
+    } else if (!project.kvlcmDir.empty() && std::filesystem::exists(Kui::FileDialogs::fromUtf8(project.kvlcmDir), error)) {
+        Kui::FileDialogs::revealInExplorer(project.kvlcmDir);
     } else {
         std::cout << "[Kivilcim UI] Gosterilecek klasor bulunamadi: " << project.name << std::endl;
     }
-#else
-    (void)project;
-#endif
 }
 
 // =====================================================================
@@ -827,6 +824,12 @@ void LeftPanel::loadWorkspace() {
 
     std::vector<Kdata::ProjectData> savedProjects =
         Kivilcim::KvlcmSerializer::loadLibrary(Kui::AppPaths::libraryFile());
+    // Eski sürümler yolları ANSI (sistem kod sayfası) yazıyordu; bellekte yollar hep UTF-8.
+    // Kütüphane bir sonraki kayıtta UTF-8 yazılır.
+    for (Kdata::ProjectData& project : savedProjects) {
+        project.imagePath = Kui::FileDialogs::systemToUtf8(project.imagePath);
+        project.kvlcmDir = Kui::FileDialogs::systemToUtf8(project.kvlcmDir);
+    }
 
     for (auto it = savedProjects.rbegin(); it != savedProjects.rend(); ++it) {
         Kdata::ProjectData& project = *it;

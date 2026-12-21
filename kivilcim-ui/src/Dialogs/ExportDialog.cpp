@@ -29,8 +29,8 @@ std::string defaultExportFolder(const Kdata::ProjectData& project) {
         if (std::filesystem::is_directory(pictures, error)) return FileDialogs::toUtf8(pictures);
     }
 #endif
-    return FileDialogs::toUtf8(project.kvlcmDir.empty() ? std::filesystem::path(AppPaths::defaultProjectsDirectory())
-                                                        : std::filesystem::path(project.kvlcmDir));
+    return FileDialogs::toUtf8(project.kvlcmDir.empty() ? FileDialogs::fromUtf8(AppPaths::defaultProjectsDirectory())
+                                                        : FileDialogs::fromUtf8(project.kvlcmDir));
 }
 
 // Kırpma uygulanmış proje boyutu.

@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace Kui {
 
@@ -19,12 +20,17 @@ namespace Kui {
         // kaydetmede uzantı yoksa eklenir. İptal: boş.
         static std::string openFile(const std::string& initialFolderUtf8, const char* title,
                                     const char* filterName, const char* extension);
+        // Birden çok uzantılı tek süzgeç (ör. "Görseller", {".png", ".jpg", ...}).
+        static std::string openFile(const std::string& initialFolderUtf8, const char* title,
+                                    const char* filterName, const std::vector<std::string>& extensions);
         static std::string saveFile(const std::string& initialPathUtf8, const char* title,
                                     const char* filterName, const char* extension);
 
         // Dosyayı Gezgin'de seçili gösterir (yoksa klasörünü açar).
         static void revealInExplorer(const std::string& pathUtf8);
 
+        // UTF-8 metni yola çevirir. Geçerli UTF-8 değilse (eski sürümlerin ANSI kaydı) sistem kod
+        // sayfasıyla yorumlanır.
         static std::filesystem::path fromUtf8(const std::string& utf8);
 
         // Eski ANSI pencerelerden (GetOpenFileNameA, SHBrowseForFolderA) gelen yollar

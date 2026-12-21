@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_PERSISTENCE_THUMBNAILCACHE_H
 
 #include "Persistence/AppPaths.h"
+#include "Persistence/FileDialogs.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -92,9 +93,10 @@ namespace Kui {
         // Görsel bulunamazsa boş yol döner.
         static std::filesystem::path cacheFile(const std::string& imagePath) {
             std::error_code error;
-            const auto fileSize = std::filesystem::file_size(imagePath, error);
+            const std::filesystem::path source = FileDialogs::fromUtf8(imagePath);
+            const auto fileSize = std::filesystem::file_size(source, error);
             if (error) return {};
-            const auto writeTime = std::filesystem::last_write_time(imagePath, error);
+            const auto writeTime = std::filesystem::last_write_time(source, error);
             if (error) return {};
 
             const std::string identity = imagePath + "|" + std::to_string(fileSize) + "|" +

@@ -54,6 +54,7 @@ private:
 
     std::string untitledName;
     std::string projectSavePath;
+    std::string lastImageFolder;      // görsel seçicinin son açıldığı klasör (UTF-8)
     bool focusNameRequested = false;
 
 
