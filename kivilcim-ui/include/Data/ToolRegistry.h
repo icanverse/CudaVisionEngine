@@ -24,6 +24,7 @@ namespace UIRegistry {
         Icon icon;
         std::string info;        // açıklama
         bool fromPlugin = false; // yerleşik değil (eklentiden)
+        std::string iconFile;    // eklenti ikonu (UTF-8 mutlak yol); boşsa icon kullanılır
     };
 
     // Baz Bar ve katman paneli (anlık eylemler)

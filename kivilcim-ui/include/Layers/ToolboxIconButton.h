@@ -175,6 +175,34 @@ inline bool toolButton(const char* id, Icon icon, float iconSide, bool selected,
     return pressed;
 }
 
+// Atlas dışı dokuyla (eklenti ikonu) aynı buton; doku 0 ise atlas ikonu kullanılır.
+inline bool toolButton(const char* id, Icon icon, unsigned int customTexture, float iconSide, bool selected,
+                       const char* tooltip = nullptr) {
+    if (customTexture == 0) return toolButton(id, icon, iconSide, selected, tooltip);
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    ImGui::PushStyleColor(ImGuiCol_Button, selected ? palette.accent : ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected ? palette.accentHover : palette.buttonHovered);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, selected ? palette.accentActive : palette.buttonActive);
+    const bool pressed = ImGui::ImageButton(id, (ImTextureID)(intptr_t)customTexture, ImVec2(iconSide, iconSide),
+                                            ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
+                                            selected ? palette.onAccent : palette.iconTint);
+    ImGui::PopStyleColor(3);
+    if (tooltip != nullptr && tooltip[0] != '\0') {
+        ImGui::SetItemTooltip("%s", tooltip);
+    }
+    return pressed;
+}
+
+// Dikey barda iki grup arasına ince yatay çizgi koyar (yükseklik: VERTICAL_SEPARATOR).
+constexpr float VERTICAL_SEPARATOR = 9.0f;
+inline void verticalSeparator(float width) {
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const float y = position.y + (VERTICAL_SEPARATOR - ITEM_SPACING) * 0.5f;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(position.x + 5.0f, y), ImVec2(position.x + width - 5.0f, y),
+                                        Kui::SircaTheme::u32(Kui::SircaTheme::palette().border));
+    ImGui::Dummy(ImVec2(width, VERTICAL_SEPARATOR - ITEM_SPACING));
+}
+
 // Yatay barda sonraki öğeyi aynı satıra, satırın üst kenarına koyar.
 // ImGui farklı FramePadding'li öğeleri (alan / ikon butonu) metin taban çizgisine
 // göre hizalayıp sonraki öğeleri aşağı kaydırdığı için yatay barlarda

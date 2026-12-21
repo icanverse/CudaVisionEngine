@@ -26,7 +26,8 @@ namespace UIRegistry {
     }
 
     // Sağ Araç Paneli: ayar kayıt defterinden üretilir (sıra: yerleşikler, sonra eklentiler).
-    // Yerleşiklerin ikonu atlastan; eklenti ayarları varsayılan ayar ikonunu kullanır.
+    // Yerleşiklerin ikonu atlastan; eklenti ayarları paketin ikonunu (AYAR içindeki IKON, yoksa
+    // eklentinin IKON'u), o da yoksa varsayılan ayar ikonunu kullanır.
     const std::vector<AdjustmentUI_Info>& ToolRegistry::getAdjustmentTools() {
         static const std::map<std::string, Icon> builtinIcons = {
             {Krender::AdjustmentIds::BRIGHTNESS_CONTRAST, Icon::Contrast},
@@ -52,6 +53,7 @@ namespace UIRegistry {
                 info.icon = icon != builtinIcons.end() ? icon->second : Icon::Adjustment;
                 info.info = definition->descriptionTr;
                 info.fromPlugin = !definition->isBuiltin();
+                info.iconFile = definition->iconFile;
                 adjustmentTools.push_back(std::move(info));
             }
             builtFrom = definitions.size();

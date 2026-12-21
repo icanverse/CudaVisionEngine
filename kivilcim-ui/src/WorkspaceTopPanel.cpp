@@ -5,6 +5,7 @@
 #include "Processing/LayerAdjustments.h"
 #include "Data/ToolRegistry.h"
 #include "Plugin/ContentRegistry.h"
+#include "PreferencesPanel.h"
 
 #include <iostream>
 #include "Persistence/AppPaths.h"
@@ -327,6 +328,11 @@ bool WorkspaceTopPanel::render(
                 }
                 ImGui::EndMenu();
             }
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Eklentileri yönet...")) {
+            Kivilcim::UI::PreferencesPanel::requestTab(Kivilcim::UI::PreferencesPanel::PLUGINS_TAB);
+            state->showPreferences = true;
         }
         if (!canAdjust) {
             ImGui::Separator();

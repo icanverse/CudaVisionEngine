@@ -1,4 +1,5 @@
 #include "Layers/QuickInspectorToolbox.h"
+#include "Plugins/PluginIcons.h"
 #include "Layers/QuickContextToolbox.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
@@ -20,11 +21,16 @@
 namespace {
 
 // Başlık satırı: ikon + ad, altında açıklama.
-void toolHeading(Icon icon, const std::string& title, const std::string& info) {
+void toolHeading(Icon icon, const std::string& title, const std::string& info, unsigned int customTexture = 0) {
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
     const float iconSide = 22.0f;
 
-    ToolboxUI::iconImage(icon, ImVec2(iconSide, iconSide), palette.accent);
+    if (customTexture != 0) {
+        ImGui::ImageWithBg((ImTextureID)(intptr_t)customTexture, ImVec2(iconSide, iconSide), ImVec2(0.0f, 0.0f),
+                           ImVec2(1.0f, 1.0f), ImVec4(0.0f, 0.0f, 0.0f, 0.0f), palette.accent);
+    } else {
+        ToolboxUI::iconImage(icon, ImVec2(iconSide, iconSide), palette.accent);
+    }
     ImGui::SameLine(0.0f, 10.0f);
 
     Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
@@ -228,7 +234,7 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
     const std::string activeAdjustment = state->tools.activeAdjustment;
 
     if (const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(activeAdjustment)) {
-        toolHeading(info->icon, info->tooltip, info->info);
+        toolHeading(info->icon, info->tooltip, info->info, Kui::PluginIcons::texture(info->iconFile));
     }
 
     // Ayar seçili katmanın alt öğesidir; kaydırıcılar onu düzenler.

@@ -10,6 +10,7 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <system_error>
 
@@ -24,7 +25,30 @@ struct RegistryState {
     std::map<std::string, ContributionHandler> handlers;
     std::vector<PluginInfo> plugins;
     bool installedLoaded = false;
+    std::set<std::string> switchedOff;   // eklenti_durumu.kvlcm'den
+    bool switchedOffLoaded = false;
 };
+
+constexpr const char* STATE_HEADER = "KVLCM_EKLENTI_DURUM";
+
+// Kapalı eklenti listesini bir kez okur (kilit tutulurken çağrılır).
+void loadSwitchedOff(RegistryState& registry) {
+    if (registry.switchedOffLoaded) return;
+    registry.switchedOffLoaded = true;
+    std::ifstream file(PluginRegistry::stateFile(), std::ios::binary);
+    if (!file) return;
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    std::vector<KvlcmLine> lines;
+    std::string error;
+    if (!parseKvlcmLines(buffer.str(), lines, error) || lines.empty() || lines.front().tokens.front() != STATE_HEADER) {
+        std::cerr << "[Eklenti] Durum dosyası okunamadı, yok sayıldı: " << error << "\n";
+        return;
+    }
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        if (lines[i].tokens.size() == 2 && lines[i].tokens[0] == "KAPALI") registry.switchedOff.insert(lines[i].tokens[1]);
+    }
+}
 
 RegistryState& state() {
     static RegistryState instance;
@@ -150,6 +174,13 @@ bool loadPlugin(PluginInfo info) {
     {
         std::lock_guard lock(registry.mutex);
         handlers = registry.handlers;
+        loadSwitchedOff(registry);
+        if (info.status == Status::ACTIVE && info.origin != Origin::BUILTIN &&
+            registry.switchedOff.count(info.manifest.id) > 0) {
+            info.status = Status::DISABLED;
+            info.switchedOff = true;
+            info.message = "kapalı (kullanıcı kapattı)";
+        }
         if (info.status == Status::ACTIVE) {
             for (const PluginInfo& other : registry.plugins) {
                 if (other.manifest.id == info.manifest.id) {
@@ -230,30 +261,135 @@ bool PluginRegistry::validatePackage(const fs::path& folder, Manifest& manifest,
     return Manifest::parse(text, manifest, error);
 }
 
-int PluginRegistry::loadFolder(const fs::path& root, Origin origin) {
+bool PluginRegistry::loadPackage(const fs::path& folder, Origin origin) {
     ensureCoreHandlers();
-    std::error_code code;
-    if (!fs::is_directory(root, code)) return 0;
+    PluginInfo info;
+    info.folder = folder;
+    info.origin = origin;
+    std::string error;
+    if (!validatePackage(folder, info.manifest, error)) {
+        info.status = Status::FAILED;
+        info.message = "manifest: " + error;
+    }
+    return loadPlugin(std::move(info));
+}
 
+namespace {
+
+// Kökün paket klasörleri, ada göre sıralı. Nokta ile başlayanlar (kurulum ara klasörleri) atlanır.
+std::vector<fs::path> packageFolders(const fs::path& root) {
     std::vector<fs::path> folders;
+    std::error_code code;
+    if (!fs::is_directory(root, code)) return folders;
     for (fs::directory_iterator it(root, code), end; !code && it != end; it.increment(code)) {
+        const std::u8string name = it->path().filename().u8string();
+        if (!name.empty() && name.front() == u8'.') continue;
         if (it->is_directory(code) && fs::is_regular_file(it->path() / MANIFEST_FILE, code)) folders.push_back(it->path());
     }
     std::sort(folders.begin(), folders.end());
+    return folders;
+}
 
+bool sameFolder(const fs::path& a, const fs::path& b) {
+    std::error_code code;
+    return fs::equivalent(a, b, code) && !code;
+}
+
+} // namespace
+
+int PluginRegistry::loadFolder(const fs::path& root, Origin origin) {
     int loaded = 0;
-    for (const fs::path& folder : folders) {
-        PluginInfo info;
-        info.folder = folder;
-        info.origin = origin;
-        std::string error;
-        if (!validatePackage(folder, info.manifest, error)) {
-            info.status = Status::FAILED;
-            info.message = "manifest: " + error;
-        }
-        if (loadPlugin(std::move(info))) ++loaded;
+    for (const fs::path& folder : packageFolders(root)) {
+        if (loadPackage(folder, origin)) ++loaded;
     }
     return loaded;
+}
+
+int PluginRegistry::rescan() {
+    loadInstalled();
+    const std::vector<PluginInfo> known = plugins();
+    int loaded = 0;
+    for (const auto& [root, origin] : {std::pair{programFolder(), Origin::PROGRAM}, std::pair{userFolder(), Origin::USER}}) {
+        for (const fs::path& folder : packageFolders(root)) {
+            const bool isKnown = std::any_of(known.begin(), known.end(), [&](const PluginInfo& plugin) {
+                return !plugin.folder.empty() && sameFolder(plugin.folder, folder);
+            });
+            if (!isKnown && loadPackage(folder, origin)) ++loaded;
+        }
+    }
+    return loaded;
+}
+
+bool PluginRegistry::isSwitchedOff(const std::string& id) {
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    loadSwitchedOff(registry);
+    return registry.switchedOff.count(id) > 0;
+}
+
+bool PluginRegistry::setSwitchedOff(const std::string& id, bool off, std::string& error) {
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    loadSwitchedOff(registry);
+    for (const PluginInfo& plugin : registry.plugins) {
+        if (plugin.manifest.id == id && plugin.origin == Origin::BUILTIN) {
+            error = "yerleşik eklenti kapatılamaz";
+            return false;
+        }
+    }
+    std::set<std::string> next = registry.switchedOff;
+    if (off) next.insert(id);
+    else next.erase(id);
+
+    const fs::path file = stateFile();
+    if (file.empty()) {
+        error = "kullanıcı klasörü bulunamadı";
+        return false;
+    }
+    std::error_code code;
+    fs::create_directories(file.parent_path(), code);
+    const fs::path temporary = file.parent_path() / (file.filename().u8string() + u8".yaziliyor");
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            error = "durum dosyası yazılamadı: " + utf8(temporary);
+            return false;
+        }
+        out << STATE_HEADER << " 1\n# Kapalı eklentiler (Sırça yazar; elle de düzenlenebilir)\n";
+        for (const std::string& entry : next) out << "KAPALI " << quoteKvlcm(entry) << "\n";
+        if (!out) {
+            error = "durum dosyası yazılamadı: " + utf8(temporary);
+            return false;
+        }
+    }
+    fs::rename(temporary, file, code);
+    if (code) {
+        error = "durum dosyası yazılamadı: " + code.message();
+        return false;
+    }
+    registry.switchedOff = std::move(next);
+    return true;
+}
+
+void PluginRegistry::markRemoved(const std::string& id) {
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    for (PluginInfo& plugin : registry.plugins) {
+        if (plugin.manifest.id == id && plugin.origin == Origin::USER) plugin.removed = true;
+    }
+}
+
+void PluginRegistry::markUpdatePending(const std::string& id) {
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    for (PluginInfo& plugin : registry.plugins) {
+        if (plugin.manifest.id == id) plugin.updatePending = true;
+    }
+}
+
+fs::path PluginRegistry::stateFile() {
+    const fs::path folder = userFolder();
+    return folder.empty() ? fs::path() : folder / "eklenti_durumu.kvlcm";
 }
 
 void PluginRegistry::loadInstalled() {

@@ -3,6 +3,9 @@
 //   KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]
 //   KivilcimHeadless --eklentiler               kurulu eklentileri ve ayarları listeler
 //   KivilcimHeadless --eklenti-ozet <klasör>    paketi doğrular, manifestin OZET satırını yazar
+//   KivilcimHeadless --eklenti-kur <klasör|zip> kullanıcı eklentisi olarak kurar
+//   KivilcimHeadless --eklenti-kaldir <kimlik>  kullanıcı eklentisini çöp kutusuna taşır
+//   KivilcimHeadless --eklenti-kapat <kimlik>   açılışta yüklenmesin (--eklenti-ac geri alır)
 //
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
@@ -13,6 +16,7 @@
 #include "Cuda/GpuCheck.h"
 #include "Headless/ScriptRunner.h"
 #include "Plugin/ContentRegistry.h"
+#include "Plugin/PluginInstaller.h"
 #include "Plugin/PluginRegistry.h"
 #include "Plugin/Sha256.h"
 #include "Render/AdjustmentPreset.h"
@@ -117,6 +121,24 @@ int listPlugins() {
     return 0;
 }
 
+// Eklenti yönetimi komutları (GPU gerekmez). Kaynağı bekleyen komut eksikse 2.
+int managePlugin(const std::string& command, const std::string& value) {
+    Krender::loadPlugins();
+    Kplugin::InstallResult result;
+    if (command == "--eklenti-kur") {
+        result = Kplugin::PluginInstaller::installFrom(std::filesystem::path(std::u8string(value.begin(), value.end())));
+    } else if (command == "--eklenti-kaldir") {
+        result = Kplugin::PluginInstaller::uninstall(value);
+    } else {
+        const bool off = command == "--eklenti-kapat";
+        std::string error;
+        result.ok = Kplugin::PluginRegistry::setSwitchedOff(value, off, error);
+        result.message = result.ok ? value + (off ? " kapatıldı" : " açıldı") + " (yeniden başlatınca geçerli)" : error;
+    }
+    (result.ok ? std::cout : std::cerr) << (result.ok ? "" : "Hata: ") << result.message << "\n";
+    return result.ok ? 0 : 2;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -140,6 +162,14 @@ int main(int argc, char** argv) {
             }
             return printDigest(arguments[i + 1]);
         }
+        else if (argument == "--eklenti-kur" || argument == "--eklenti-kaldir" || argument == "--eklenti-kapat" ||
+                 argument == "--eklenti-ac") {
+            if (i + 1 >= arguments.size()) {
+                std::cerr << argument << (argument == "--eklenti-kur" ? " bir klasör ya da .zip bekler.\n" : " bir eklenti kimliği bekler.\n");
+                return 2;
+            }
+            return managePlugin(argument, arguments[i + 1]);
+        }
         else if (argument == "--eklentiler") listOnly = true;
         else if (argument == "--gpu") {
             const std::string value = i + 1 < arguments.size() ? arguments[++i] : "";
@@ -156,7 +186,9 @@ int main(int argc, char** argv) {
     if ((script.empty() && !listOnly) || help) {
         std::cout << "Kullanim: KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]\n"
                      "          KivilcimHeadless --eklentiler\n"
-                     "          KivilcimHeadless --eklenti-ozet <paket klasoru>\n";
+                     "          KivilcimHeadless --eklenti-ozet <paket klasoru>\n"
+                     "          KivilcimHeadless --eklenti-kur <klasor|zip>\n"
+                     "          KivilcimHeadless --eklenti-kaldir|--eklenti-kapat|--eklenti-ac <kimlik>\n";
         return 2;
     }
 

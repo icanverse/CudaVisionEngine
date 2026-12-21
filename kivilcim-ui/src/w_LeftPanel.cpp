@@ -20,6 +20,7 @@
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
 #include "Persistence/ThumbnailCache.h"
+#include "Plugins/PluginManagerView.h"
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/SircaTheme.h"
 
@@ -248,9 +249,13 @@ void LeftPanel::render(float displayWidth, float displayHeight) {
     renderToolbar();
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
 
-    ImGui::BeginChild("##LibraryGrid", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    renderGrid();
-    ImGui::EndChild();
+    if (showPlugins) {
+        Kui::PluginManagerView::instance().render(true);
+    } else {
+        ImGui::BeginChild("##LibraryGrid", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        renderGrid();
+        ImGui::EndChild();
+    }
 
     renderPopups();
 
@@ -327,14 +332,50 @@ void LeftPanel::renderHero() {
     ImGui::Dummy(ImVec2(heroWidth, 0.0f));
 }
 
+// Başlık yerine tıklanabilir sekmeler: seçili olan başlık renginde, diğeri soluk.
+bool LeftPanel::renderSectionTabs() {
+    bool changed = false;
+    const auto tab = [&](const char* label, bool active, const char* id) {
+        SircaTheme::pushFont(FontRole::TITLE);
+        const ImVec2 size = ImGui::CalcTextSize(label);
+        const ImVec2 position = ImGui::GetCursorScreenPos();
+        const bool pressed = ImGui::InvisibleButton(id, size);
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::GetWindowDrawList()->AddText(position, col(active ? pal().text : hovered ? pal().textMuted : pal().textFaint), label);
+        if (active) {
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(position.x, position.y + size.y + 3.0f),
+                                                ImVec2(position.x + size.x, position.y + size.y + 3.0f), col(pal().accent), 2.0f);
+        }
+        if (hovered && !active) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        SircaTheme::popFont();
+        return pressed && !active;
+    };
+    if (tab(showTrash ? "Çöp kutusu" : "Kütüphane", !showPlugins, "##TabLibrary")) {
+        showPlugins = false;
+        changed = true;
+    }
+    ImGui::SameLine(0.0f, 18.0f);
+    if (tab("Eklentiler", showPlugins, "##TabPlugins")) {
+        showPlugins = true;
+        changed = true;
+    }
+    return changed;
+}
+
 void LeftPanel::renderToolbar() {
     const int libraryCount = static_cast<int>(projectStack.size()) - trashCount();
 
-    SircaTheme::pushFont(FontRole::TITLE);
-    ImGui::TextUnformatted(showTrash ? "Çöp kutusu" : "Kütüphane");
-    SircaTheme::popFont();
+    renderSectionTabs();
     ImGui::SameLine(0.0f, 12.0f);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
+    if (showPlugins) {
+        Kui::PluginManagerView& plugins = Kui::PluginManagerView::instance();
+        ImGui::TextColored(pal().textMuted, "%d eklenti", plugins.pluginCount());
+        ImGui::SameLine(0.0f, 24.0f);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 7.0f);
+        plugins.renderActions();
+        return;
+    }
     ImGui::TextColored(pal().textMuted, "%d proje", showTrash ? trashCount() : libraryCount);
 
     // Sag tarafa yaslanan kontroller

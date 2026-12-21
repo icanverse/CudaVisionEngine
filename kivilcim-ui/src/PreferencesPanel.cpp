@@ -6,6 +6,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
+#include "Plugins/PluginManagerView.h"
 #include "Theme/SircaTheme.h"
 
 #include <cfloat>
@@ -57,7 +58,15 @@ namespace Kivilcim {
         PreferencesPanel::PreferencesPanel() = default;
         PreferencesPanel::~PreferencesPanel() = default;
 
+        void PreferencesPanel::requestTab(int tab) {
+            requestedTab = tab;
+        }
+
         void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs, ImGuiID hostViewportId) {
+            if (isOpen && requestedTab >= 0) {
+                activeTab = requestedTab;
+                requestedTab = -1;
+            }
             if (!isOpen) {
                 wasOpen = false;
                 return;
@@ -136,8 +145,8 @@ namespace Kivilcim {
                 isOpen = false;
             }
 
-            static const char* const tabs[] = {"Merhaba", "Genel", "Performans", "Konumlar"};
-            Kui::DialogFrame::segmented("##PreferencesTabs", &activeTab, tabs, 4);
+            static const char* const tabs[] = {"Merhaba", "Genel", "Performans", "Konumlar", "Eklentiler"};
+            Kui::DialogFrame::segmented("##PreferencesTabs", &activeTab, tabs, 5);
 
             // ==========================================
             // 2. SEKMELİ YAPI
@@ -355,6 +364,17 @@ namespace Kivilcim {
                     const std::string dataDirectory = Kui::AppPaths::utf8(Kui::AppPaths::dataDirectory());
                     hintText(dataDirectory.c_str());
 
+                }
+
+                // ------------------------------------------
+                // SEKME 4: EKLENTİLER (karşılama ekranındakiyle aynı görünüm)
+                // ------------------------------------------
+                if (activeTab == PLUGINS_TAB) {
+                    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+                    Kui::PluginManagerView& plugins = Kui::PluginManagerView::instance();
+                    plugins.renderActions();
+                    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+                    plugins.render(ImGui::GetContentRegionAvail().x > 700.0f);
                 }
 
             }

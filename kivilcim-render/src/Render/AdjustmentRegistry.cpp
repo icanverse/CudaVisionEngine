@@ -233,6 +233,13 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
     if (args.size() > 2) definition.nameEn = args[2];
     definition.pluginId = plugin.manifest.id;
 
+    // Paket içi dosyanın UTF-8 mutlak yolu (arayüz ikonu dokuya yükler).
+    const auto packageFile = [&](const std::string& relative) {
+        const std::u8string text = plugin.file(relative).u8string();
+        return std::string(text.begin(), text.end());
+    };
+    if (!plugin.manifest.icon.empty() && !plugin.folder.empty()) definition.iconFile = packageFile(plugin.manifest.icon);
+
     std::string builtinName;
     std::string sourcePath;
     std::string entry;
@@ -260,8 +267,14 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
             sourcePath = line.tokens[1];
         } else if (word == "GIRIS" && count == 2) {
             entry = line.tokens[1];
+        } else if (word == "IKON" && count == 2) {
+            if (!Kplugin::isSafeRelativePath(line.tokens[1]) || plugin.folder.empty()) {
+                error = where + "IKON paketin içinde ve göreli olmalı: " + line.tokens[1];
+                return false;
+            }
+            definition.iconFile = packageFile(line.tokens[1]);
         } else {
-            error = where + "AYAR bloğunda beklenmeyen satır '" + word + "' (ACIKLAMA, PARAMETRE, KAYNAK, GIRIS)";
+            error = where + "AYAR bloğunda beklenmeyen satır '" + word + "' (ACIKLAMA, PARAMETRE, KAYNAK, GIRIS, IKON)";
             return false;
         }
     }

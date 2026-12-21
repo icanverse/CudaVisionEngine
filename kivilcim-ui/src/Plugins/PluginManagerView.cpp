@@ -1,0 +1,524 @@
+#include "Plugins/PluginManagerView.h"
+
+#include "Dialogs/DialogFrame.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Persistence/FileDialogs.h"
+#include "Plugin/ContentRegistry.h"
+#include "Plugins/PluginIcons.h"
+#include "Render/AdjustmentRegistry.h"
+#include "Theme/SircaTheme.h"
+#include "Theme/SircaWidgets.h"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <system_error>
+
+namespace Kui {
+
+namespace {
+
+using Kplugin::Origin;
+using Kplugin::PluginInfo;
+using Kplugin::PluginRegistry;
+using Kplugin::Status;
+
+constexpr float ROW_HEIGHT = 54.0f;
+constexpr float ROW_ICON = 28.0f;
+constexpr float ROW_ROUNDING = 8.0f;
+constexpr float DETAIL_WIDTH = 360.0f;
+constexpr double STATUS_SECONDS = 6.0;
+
+const ThemePalette& pal() {
+    return SircaTheme::palette();
+}
+
+ImU32 col(const ImVec4& color) {
+    return SircaTheme::u32(color);
+}
+
+std::string utf8(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+std::string lowerAscii(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return text;
+}
+
+ImVec4 statusColor(const PluginInfo& plugin) {
+    switch (plugin.status) {
+        case Status::ACTIVE:   return pal().accent;
+        case Status::DISABLED: return pal().textMuted;
+        case Status::FAILED:   return pal().danger;
+    }
+    return pal().textMuted;
+}
+
+// Yeniden başlatınca ne olacak (boş: değişiklik yok).
+std::string pendingNote(const PluginInfo& plugin) {
+    if (plugin.removed) return "Yeniden başlatınca kaldırılacak";
+    if (plugin.updatePending) return "Yeniden başlatınca güncellenecek";
+    if (plugin.origin == Origin::BUILTIN) return {};
+    const bool off = PluginRegistry::isSwitchedOff(plugin.manifest.id);
+    if (off && !plugin.switchedOff && plugin.status == Status::ACTIVE) return "Yeniden başlatınca kapanacak";
+    if (!off && plugin.switchedOff) return "Yeniden başlatınca açılacak";
+    return {};
+}
+
+const char* contentKindName(const std::string& kind) {
+    if (kind == Kplugin::ContentKinds::PRESET) return "Ön ayar";
+    if (kind == Kplugin::ContentKinds::LUT) return "LUT";
+    if (kind == "betik") return "Betik";
+    if (kind == "materyal") return "Materyal";
+    if (kind == "firca") return "Fırça ucu";
+    return "İçerik";
+}
+
+// Ayrıntı kartında etiket + değer satırı.
+void field(const char* label, const std::string& value) {
+    ImGui::PushStyleColor(ImGuiCol_Text, pal().textMuted);
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    ImGui::SameLine(110.0f);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(value.empty() ? "-" : value.c_str());
+    ImGui::PopTextWrapPos();
+}
+
+bool textButton(const char* id, Icon icon, const char* label) {
+    const float iconSize = 15.0f;
+    const std::string full = std::string("      ") + label + "##" + id;
+    const ImVec2 size(ImGui::CalcTextSize(full.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f,
+                      ImGui::GetFrameHeight());
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+    const bool pressed = ImGui::Button(full.c_str(), size);
+    ImGui::PopStyleVar();
+    const ImVec2 position = ImGui::GetItemRectMin();   // satır hizasından sonra düğmenin gerçek yeri
+    const ImVec2 iconMin(position.x + 9.0f, position.y + (size.y - iconSize) * 0.5f);
+    ToolboxUI::drawIcon(ImGui::GetWindowDrawList(), icon, iconMin, ImVec2(iconMin.x + iconSize, iconMin.y + iconSize),
+                        col(pal().iconTint));
+    return pressed;
+}
+
+} // namespace
+
+PluginManagerView& PluginManagerView::instance() {
+    static PluginManagerView view;
+    return view;
+}
+
+int PluginManagerView::pluginCount() const {
+    return static_cast<int>(plugins.size());
+}
+
+bool PluginManagerView::restartNeeded() const {
+    return std::any_of(plugins.begin(), plugins.end(), [](const PluginInfo& plugin) { return !pendingNote(plugin).empty(); });
+}
+
+void PluginManagerView::refresh() {
+    plugins = PluginRegistry::plugins();
+}
+
+void PluginManagerView::showStatus(const std::string& text, bool error) {
+    statusText = text;
+    statusError = error;
+    statusUntil = ImGui::GetTime() + STATUS_SECONDS;
+}
+
+const PluginInfo* PluginManagerView::selected() const {
+    for (const PluginInfo& plugin : plugins) {
+        if (plugin.manifest.id == selectedId && utf8(plugin.folder) == selectedFolder) return &plugin;
+    }
+    return nullptr;
+}
+
+void PluginManagerView::beginInstall(const std::string& sourceUtf8) {
+    if (sourceUtf8.empty()) return;   // iptal
+    Kplugin::PluginInstaller::discard(preview);
+    preview = Kplugin::PluginInstaller::inspect(FileDialogs::fromUtf8(sourceUtf8));
+    if (!preview.valid) {
+        showStatus("Kurulamadı: " + preview.error, true);
+        Kplugin::PluginInstaller::discard(preview);
+        return;
+    }
+    installRequested = true;
+}
+
+// ---------------------------------------------------------------- araç çubuğu
+void PluginManagerView::renderActions() {
+    refresh();
+    // Tüm öğeler aynı üst kenarda (ImGui SameLine metin taban çizgisine göre kaydırabiliyor).
+    const float rowY = ImGui::GetCursorPosY();
+    const auto next = [rowY](float spacing) {
+        ImGui::SameLine(0.0f, spacing);
+        ImGui::SetCursorPosY(rowY);
+    };
+    if (textButton("PluginInstallFolder", Icon::Folder, "Klasörden kur")) {
+        beginInstall(FileDialogs::pickFolder("", "Eklenti klasörünü seç"));
+    }
+    ImGui::SetItemTooltip("İçinde eklenti.kvlcm-eklenti olan bir klasör");
+    next(8.0f);
+    if (textButton("PluginInstallZip", Icon::Import, "Zip'ten kur")) {
+        beginInstall(FileDialogs::openFile("", "Eklenti arşivini seç", "Eklenti arşivi", ".zip"));
+    }
+    next(8.0f);
+    if (textButton("PluginOpenFolder", Icon::Open, "Eklenti klasörü")) {
+        const std::filesystem::path folder = PluginRegistry::userFolder();
+        std::error_code code;
+        std::filesystem::create_directories(folder, code);
+        FileDialogs::revealInExplorer(utf8(folder));
+    }
+    ImGui::SetItemTooltip("%s", utf8(PluginRegistry::userFolder()).c_str());
+    next(8.0f);
+    if (textButton("PluginRescan", Icon::Refresh, "Yeniden tara")) {
+        const int loaded = PluginRegistry::rescan();
+        refresh();
+        showStatus(loaded > 0 ? std::to_string(loaded) + " yeni eklenti yüklendi" : "Yeni eklenti bulunamadı", false);
+    }
+    ImGui::SetItemTooltip("Eklenti klasörlerine elle eklenen paketleri yükler");
+    next(12.0f);
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::InputTextWithHint("##PluginSearch", "Eklentilerde ara", search, IM_ARRAYSIZE(search));
+}
+
+// ---------------------------------------------------------------- liste ve ayrıntı
+void PluginManagerView::render(bool wide) {
+    refresh();
+    hostViewport = ImGui::GetWindowViewport()->ID;
+    if (selected() == nullptr && !plugins.empty()) {
+        selectedId = plugins.front().manifest.id;
+        selectedFolder = utf8(plugins.front().folder);
+    }
+
+    renderStatus();
+
+    const ImVec2 available = ImGui::GetContentRegionAvail();
+    if (wide) {
+        const float detailWidth = std::min(DETAIL_WIDTH, available.x * 0.45f);
+        renderList(available.x - detailWidth - 16.0f, available.y);
+        ImGui::SameLine(0.0f, 16.0f);
+        ImGui::BeginChild("##PluginDetail", ImVec2(detailWidth, available.y), ImGuiChildFlags_Borders);
+        if (const PluginInfo* plugin = selected()) renderDetail(*plugin);
+        ImGui::EndChild();
+    } else {
+        const float listHeight = std::max(140.0f, available.y * 0.45f);
+        renderList(available.x, listHeight);
+        ImGui::Dummy(ImVec2(0.0f, 8.0f));
+        ImGui::BeginChild("##PluginDetail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+        if (const PluginInfo* plugin = selected()) renderDetail(*plugin);
+        ImGui::EndChild();
+    }
+
+    renderPopups();
+}
+
+// İleti satırı yüksekliği sabittir: ileti gelip gidince liste kaymasın (tıklama yanlış satıra düşmesin).
+void PluginManagerView::renderStatus() {
+    const bool hasStatus = !statusText.empty() && ImGui::GetTime() < statusUntil;
+    const char* text = hasStatus ? statusText.c_str()
+                       : restartNeeded() ? "Bazı değişiklikler Sırça yeniden başlatılınca geçerli olacak." : "";
+    const ImVec4 color = hasStatus ? (statusError ? pal().danger : pal().accent) : pal().textMuted;
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float height = ImGui::GetTextLineHeight() + 6.0f;
+    ImGui::PushClipRect(start, ImVec2(start.x + width, start.y + height), true);
+    ImGui::GetWindowDrawList()->AddText(ImVec2(start.x, start.y + 1.0f), col(color), text);
+    ImGui::PopClipRect();
+    ImGui::Dummy(ImVec2(width, height));
+    if (hasStatus && ImGui::IsItemHovered() && ImGui::CalcTextSize(text).x > width) ImGui::SetTooltip("%s", text);
+}
+
+void PluginManagerView::renderList(float width, float height) {
+    ImGui::BeginChild("##PluginList", ImVec2(width, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    const std::string query = lowerAscii(search);
+    int shown = 0;
+    for (const PluginInfo& plugin : plugins) {
+        if (!query.empty()) {
+            const std::string haystack = lowerAscii(plugin.manifest.nameTr + " " + plugin.manifest.nameEn + " " +
+                                                    plugin.manifest.id + " " + plugin.manifest.publisher);
+            if (haystack.find(query) == std::string::npos) continue;
+        }
+        renderRow(plugin, ImGui::GetContentRegionAvail().x);
+        ++shown;
+    }
+    if (shown == 0) {
+        ImGui::Dummy(ImVec2(0.0f, 12.0f));
+        ImGui::TextColored(pal().textMuted, "%s", plugins.empty() ? "Kurulu eklenti yok." : "Aramayla eşleşen eklenti yok.");
+    }
+    ImGui::EndChild();
+}
+
+void PluginManagerView::renderRow(const PluginInfo& plugin, float width) {
+    const std::string folder = utf8(plugin.folder);
+    const bool isSelected = plugin.manifest.id == selectedId && folder == selectedFolder;
+    ImGui::PushID((plugin.manifest.id + "|" + folder).c_str());
+
+    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+    const ImVec2 rowMax(rowMin.x + width, rowMin.y + ROW_HEIGHT);
+    ImGui::SetNextItemAllowOverlap();
+    if (ImGui::InvisibleButton("##Row", ImVec2(width, ROW_HEIGHT))) {
+        selectedId = plugin.manifest.id;
+        selectedFolder = folder;
+    }
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(rowMin, rowMax,
+                            col(isSelected ? pal().surfaceSelected : hovered ? pal().surfaceHover : pal().surface),
+                            ROW_ROUNDING);
+    if (isSelected) drawList->AddRect(rowMin, rowMax, col(pal().accent), ROW_ROUNDING);
+
+    // İkon
+    const ImVec2 iconMin(rowMin.x + 12.0f, rowMin.y + (ROW_HEIGHT - ROW_ICON) * 0.5f);
+    PluginIcons::draw(drawList, PluginIcons::texture(PluginIcons::iconFile(plugin)), PluginIcons::fallback(plugin), iconMin,
+                      ImVec2(iconMin.x + ROW_ICON, iconMin.y + ROW_ICON),
+                      col(plugin.status == Status::ACTIVE ? pal().iconTint : pal().textFaint));
+
+    // Ad + sürüm, altında kademe · kaynak · durum
+    const float textX = iconMin.x + ROW_ICON + 12.0f;
+    const float toggleSpace = 64.0f;
+    const float textWidth = rowMax.x - textX - toggleSpace;
+    ImGui::PushClipRect(ImVec2(textX, rowMin.y), ImVec2(textX + std::max(0.0f, textWidth), rowMax.y), true);
+    SircaTheme::pushFont(FontRole::MEDIUM);
+    const std::string title = plugin.manifest.displayName().empty() ? plugin.manifest.id : plugin.manifest.displayName();
+    drawList->AddText(ImVec2(textX, rowMin.y + 9.0f), col(pal().text), title.c_str());
+    const float titleWidth = ImGui::CalcTextSize(title.c_str()).x;
+    SircaTheme::popFont();
+    SircaTheme::pushFont(FontRole::SMALL);
+    drawList->AddText(ImVec2(textX + titleWidth + 8.0f, rowMin.y + 11.0f), col(pal().textMuted),
+                      plugin.manifest.version.text().c_str());
+
+    const std::string pending = pendingNote(plugin);
+    const std::string meta = std::string(Kplugin::tierName(plugin.manifest.tier)) + "  ·  " + Kplugin::originName(plugin.origin);
+    float x = textX;
+    const float metaY = rowMin.y + ROW_HEIGHT - 22.0f;
+    drawList->AddText(ImVec2(x, metaY), col(pal().textMuted), meta.c_str());
+    x += ImGui::CalcTextSize(meta.c_str()).x;
+    const std::string state = std::string("  ·  ") + (pending.empty() ? Kplugin::statusName(plugin.status) : pending.c_str());
+    drawList->AddText(ImVec2(x, metaY), col(pending.empty() ? statusColor(plugin) : pal().accent), state.c_str());
+    SircaTheme::popFont();
+    ImGui::PopClipRect();
+
+    // Aç/kapat (yerleşik ve kaldırılmış olanlarda yok)
+    if (plugin.origin != Origin::BUILTIN && !plugin.removed) {
+        bool on = !PluginRegistry::isSwitchedOff(plugin.manifest.id);
+        const float toggleHeight = ImGui::GetFrameHeight();
+        ImGui::SetCursorScreenPos(ImVec2(rowMax.x - toggleSpace + 12.0f, rowMin.y + (ROW_HEIGHT - toggleHeight) * 0.5f));
+        if (SircaWidgets::toggle("##Enabled", &on)) {
+            std::string error;
+            if (PluginRegistry::setSwitchedOff(plugin.manifest.id, !on, error)) {
+                // Bu oturumdaki durumuna geri döndüyse bekleyen değişiklik kalmaz.
+                const bool backToCurrent = plugin.switchedOff == !on;
+                showStatus(backToCurrent ? title + ": değişiklik geri alındı"
+                                         : title + (on ? " açılacak" : " kapanacak") + " (yeniden başlatınca)", false);
+            } else {
+                showStatus("Değiştirilemedi: " + error, true);
+            }
+        }
+        ImGui::SetItemTooltip(on ? "Açık: açılışta yüklenir" : "Kapalı: açılışta yüklenmez");
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2(rowMin.x, rowMax.y + 6.0f));
+    ImGui::Dummy(ImVec2(width, 0.0f));
+    ImGui::PopID();
+}
+
+void PluginManagerView::renderDetail(const PluginInfo& plugin) {
+    const Kplugin::Manifest& manifest = plugin.manifest;
+
+    // Başlık: büyük ikon + ad + sürüm
+    const float iconSize = 40.0f;
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    PluginIcons::draw(ImGui::GetWindowDrawList(), PluginIcons::texture(PluginIcons::iconFile(plugin)),
+                      PluginIcons::fallback(plugin), start, ImVec2(start.x + iconSize, start.y + iconSize),
+                      col(pal().iconTint));
+    ImGui::SetCursorScreenPos(ImVec2(start.x + iconSize + 12.0f, start.y));
+    ImGui::BeginGroup();
+    SircaTheme::pushFont(FontRole::TITLE);
+    ImGui::TextUnformatted(manifest.displayName().empty() ? manifest.id.c_str() : manifest.displayName().c_str());
+    SircaTheme::popFont();
+    ImGui::TextColored(pal().textMuted, "%s  ·  %s", manifest.version.text().c_str(),
+                       manifest.publisher.empty() ? "yayıncı belirtilmemiş" : manifest.publisher.c_str());
+    ImGui::EndGroup();
+    ImGui::SetCursorScreenPos(ImVec2(start.x, std::max(ImGui::GetCursorScreenPos().y, start.y + iconSize) + 8.0f));
+
+    if (!manifest.descriptionTr.empty()) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(manifest.descriptionTr.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    }
+
+    // Durum kutusu: hata / devre dışı nedeni, bekleyen değişiklik
+    const std::string pending = pendingNote(plugin);
+    if (plugin.status != Status::ACTIVE || !plugin.message.empty() || !pending.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, plugin.status == Status::FAILED ? pal().danger : pal().textMuted);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::Text("%s%s%s", Kplugin::statusName(plugin.status), plugin.message.empty() ? "" : ": ", plugin.message.c_str());
+        if (!pending.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, pal().accent);
+            ImGui::TextUnformatted(pending.c_str());
+            ImGui::PopStyleColor();
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    }
+
+    DialogFrame::sectionHeader("Bilgiler");
+    field("Kimlik", manifest.id);
+    field("Kademe", std::string(Kplugin::tierName(manifest.tier)) + (manifest.backend.empty() ? "" : " (" + manifest.backend + ")"));
+    field("Kaynak", Kplugin::originName(plugin.origin));
+    field("Motor API", std::to_string(manifest.engineApi));
+    if (plugin.origin != Origin::BUILTIN) {
+        field("Paket özeti", plugin.digestVerified ? "Doğrulandı" : manifest.digest.empty() ? "Yok" : "Doğrulanmadı");
+        field("İmza", manifest.signature.empty() ? "İmzasız" : "Var (doğrulama henüz yok)");
+        field("Klasör", utf8(plugin.folder));
+    }
+
+    // Getirdikleri: etkin eklentide kayıt defterlerinden, değilse manifestten
+    DialogFrame::sectionHeader("Getirdikleri");
+    int contributions = 0;
+    if (plugin.status == Status::ACTIVE) {
+        for (const Krender::AdjustmentDefinition* definition : Krender::AdjustmentRegistry::all()) {
+            if (definition->pluginId != manifest.id) continue;
+            ImGui::BulletText("Ayar: %s (%d parametre)", definition->nameTr.c_str(),
+                              static_cast<int>(definition->parameters.size()));
+            ++contributions;
+        }
+        for (const Kplugin::ContentItem& item : Kplugin::ContentRegistry::all()) {
+            if (item.pluginId != manifest.id) continue;
+            ImGui::BulletText("%s: %s", contentKindName(item.kind), item.nameTr.c_str());
+            ++contributions;
+        }
+    } else {
+        for (const Kplugin::Contribution& contribution : manifest.contributions) {
+            const std::string name = contribution.arguments.size() > 1 ? contribution.arguments[1]
+                                     : contribution.arguments.empty() ? std::string() : contribution.arguments[0];
+            ImGui::BulletText("%s %s", contribution.point == "AYAR" ? "Ayar:" : "İçerik:", name.c_str());
+            ++contributions;
+        }
+    }
+    if (contributions == 0) ImGui::TextColored(pal().textMuted, "Katkı yok");
+
+    // Eylemler
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+    if (!plugin.folder.empty() && textButton("PluginReveal", Icon::Folder, "Klasörde göster")) {
+        FileDialogs::revealInExplorer(utf8(plugin.folder));
+    }
+    if (plugin.origin == Origin::USER && !plugin.removed) {
+        ImGui::SameLine(0.0f, 8.0f);
+        if (DialogFrame::dangerButton("Kaldır##PluginRemove", ImVec2(90.0f, ImGui::GetFrameHeight()))) {
+            uninstallId = manifest.id;
+            uninstallRequested = true;
+        }
+    } else if (plugin.origin != Origin::USER) {
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+        ImGui::TextColored(pal().textMuted, "%s", plugin.origin == Origin::BUILTIN
+                                                       ? "Yerleşik eklenti: kapatılamaz ve kaldırılamaz."
+                                                       : "Programla gelir: kaldırılamaz, kapatılabilir.");
+    }
+}
+
+// ---------------------------------------------------------------- açılır pencereler
+void PluginManagerView::renderPopups() {
+    constexpr const char* INSTALL_ID = "##PluginInstall";
+    constexpr const char* UNINSTALL_ID = "##PluginUninstall";
+
+    if (installRequested) {
+        DialogFrame::open(INSTALL_ID);
+        installRequested = false;
+    }
+    if (DialogFrame::begin(INSTALL_ID, hostViewport, 480.0f)) {
+        const Kplugin::Manifest& manifest = preview.manifest;
+        DialogFrame::header(Icon::Import, preview.installed ? "Eklentiyi güncelle" : "Eklentiyi kur",
+                            "Paket kullanıcı eklenti klasörüne kopyalanır.");
+        SircaTheme::pushFont(FontRole::TITLE);
+        ImGui::TextUnformatted(manifest.displayName().c_str());
+        SircaTheme::popFont();
+        ImGui::TextColored(pal().textMuted, "%s  ·  %s  ·  %s", manifest.id.c_str(), manifest.version.text().c_str(),
+                           manifest.publisher.empty() ? "yayıncı belirtilmemiş" : manifest.publisher.c_str());
+        if (!manifest.descriptionTr.empty()) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(manifest.descriptionTr.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        field("Kademe", Kplugin::tierName(manifest.tier));
+        field("Paket özeti", preview.digestVerified ? "Doğrulandı" : "Yok");
+        if (preview.installed) {
+            field("Kurulu sürüm", preview.installed->manifest.version.text());
+            if (preview.installed->manifest.version > manifest.version) {
+                ImGui::TextColored(pal().danger, "Kurulu sürümden eski bir sürüm kuruluyor.");
+            }
+        }
+        if (!preview.warning.empty()) {
+            ImGui::Dummy(ImVec2(0.0f, 4.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, manifest.tier == Kplugin::Tier::KERNEL ? pal().danger : pal().textMuted);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(preview.warning.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+        }
+
+        bool cancelled = false;
+        const bool confirmed = DialogFrame::footer(preview.installed ? "Yeniden başlatınca yüklenir" : "",
+                                                   preview.installed ? "Güncelle" : "Kur", true, cancelled);
+        if (confirmed) {
+            const std::string installedId = manifest.id;
+            const Kplugin::InstallResult result = Kplugin::PluginInstaller::install(preview);
+            showStatus(result.message, !result.ok);
+            refresh();
+            if (result.ok) {
+                // Yeni (ya da güncellenen) kullanıcı eklentisini seç.
+                for (const PluginInfo& plugin : plugins) {
+                    if (plugin.manifest.id == installedId && plugin.origin == Origin::USER) {
+                        selectedId = installedId;
+                        selectedFolder = utf8(plugin.folder);
+                    }
+                }
+            }
+            ImGui::CloseCurrentPopup();
+        } else if (cancelled) {
+            Kplugin::PluginInstaller::discard(preview);
+            ImGui::CloseCurrentPopup();
+        }
+        DialogFrame::end();
+    }
+
+    if (uninstallRequested) {
+        DialogFrame::open(UNINSTALL_ID);
+        uninstallRequested = false;
+    }
+    if (DialogFrame::begin(UNINSTALL_ID, hostViewport, 460.0f)) {
+        DialogFrame::header(Icon::Delete, "Eklentiyi kaldır", "Klasörü Geri Dönüşüm Kutusu'na taşınır.");
+        std::string name = uninstallId;
+        for (const PluginInfo& plugin : plugins) {
+            if (plugin.manifest.id == uninstallId && plugin.origin == Origin::USER) name = plugin.manifest.displayName();
+        }
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::Text("\"%s\" kaldırılsın mı?", name.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, pal().textMuted);
+        ImGui::TextUnformatted("Ayarları yeniden başlatınca kalkar. Projelerdeki ayarları silinmez: \"eklenti "
+                               "bulunamadı\" olarak korunur, eklenti yeniden kurulunca çalışır.");
+        ImGui::PopStyleColor();
+        ImGui::PopTextWrapPos();
+
+        bool cancelled = false;
+        const bool confirmed = DialogFrame::footer("", "Kaldır", true, cancelled, "Vazgeç", true);
+        if (confirmed) {
+            const Kplugin::InstallResult result = Kplugin::PluginInstaller::uninstall(uninstallId);
+            showStatus(result.message, !result.ok);
+            refresh();
+            ImGui::CloseCurrentPopup();
+        } else if (cancelled) {
+            ImGui::CloseCurrentPopup();
+        }
+        DialogFrame::end();
+    }
+}
+
+} // namespace Kui

@@ -60,6 +60,7 @@ namespace Kplugin {
     //   YAYINCI "Örnek Yayıncı"
     //   OZET <sha256>                       # isteğe bağlı paket özeti (manifest hariç tüm dosyalar)
     //   IMZA <imza>                         # mağaza paketleri için; henüz doğrulanmıyor
+    //   IKON ikon.png                       # isteğe bağlı; beyaz, şeffaf arka planlı (tema rengiyle boyanır)
     //
     //   AYAR film_greni "Film greni" "Film grain"
     //     KAYNAK kernels/film.cu
@@ -81,6 +82,7 @@ namespace Kplugin {
         std::string publisher;
         std::string digest;
         std::string signature;
+        std::string icon;                      // paket içi göreli yol; boş: kademeye göre varsayılan ikon
         std::vector<Contribution> contributions;
 
         [[nodiscard]] const std::string& displayName(bool english = false) const {

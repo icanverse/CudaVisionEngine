@@ -10,6 +10,29 @@ Hatalı bir eklenti uygulamayı çökertmez. Eklenti "hatalı" ya da "devre dı�
 nedeni günlüğe yazılır. `KivilcimHeadless --eklentiler` kurulu eklentileri, ayarları ve
 içerikleri listeler; ön ayarları da okuyup denetler.
 
+## Kurma, kapatma, kaldırma
+
+Arayüzde: karşılama ekranındaki **Eklentiler** sekmesi, Tercihler › Eklentiler ya da çalışma
+alanında Filtreler › Eklentileri yönet.
+
+- **Kurma:** Klasörden ya da zip'ten yapılır. Paket kullanıcı klasörüne `<kimlik>/` adıyla kopyalanır.
+  - Yeni eklenti hemen yüklenir.
+  - Aynı kimliğin yeni sürümü yeniden başlatınca yüklenir.
+- **Kapatma:** Yeniden başlatınca geçerli olur. Tercih kullanıcı klasöründeki
+  `eklenti_durumu.kvlcm` dosyasında saklanır. Yerleşik eklenti kapatılamaz.
+- **Kaldırma:** Yalnızca kullanıcı eklentileri kaldırılabilir. Klasör Geri Dönüşüm Kutusu'na
+  taşınır; ayarlar yeniden başlatınca kalkar.
+- **Yeniden tara:** Klasöre elle kopyalanan paketleri yükler.
+
+Başsız motordan:
+
+```text
+KivilcimHeadless --eklenti-kur <klasör|zip>
+KivilcimHeadless --eklenti-kaldir <kimlik>
+KivilcimHeadless --eklenti-kapat <kimlik>
+KivilcimHeadless --eklenti-ac <kimlik>
+```
+
 ## Kademeler
 
 | KADEME | Ne getirir | Kod çalıştırır mı |
@@ -38,7 +61,11 @@ ARKA_UC cuda
 YAYINCI "Örnek"
 OZET <sha256>                     # isteğe bağlı paket özeti
 IMZA <imza>                       # mağaza paketleri için; henüz doğrulanmıyor
+IKON ikonlar/film.png             # isteğe bağlı eklenti ikonu
 ```
+
+İkonun beyaz ve şeffaf arka planlı bir PNG olması gerekir (64 px önerilir), çünkü Sırça
+ikonu temanın rengiyle boyar. İkon verilmezse kademeye göre varsayılan ikon kullanılır.
 
 ### Ayar (KADEME cekirdek)
 
@@ -47,6 +74,7 @@ AYAR film_greni "Film greni" "Film grain"
   ACIKLAMA "Özellikler panelinde görünen açıklama" "Description"
   KAYNAK kernels/film.cu           # paket içi göreli yol
   GIRIS filmGreni                  # extern "C" __global__ çekirdeğin adı
+  IKON ikonlar/gren.png            # isteğe bağlı; yoksa eklentinin ikonu
   PARAMETRE miktar "Miktar" "Amount" 0 0 1 "%.2f"   # anahtar, ad, nötr, en az, en çok, biçim
 SON
 ```

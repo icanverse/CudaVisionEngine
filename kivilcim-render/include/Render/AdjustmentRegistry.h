@@ -40,6 +40,7 @@ namespace Krender {
         std::string descriptionTr;
         std::string descriptionEn;
         std::string pluginId;     // tanımı getiren eklenti (yerleşikler: kivilcim.yerlesik)
+        std::string iconFile;     // UTF-8 mutlak yol (AYAR içindeki IKON, yoksa eklentinin IKON'u); boş: varsayılan
         std::vector<ParameterDefinition> parameters;
         AdjustmentFunction apply;
 

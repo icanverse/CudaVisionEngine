@@ -1,4 +1,5 @@
 #include "Layers/QuickLayersToolbox.h"
+#include "Plugins/PluginIcons.h"
 #include "Layers/QuickInspectorToolbox.h"
 #include "Layers/WorkspaceLayout.h"
 #include "Layers/ToolboxIconButton.h"
@@ -454,8 +455,8 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
         const ImVec2 iconMin(iconLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - iconSide) * 0.5f);
         const ImVec2 iconMax(iconLeft + iconSide, rowMin.y + (ADJUSTMENT_ROW_HEIGHT + iconSide) * 0.5f);
         const ImVec4 iconColor = info == nullptr ? palette.danger : (adjustment.isVisible ? palette.accent : palette.textFaint);
-        ToolboxUI::drawIcon(drawList, info != nullptr ? info->icon : Icon::Adjustment, iconMin, iconMax,
-                            Kui::SircaTheme::u32(iconColor));
+        Kui::PluginIcons::draw(drawList, info != nullptr ? Kui::PluginIcons::texture(info->iconFile) : 0,
+                               info != nullptr ? info->icon : Icon::Adjustment, iconMin, iconMax, Kui::SircaTheme::u32(iconColor));
         if (info == nullptr && ImGui::IsMouseHoveringRect(iconMin, iconMax)) {
             ImGui::SetTooltip("Bu ayarın eklentisi kurulu değil: etkisiz geçer, değerleri kayıtta korunur.");
         }

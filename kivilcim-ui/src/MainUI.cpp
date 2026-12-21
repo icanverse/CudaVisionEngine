@@ -20,6 +20,7 @@
 #include "Persistence/KvlcmSerializer.h"
 #include "Persistence/FileDialogs.h"
 #include "Export/ImageExporter.h"
+#include "Plugins/PluginIcons.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/ColorProfile.h"
 #include "Platform/DisplayProfile.h"
@@ -167,6 +168,7 @@ MainUI::~MainUI() {
 
     nodeGraphEditor.release();
     Kui::DialogFrame::releaseBackdrop();
+    Kui::PluginIcons::shutdown();
     IconManager::shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();

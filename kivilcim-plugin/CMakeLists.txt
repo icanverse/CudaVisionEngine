@@ -8,7 +8,8 @@ project(kivilcim-plugin LANGUAGES CXX)
 #   arka ucu ve paket özetini denetler, katkıları kayıt defterlerine işler. Katkıların
 #   anlamını bilmez: her genişletme noktası (AYAR, ICERIK, ...) bir işleyiciyle kaydolur
 #   (ör. Krender AYAR'ı ayar kayıt defterine bağlar). Hata veren eklenti uygulamayı
-#   çökertmez; "hatalı" işaretlenip devre dışı kalır.
+#   çökertmez; "hatalı" işaretlenip devre dışı kalır. Kullanıcı eklentilerini kurar / kaldırır
+#   (PluginInstaller: klasör ya da zip) ve aç/kapat tercihini saklar.
 #   Arayüz ve CUDA içermez. Bağımlılık yönü: core <- plugin <- render, headless, ui
 # =========================================================================
 
@@ -37,4 +38,9 @@ target_link_libraries(kivilcim-plugin
 
 if(MSVC)
     target_compile_options(kivilcim-plugin PRIVATE /utf-8)
+endif()
+
+# Kaldırılan eklenti Geri Dönüşüm Kutusu'na taşınır (SHFileOperationW).
+if(WIN32)
+    target_link_libraries(kivilcim-plugin PRIVATE shell32)
 endif()

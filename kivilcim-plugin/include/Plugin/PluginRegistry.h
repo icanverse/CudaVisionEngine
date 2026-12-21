@@ -35,6 +35,9 @@ namespace Kplugin {
         Status status = Status::ACTIVE;
         std::string message;               // durum açıklaması (hata, uyarı)
         bool digestVerified = false;       // OZET verilmiş ve tutuyor
+        bool switchedOff = false;          // kullanıcı kapattığı için yüklenmedi (DISABLED)
+        bool removed = false;              // bu oturumda kaldırıldı; katkıları yeniden başlatınca kalkar
+        bool updatePending = false;        // yeni sürümü kuruldu; yeniden başlatınca yüklenir
 
         // Paket içi göreli yolun mutlak hali (isSafeRelativePath denetlenmiş olmalı).
         [[nodiscard]] std::filesystem::path file(const std::string& relativeUtf8) const;
@@ -61,8 +64,24 @@ namespace Kplugin {
         // Yüklenen (ACTIVE) eklenti sayısını döndürür.
         static int loadFolder(const std::filesystem::path& root, Origin origin);
 
+        // Tek bir paket klasörünü yükler (kurulumdan hemen sonra). ACTIVE kaldıysa true.
+        static bool loadPackage(const std::filesystem::path& folder, Origin origin);
+
         // Program ve kullanıcı klasörlerini bir kez yükler (sonraki çağrılar bir şey yapmaz).
         static void loadInstalled();
+
+        // Klasörlere sonradan eklenmiş paketleri yükler (yüklenmişlere dokunmaz). Yüklenen sayısı.
+        static int rescan();
+
+        // Kullanıcının aç/kapat tercihi (kullanıcı klasöründeki eklenti_durumu.kvlcm). Kapalı eklenti
+        // açılışta yüklenmez. Değişiklik yeniden başlatınca geçerli olur: çalışırken katkı kaldırmak,
+        // arka planda çalışan betiklerin tuttuğu tanımları geçersiz kılardı. Yerleşikler kapatılamaz.
+        [[nodiscard]] static bool isSwitchedOff(const std::string& id);
+        static bool setSwitchedOff(const std::string& id, bool off, std::string& error);
+
+        // Kurulum aracının bildirimleri (arayüz "yeniden başlatınca" notu için).
+        static void markRemoved(const std::string& id);
+        static void markUpdatePending(const std::string& id);
 
         // Tek bir paketi doğrular (yüklemeden). Paket özeti aracı ve eklenti yazarları için.
         static bool validatePackage(const std::filesystem::path& folder, Manifest& manifest, std::string& error);
@@ -75,6 +94,7 @@ namespace Kplugin {
 
         [[nodiscard]] static std::filesystem::path programFolder();
         [[nodiscard]] static std::filesystem::path userFolder();
+        [[nodiscard]] static std::filesystem::path stateFile();
     };
 
 } // namespace Kplugin

@@ -8,7 +8,7 @@
 #include "Data/ProjectData.h"
 
 // Baslangic ekraninin sol tarafi: "kaldigin yerden devam et" karti,
-// proje kutuphanesi (arama, siralama, favoriler) ve cop kutusu.
+// proje kutuphanesi (arama, siralama, favoriler), cop kutusu ve eklentiler.
 class LeftPanel {
 public:
     enum class SortMode {
@@ -68,6 +68,7 @@ private:
     bool showFavoritesOnly = false;
     std::unordered_map<int, float> tileHover;   // proje id → hover animasyonu (0-1)
     bool showTrash = false;
+    bool showPlugins = false;   // "Eklentiler" sekmesi (kütüphane yerine eklenti yönetimi)
 
     // --- Acilir pencere istekleri ---
     bool renameRequested = false;
@@ -84,6 +85,7 @@ private:
     void requestOpen(int projectId);
     void renderHero();
     void renderToolbar();
+    bool renderSectionTabs();   // "Kütüphane | Eklentiler"; sekme değişirse true
     void renderGrid();
     void renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight);
     void renderPopups();

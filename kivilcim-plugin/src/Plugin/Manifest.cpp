@@ -159,6 +159,13 @@ bool Manifest::parse(std::string_view text, Manifest& out, std::string& error) {
         } else if (word == "IMZA") {
             if (!need(1, 1)) return false;
             out.signature = line.tokens[1];
+        } else if (word == "IKON") {
+            if (!need(1, 1)) return false;
+            if (!isSafeRelativePath(line.tokens[1])) {
+                error = at(line.number, "IKON paket içinde göreli bir yol olmalı: " + line.tokens[1]);
+                return false;
+            }
+            out.icon = line.tokens[1];
         } else if (word == "SON") {
             error = at(line.number, "açık blok olmadan SON");
             return false;
