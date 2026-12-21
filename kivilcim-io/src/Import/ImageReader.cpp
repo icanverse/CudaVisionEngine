@@ -84,19 +84,51 @@ bool decodeWithStb(const std::vector<unsigned char>& bytes, RawImage& raw, std::
     return true;
 }
 
+// Geçerli UTF-8 mi (Windows'ta ANSI kod sayfasıyla gelen yolları ayırmak için).
+bool isValidUtf8(const std::string& text) {
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        int extra = 0;
+        if (c < 0x80) extra = 0;
+        else if ((c & 0xE0) == 0xC0 && c >= 0xC2) extra = 1;
+        else if ((c & 0xF0) == 0xE0) extra = 2;
+        else if ((c & 0xF8) == 0xF0 && c <= 0xF4) extra = 3;
+        else return false;
+        for (int k = 1; k <= extra; ++k) {
+            if (i + k >= text.size() || (static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) return false;
+        }
+        i += static_cast<std::size_t>(extra) + 1;
+    }
+    return true;
+}
+
 } // namespace
 
 bool ImageReader::readFile(const std::string& pathUtf8, std::vector<unsigned char>& bytes) {
-    const std::filesystem::path path(std::u8string(pathUtf8.begin(), pathUtf8.end()));
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return false;
-    bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    return true;
+    // Yol UTF-8 beklenir; geçerli UTF-8 değilse sistem kod sayfası (ANSI) kabul edilir: arayüzün eski
+    // dosya diyaloğu (OPENFILENAMEA) ve kayıtlı proje kütüphanesi yolları böyle gelir ("Duvar Kağıdı").
+    try {
+        const std::filesystem::path path = isValidUtf8(pathUtf8)
+            ? std::filesystem::path(std::u8string(pathUtf8.begin(), pathUtf8.end()))
+            : std::filesystem::path(pathUtf8);
+        std::ifstream file(path, std::ios::binary);
+        if (!file) return false;
+        bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 bool ImageReader::read(const std::string& pathUtf8, int channels, bool bottomUp, FloatImage& image, std::string& error) {
     int fullWidth = 0, fullHeight = 0;
-    return readInternal(pathUtf8, channels, bottomUp, false, image, fullWidth, fullHeight, error);
+    try {
+        return readInternal(pathUtf8, channels, bottomUp, false, image, fullWidth, fullHeight, error);
+    } catch (const std::exception& exception) {   // bellek yetersizliği vb.: çağıranın iş parçacığı düşmesin
+        error = exception.what();
+        return false;
+    }
 }
 
 bool ImageReader::readInternal(const std::string& pathUtf8, int channels, bool bottomUp, bool halfSizeRaw, FloatImage& image,
@@ -129,6 +161,16 @@ bool ImageReader::readInternal(const std::string& pathUtf8, int channels, bool b
 
 bool ImageReader::readFitted(const std::string& pathUtf8, int maxSide, int channels, bool bottomUp, FloatImage& image,
                              int& originalWidth, int& originalHeight, std::string& error) {
+    try {
+        return readFittedInternal(pathUtf8, maxSide, channels, bottomUp, image, originalWidth, originalHeight, error);
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+}
+
+bool ImageReader::readFittedInternal(const std::string& pathUtf8, int maxSide, int channels, bool bottomUp, FloatImage& image,
+                                     int& originalWidth, int& originalHeight, std::string& error) {
     // RAW: hedef yarım boyuttan küçükse demozaik yerine yarım boyut çözülür (~4 kat hızlı).
     // Boyut çözmeden bilinmediği için önce yarım boyut denenir; maxSide'ı karşılamıyorsa tam çözülür.
     const bool halfSize = maxSide > 0 && RawDecoder::isRawPath(pathUtf8);

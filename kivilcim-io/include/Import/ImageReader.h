@@ -20,7 +20,8 @@ namespace Kio {
     //   PNG 16 bit, TIFF 8/16 bit (Kio::ImageCodecs) tam hassasiyetle; JPEG, BMP, TGA, PSD (birleşik),
     //   GIF ve 8 bit PNG stb_image ile; RAW (CR2, NEF, ARW, DNG ...) Kio::RawDecoder (LibRaw) ile, 16 bit.
     //   RAW dosyası uzantısından tanınır.
-    // Yol UTF-8'dir (Türkçe karakterli yollar Windows'ta da açılır). Gri görüntüler RGB'ye çoğaltılır,
+    // Yol UTF-8'dir (Türkçe karakterli yollar Windows'ta da açılır); geçerli UTF-8 değilse sistem kod sayfası
+    // (ANSI) kabul edilir. Hata istisna değil false + error ile döner. Gri görüntüler RGB'ye çoğaltılır,
     // alfa yoksa 1 kabul edilir.
     class ImageReader {
     public:
@@ -34,6 +35,8 @@ namespace Kio {
         static bool readFile(const std::string& pathUtf8, std::vector<unsigned char>& bytes);
 
     private:
+        static bool readFittedInternal(const std::string& pathUtf8, int maxSide, int channels, bool bottomUp, FloatImage& image,
+                                       int& originalWidth, int& originalHeight, std::string& error);
         static bool readInternal(const std::string& pathUtf8, int channels, bool bottomUp, bool halfSizeRaw, FloatImage& image,
                                  int& rawFullWidth, int& rawFullHeight, std::string& error);
     };
