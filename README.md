@@ -81,6 +81,19 @@ sayfasına bakın.
 
 ![Normal Debug Görseli](mdSource/NormalDebug.gif)
 
+## Eklentiler
+
+Sırça eklentilerle genişler: CUDA çekirdeğiyle yeni ayarlar, ön ayar paketleri ve menü, panel, dışa
+aktarma gibi noktalara katkı yapan betikler.
+
+- **[Kıvılcım eklenti deposu](https://github.com/icanverse/K-v-lc-m-Plugins):** şablonlar ve
+  yayımlanan eklentiler.
+- **Eklenti yazma:** [Rehber (Türkçe)](https://github.com/icanverse/K-v-lc-m-Plugins/blob/main/REHBER.md) ·
+  [Guide (English)](https://github.com/icanverse/K-v-lc-m-Plugins/blob/main/GUIDE.md)
+
+Eklentiler uygulamada Eklentiler ekranından kurulur: "Keşfet" sekmesindeki katalogdan, klasörden ya
+da zip'ten. Katalogdan inen paketler SHA-256 özetleriyle doğrulanır. İlk katalog henüz yayımlanmadı.
+
 ## Gereksinimler
 
 - C++20 uyumlu derleyici
