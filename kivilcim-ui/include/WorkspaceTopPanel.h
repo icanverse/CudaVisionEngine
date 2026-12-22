@@ -24,6 +24,8 @@ public:
 
 private:
     bool isDragging = false;
+    int tabMenuProject = -1;     // sağ tık menüsünün sekmesi
+    bool openTabMenu = false;
     int dragOffsetX = 0;
     int dragOffsetY = 0;
     inline static unsigned int sharedLogoTextureId = 0;

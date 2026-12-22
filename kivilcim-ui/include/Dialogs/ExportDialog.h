@@ -21,7 +21,10 @@ namespace Kui {
 
         // Çıktı boyutu (piksel) ve dosya yolu (UTF-8).
         static void outputSize(const Kdata::WorkspaceStateData& state, int& width, int& height);
-        static std::string outputPath(const Kdata::WorkspaceStateData& state);
+        // pageNumber > 0: tüm sayfalar görsel biçimde aktarılırken sayfa başına dosya (ad_01.png).
+        static std::string outputPath(const Kdata::WorkspaceStateData& state, int pageNumber = 0);
+        // Tüm sayfalar seçili ve birden çok sayfa var mı.
+        static bool exportsAllPages(const Kdata::WorkspaceStateData& state);
 
         void reportResult(bool success, const std::string& message);
         void close(Kdata::WorkspaceStateData& state);

@@ -26,6 +26,7 @@
 
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/ThumbnailCache.h"
+#include "Theme/SircaWidgets.h"
 #include "Dialogs/DialogFrame.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "TextureUtility/TextureUtility.h"
@@ -100,13 +101,6 @@ void sectionLabel(const char* text) {
 }
 
 // İşletim sistemi pencereleri (Kui::FileDialogs: Unicode, yol UTF-8 döner).
-std::string openFileDialog(const std::string& initialFolderUtf8) {
-    std::vector<std::string> extensions(std::begin(IMAGE_EXTENSIONS), std::end(IMAGE_EXTENSIONS));
-    const auto& raw = Kio::RawDecoder::extensions();
-    if (Kio::RawDecoder::supported()) extensions.insert(extensions.end(), raw.begin(), raw.end());
-    return Kui::FileDialogs::openFile(initialFolderUtf8, "Görselden proje oluştur", "Görseller", extensions);
-}
-
 std::string openFolderDialog(const std::string& initialUtf8) {
     return Kui::FileDialogs::pickFolder(initialUtf8, "Proje kayıt klasörünü seç");
 }
@@ -167,11 +161,20 @@ void RightPanel::openImageDialogAndCreate() {
         return;
     }
 
-    const std::string path = openFileDialog(lastImageFolder);
-    if (!path.empty()) {
-        lastImageFolder = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).parent_path());
-        createFromImage(path);
+    // Birden çok görsel seçilirse ilki projeyi kurar, diğerleri projenin sayfaları olur.
+    const std::vector<std::string> paths = Kui::FileDialogs::openFiles(
+        lastImageFolder, "Görselden proje oluştur", "Görseller", Kui::FileDialogs::imageExtensions());
+    if (!paths.empty()) {
+        lastImageFolder = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(paths.front()).parent_path());
+        extraImages.assign(paths.begin() + 1, paths.end());
+        createFromImage(paths.front());
     }
+}
+
+std::vector<std::string> RightPanel::takeExtraImages() {
+    std::vector<std::string> result = std::move(extraImages);
+    extraImages.clear();
+    return result;
 }
 
 void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths, float dropX, float dropY) {
@@ -188,11 +191,15 @@ void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths, float
         return;
     }
 
+    std::vector<std::string> images;
     for (const auto& path : paths) {
-        if (isSupportedImage(path)) {
-            createFromImage(path);
-            return;
-        }
+        if (isSupportedImage(path)) images.push_back(path);
+    }
+    if (!images.empty()) {
+        // İlk görsel projeyi kurar, diğerleri projenin sayfaları olur.
+        extraImages.assign(images.begin() + 1, images.end());
+        createFromImage(images.front());
+        return;
     }
 
     showStatus("Desteklenmeyen dosya türü: " + lowerExtension(paths.front()));
@@ -404,6 +411,12 @@ void RightPanel::render(float displayWidth, float displayHeight) {
         "##ProjAdi", untitledName.c_str(), projectNameBuf, IM_ARRAYSIZE(projectNameBuf),
         ImGuiInputTextFlags_EnterReturnsTrue
     );
+
+    // --- SUNUM ---
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    Kui::SircaWidgets::toggle("Sunum olarak aç", &presentationMode);
+    ImGui::SetItemTooltip("Sayfa şeridi ve sayfa araçlarıyla açılır; birlikte seçilen görseller sayfa olur.\n"
+                          "Kapalıyken her görsel ayrı bir belge (sekme) olarak açılır.");
 
     renderAdvanced();
 

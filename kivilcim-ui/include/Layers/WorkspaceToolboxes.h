@@ -5,6 +5,7 @@
 #include "CanvasPanel.h"
 #include "Layers/QuickLayersToolbox.h"
 #include "Layers/QuickRightToolbox.h"
+#include "Layers/PageStrip.h"
 
 // Tuval ve sağ taraftaki paneller. Tuvalin kenar boşlukları çevresindeki
 // araç kutularının ölçülerinden hesaplanır.
@@ -21,4 +22,5 @@ private:
     CanvasPanel canvasPanel;
     QuickRightToolbox rightToolbox;
     QuickLayersToolbox layersToolbox;
+    PageStrip pageStrip;
 };

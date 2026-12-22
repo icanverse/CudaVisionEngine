@@ -1,0 +1,536 @@
+#include "Layers/PageStrip.h"
+
+#include "CanvasPanel.h"
+#include "Layers/ToolboxIconButton.h"
+#include "Theme/SircaTheme.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace {
+
+constexpr float THUMB_HEIGHT = 58.0f;
+constexpr float THUMB_MIN_WIDTH = 44.0f;
+constexpr float THUMB_MAX_WIDTH = 118.0f;
+constexpr float THUMB_GAP = 8.0f;
+constexpr float STRIP_PADDING = 6.0f;
+constexpr float BAR_HEIGHT = 32.0f;
+constexpr float ICON = 18.0f;
+constexpr float MIN_ZOOM = 0.10f;   // CanvasPanel ile aynı sınırlar
+constexpr float MAX_ZOOM = 32.0f;
+constexpr const char* PAGE_PAYLOAD = "SIRCA_SAYFA";
+
+float stripHeight() { return THUMB_HEIGHT + STRIP_PADDING * 2.0f + 6.0f; }
+
+float aspectOf(const Kdata::PageData& page) {
+    if (page.width > 0 && page.height > 0) return static_cast<float>(page.width) / static_cast<float>(page.height);
+    if (page.thumbWidth > 0 && page.thumbHeight > 0) return static_cast<float>(page.thumbWidth) / page.thumbHeight;
+    return 16.0f / 9.0f;
+}
+
+// Etkin sayfa ekrandaki birleştirmeyle (canlı), diğerleri küçük resimleriyle çizilir.
+unsigned int textureOf(const Kdata::WorkspaceStateData& state, int index) {
+    const Kdata::PageData& page = state.pages.pages[index];
+    if (index == state.pages.activeIndex && state.project.proxyID != 0) return state.project.proxyID;
+    return page.thumbnail;
+}
+
+// Küçük resim: zemin, görüntü (satır 0 alt kenar), numara, etkin sayfa çerçevesi.
+void drawThumbnail(ImDrawList* drawList, const Kdata::WorkspaceStateData& state, int index, const ImVec2& min,
+                   const ImVec2& max, bool hovered) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    const bool active = index == state.pages.activeIndex;
+    drawList->AddRectFilled(min, max, Kui::SircaTheme::u32(palette.thumbnailBg), 5.0f);
+    if (const unsigned int texture = textureOf(state, index); texture != 0) {
+        drawList->AddImageRounded((ImTextureID)(intptr_t)texture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f),
+                                  IM_COL32_WHITE, 5.0f);
+    }
+    if (active) {
+        drawList->AddRect(ImVec2(min.x - 2.0f, min.y - 2.0f), ImVec2(max.x + 2.0f, max.y + 2.0f),
+                          Kui::SircaTheme::u32(palette.accent), 7.0f, 0, 2.0f);
+    } else {
+        drawList->AddRect(min, max, Kui::SircaTheme::u32(hovered ? palette.borderStrong : palette.border), 5.0f);
+    }
+
+    char number[16];
+    std::snprintf(number, sizeof(number), "%d", index + 1);
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    const ImVec2 size = ImGui::CalcTextSize(number);
+    const ImVec2 badgeMin(min.x + 3.0f, max.y - size.y - 5.0f);
+    const ImVec2 badgeMax(badgeMin.x + size.x + 8.0f, max.y - 3.0f);
+    drawList->AddRectFilled(badgeMin, badgeMax, IM_COL32(0, 0, 0, 150), 4.0f);
+    drawList->AddText(ImVec2(badgeMin.x + 4.0f, badgeMin.y + 1.0f), IM_COL32(255, 255, 255, 235), number);
+    if (state.pages.pages[index].modified || (active && state.history.canUndo)) {
+        // kaydedilmemiş değişiklik noktası
+        drawList->AddCircleFilled(ImVec2(max.x - 7.0f, min.y + 7.0f), 3.0f, Kui::SircaTheme::u32(palette.accent));
+    }
+    Kui::SircaTheme::popFont();
+}
+
+bool smallIconButton(const char* id, Icon icon, const char* tooltip, bool selected = false) {
+    const bool pressed = ToolboxUI::toolButton(id, icon, ICON, selected, tooltip);
+    return pressed;
+}
+
+} // namespace
+
+float PageStrip::height(const Kdata::WorkspaceStateData& state) {
+    const Kdata::PagesData& pages = state.pages;
+    return BAR_HEIGHT + (pages.presentation && pages.stripOpen && !pages.gridView ? stripHeight() : 0.0f);
+}
+
+void PageStrip::toggleFocusMode(Kdata::WorkspaceStateData* state) {
+    Kdata::PagesData& pages = state->pages;
+    Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
+    if (!pages.focusMode) {
+        pages.focusSavedToolbars = toolbars;
+        toolbars.baseBar = toolbars.contextBar = toolbars.leftPanel = false;
+        toolbars.rightPanel = toolbars.properties = toolbars.layers = false;
+        pages.focusMode = true;
+    } else {
+        toolbars = pages.focusSavedToolbars;
+        pages.focusMode = false;
+    }
+}
+
+void PageStrip::render(Kdata::WorkspaceStateData* state, float left, float right, float bottom) {
+    if (state == nullptr || state->pages.pages.empty()) return;
+    Kdata::PagesData& pages = state->pages;
+
+    // Esc odak modundan / ızgaradan çıkar; Page Up / Page Down sayfa değiştirir.
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!io.WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+        state->editors.activeEditor == Kdata::ExclusiveEditor::NONE) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            if (pages.gridView) pages.gridView = false;
+            else if (pages.focusMode) toggleFocusMode(state);
+        }
+        if (!pages.presentation) {
+            // sayfa kısayolları yalnızca sunumda
+        } else if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false) && pages.activeIndex + 1 < pages.count()) {
+            pages.ask(Kdata::PageRequest::SWITCH_TO, pages.activeIndex + 1);
+        } else if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false) && pages.activeIndex > 0) {
+            pages.ask(Kdata::PageRequest::SWITCH_TO, pages.activeIndex - 1);
+        }
+    }
+
+    const float width = std::max(right - left, 200.0f);
+    const float panelHeight = height(*state);
+    ImGui::SetCursorPos(ImVec2(left, bottom - panelHeight));
+    // Şeffaf, kenarlıksız: küçük resimler ve bar doğrudan çalışma alanının üstünde durur.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
+    if (ImGui::BeginChild("Sayfa_Paneli", ImVec2(width, panelHeight), ImGuiChildFlags_None,
+                          ToolboxUI::floatingPanelFlags() | ImGuiWindowFlags_NoBackground)) {
+        if (pages.presentation && pages.stripOpen && !pages.gridView) renderStrip(state, width);
+        renderBar(state, width);
+        renderPopups(state);
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+}
+
+void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
+    Kdata::PagesData& pages = state->pages;
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
+    ImGui::SetCursorPos(ImVec2(STRIP_PADDING, STRIP_PADDING));
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f);
+    if (ImGui::BeginChild("Sayfa_Seridi", ImVec2(width - STRIP_PADDING * 2.0f, stripHeight() - STRIP_PADDING), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                              ImGuiWindowFlags_NoBackground)) {
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImGuiIO& io = ImGui::GetIO();
+        if (ImGui::IsWindowHovered() && io.MouseWheel != 0.0f) {
+            ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseWheel * 60.0f);
+        }
+
+        float x = 2.0f;
+        for (int i = 0; i < pages.count(); ++i) {
+            const Kdata::PageData& page = pages.pages[i];
+            const float thumbWidth = std::clamp(THUMB_HEIGHT * aspectOf(page), THUMB_MIN_WIDTH, THUMB_MAX_WIDTH);
+            ImGui::SetCursorPos(ImVec2(x, 2.0f));
+            ImGui::PushID(page.id);
+            ImGui::InvisibleButton("sayfa", ImVec2(thumbWidth, THUMB_HEIGHT));
+            const bool hovered = ImGui::IsItemHovered();
+            // Bırakınca geçilir; sürükleme (sıralama) sayfayı değiştirmez.
+            if (ImGui::IsItemDeactivated() && hovered && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 25.0f &&
+                i != pages.activeIndex) {
+                pages.ask(Kdata::PageRequest::SWITCH_TO, i);
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                contextIndex = i;
+                openMenu = true;   // menü sayfa kimliğinin dışında açılır
+            }
+            if (hovered) ImGui::SetItemTooltip("%d. %s", i + 1, page.name.c_str());
+
+            // Sürükleyerek sıralama
+            if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
+                ImGui::SetDragDropPayload(PAGE_PAYLOAD, &i, sizeof(int));
+                ImGui::EndDragDropSource();
+            }
+            if (ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(PAGE_PAYLOAD)) {
+                    const int from = *static_cast<const int*>(payload->Data);
+                    if (from != i) pages.ask(Kdata::PageRequest::MOVE_PAGE, from, i);
+                }
+                ImGui::EndDragDropTarget();
+            }
+
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const ImVec2 max = ImGui::GetItemRectMax();
+            drawThumbnail(drawList, *state, i, min, max, hovered);
+            if (ImGui::GetDragDropPayload() != nullptr && hovered) {
+                drawList->AddLine(ImVec2(min.x - THUMB_GAP * 0.5f, min.y), ImVec2(min.x - THUMB_GAP * 0.5f, max.y),
+                                  Kui::SircaTheme::u32(palette.accent), 2.0f);
+            }
+            if (i == pages.activeIndex && lastActiveIndex != pages.activeIndex) {
+                ImGui::SetScrollHereX(0.5f);
+                lastActiveIndex = pages.activeIndex;
+            }
+            ImGui::PopID();
+            x += thumbWidth + THUMB_GAP;
+        }
+
+        if (openMenu) {
+            ImGui::OpenPopup("Sayfa_Menusu");
+            openMenu = false;
+        }
+
+        // "+": boş sayfa ya da görselden
+        ImGui::SetCursorPos(ImVec2(x, 2.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, palette.button);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.buttonHovered);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.buttonActive);
+        if (ImGui::Button("##sayfa_ekle", ImVec2(THUMB_HEIGHT, THUMB_HEIGHT))) ImGui::OpenPopup("Sayfa_Ekle");
+        ImGui::PopStyleColor(3);
+        ImGui::SetItemTooltip("Sayfa ekle");
+        {
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const ImVec2 max = ImGui::GetItemRectMax();
+            const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+            ToolboxUI::drawIcon(drawList, Icon::Add, ImVec2(center.x - 11.0f, center.y - 11.0f),
+                                ImVec2(center.x + 11.0f, center.y + 11.0f), Kui::SircaTheme::u32(palette.iconTint));
+        }
+        if (ImGui::BeginPopup("Sayfa_Ekle")) {
+            if (ImGui::MenuItem("Boş sayfa")) pages.ask(Kdata::PageRequest::ADD_BLANK, pages.activeIndex + 1);
+            if (ImGui::MenuItem("Görselden sayfa...")) pages.ask(Kdata::PageRequest::ADD_IMAGES, pages.activeIndex + 1);
+            ImGui::EndPopup();
+        }
+
+        if (ImGui::BeginPopup("Sayfa_Menusu")) {
+            if (pages.valid(contextIndex)) {
+                ImGui::TextDisabled("%d. %s", contextIndex + 1, pages.pages[contextIndex].name.c_str());
+                ImGui::Separator();
+                if (ImGui::MenuItem("Çoğalt")) pages.ask(Kdata::PageRequest::DUPLICATE_PAGE, contextIndex);
+                if (ImGui::MenuItem("Yeniden adlandır...")) {
+                    std::snprintf(renameBuffer, sizeof(renameBuffer), "%s", pages.pages[contextIndex].name.c_str());
+                    openRename = true;
+                }
+                if (ImGui::MenuItem("Sola taşı", nullptr, false, contextIndex > 0)) {
+                    pages.ask(Kdata::PageRequest::MOVE_PAGE, contextIndex, contextIndex - 1);
+                }
+                if (ImGui::MenuItem("Sağa taşı", nullptr, false, contextIndex + 1 < pages.count())) {
+                    pages.ask(Kdata::PageRequest::MOVE_PAGE, contextIndex, contextIndex + 1);
+                }
+                ImGui::Separator();
+                renderTransferMenu(state, contextIndex);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Sil...", nullptr, false, pages.count() > 1)) openRemove = true;
+            }
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+}
+
+void PageStrip::renderBar(Kdata::WorkspaceStateData* state, float width) {
+    Kdata::PagesData& pages = state->pages;
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    const float top = height(*state) - BAR_HEIGHT;
+    const float rowCenter = top + BAR_HEIGHT * 0.5f;
+    const float buttonSide = ICON + ToolboxUI::BUTTON_PADDING * 2.0f;
+    const float buttonY = rowCenter - buttonSide * 0.5f;
+
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    const float textY = rowCenter - ImGui::GetTextLineHeight() * 0.5f;
+
+    // Sağdan sola: yardım, odak modu, ızgara, sayaç, "Sayfalar", yüzde, yakınlaştırma.
+    float x = width - 8.0f;
+    const auto place = [&](float itemWidth, float y) {
+        x -= itemWidth;
+        ImGui::SetCursorPos(ImVec2(x, y));
+        x -= 4.0f;
+    };
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ToolboxUI::BUTTON_PADDING, ToolboxUI::BUTTON_PADDING));
+    place(buttonSide, buttonY);
+    if (smallIconButton("##kisayollar", Icon::Help, "Kısayollar")) openHelp = true;
+    place(buttonSide, buttonY);
+    if (smallIconButton("##odak", pages.focusMode ? Icon::Fullscreen_Exit : Icon::Fullscreen,
+                        pages.focusMode ? "Panelleri göster (Esc)" : "Odak modu: panelleri gizle", pages.focusMode)) {
+        toggleFocusMode(state);
+    }
+    if (pages.presentation) {
+    place(buttonSide, buttonY);
+    if (smallIconButton("##izgara", Icon::Grid, "Tüm sayfalar", pages.gridView)) pages.gridView = !pages.gridView;
+
+    char counter[32];
+    std::snprintf(counter, sizeof(counter), "%d / %d", pages.activeIndex + 1, pages.count());
+    const float counterWidth = ImGui::CalcTextSize(counter).x;
+    place(counterWidth + 6.0f, textY);
+    ImGui::TextColored(palette.textMuted, "%s", counter);
+
+    // "Sayfalar": şeridi açar / kapatır
+    const char* pagesLabel = "Sayfalar";
+    const float labelWidth = ImGui::CalcTextSize(pagesLabel).x;
+    const float pagesButtonWidth = ICON + labelWidth + 22.0f;
+    place(pagesButtonWidth, buttonY);
+    {
+        const bool open = pages.stripOpen && !pages.gridView;
+        ImGui::PushStyleColor(ImGuiCol_Button, open ? palette.surfaceSelected : ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.buttonHovered);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.buttonActive);
+        if (ImGui::Button("##sayfalar", ImVec2(pagesButtonWidth, buttonSide))) {
+            if (pages.gridView) {
+                pages.gridView = false;
+                pages.stripOpen = true;
+            } else {
+                pages.stripOpen = !pages.stripOpen;
+            }
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::SetItemTooltip(open ? "Sayfa şeridini gizle" : "Sayfa şeridini göster");
+        const ImVec2 min = ImGui::GetItemRectMin();
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        ToolboxUI::drawIcon(drawList, Icon::Layers, ImVec2(min.x + 6.0f, min.y + ToolboxUI::BUTTON_PADDING),
+                            ImVec2(min.x + 6.0f + ICON, min.y + ToolboxUI::BUTTON_PADDING + ICON),
+                            Kui::SircaTheme::u32(palette.iconTint));
+        drawList->AddText(ImVec2(min.x + 12.0f + ICON, textY + (min.y - buttonY)), Kui::SircaTheme::u32(palette.text), pagesLabel);
+    }
+    }   // sunum
+
+    // Yakınlaştırma: logaritmik kaydırıcı + yüzde
+    char percent[16];
+    std::snprintf(percent, sizeof(percent), "%%%.0f", state->viewport.zoomLevel * 100.0f);
+    const float percentWidth = ImGui::CalcTextSize("%3200").x;
+    place(percentWidth, textY);
+    ImGui::TextColored(palette.textMuted, "%s", percent);
+    const float sliderWidth = std::clamp(width * 0.14f, 70.0f, 150.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 12.0f);
+    const float sliderHeight = ImGui::GetFrameHeight();
+    place(sliderWidth, rowCenter - sliderHeight * 0.5f);
+    ImGui::SetNextItemWidth(sliderWidth);
+    float zoom = state->viewport.zoomLevel;
+    if (ImGui::SliderFloat("##yakinlastirma", &zoom, MIN_ZOOM, MAX_ZOOM, "", ImGuiSliderFlags_Logarithmic)) {
+        state->viewport.zoomLevel = std::clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    }
+    ImGui::SetItemTooltip("Yakınlaştırma (çift tık tuvalde: sığdır)");
+    ImGui::PopStyleVar(3);
+    const float rightBlock = x;
+    ImGui::PopStyleVar();
+
+    // Sol: sayfa adı, görünen boyut, araç ipucu (sığdığı kadar)
+    const Kdata::PageData& page = pages.pages[pages.activeIndex];
+    char info[160];
+    if (state->project.projectWidth > 0 && state->project.projectHeight > 0) {
+        const int shownWidth = static_cast<int>(std::lround(state->project.projectWidth * state->crop.width()));
+        const int shownHeight = static_cast<int>(std::lround(state->project.projectHeight * state->crop.height()));
+        std::snprintf(info, sizeof(info), "%d × %d%s", shownWidth, shownHeight, state->crop.isCropped() ? "  ·  kırpıldı" : "");
+    } else {
+        info[0] = '\0';
+    }
+    float leftX = 12.0f;
+    const auto leftText = [&](const char* text, const ImVec4& color) {
+        const float textWidth = ImGui::CalcTextSize(text).x;
+        if (leftX + textWidth > rightBlock - 12.0f) return false;
+        ImGui::SetCursorPos(ImVec2(leftX, textY));
+        ImGui::TextColored(color, "%s", text);
+        leftX += textWidth + 14.0f;
+        return true;
+    };
+    const Kdata::DocumentTabsData& documents = state->documents;
+    const bool showMessage = !documents.message.empty() && ImGui::GetTime() < documents.messageUntil;
+    const std::string& title = pages.presentation ? page.name : state->project.name;
+    if (leftText(title.c_str(), palette.accent) && leftText(info, palette.textMuted)) {
+        if (showMessage) leftText(documents.message.c_str(), documents.messageError ? palette.danger : palette.text);
+        else leftText(CanvasPanel::hintFor(state->tools.activeCanvasTool), palette.textFaint);
+    }
+    Kui::SircaTheme::popFont();
+}
+
+// "Başka belgeye aktar": açık diğer belgeler; her biri için yeni sayfa / katman, kopya / bağlantılı.
+void PageStrip::renderTransferMenu(Kdata::WorkspaceStateData* state, int pageIndex) {
+    Kdata::DocumentTabsData& documents = state->documents;
+    const bool any = std::any_of(documents.tabs.begin(), documents.tabs.end(),
+                                 [state](const Kdata::DocumentTab& tab) { return tab.projectId != state->project.id; });
+    if (!ImGui::BeginMenu("Başka belgeye aktar", any)) {
+        if (!any) ImGui::SetItemTooltip("Önce hedef belgeyi de açın (üst barda sekmesi olsun).");
+        return;
+    }
+    for (const Kdata::DocumentTab& tab : documents.tabs) {
+        if (tab.projectId == state->project.id) continue;
+        ImGui::PushID(tab.projectId);
+        if (ImGui::BeginMenu(tab.name.c_str())) {
+            const auto item = [&](const char* label, bool asLayer, bool linked, const char* tip) {
+                if (ImGui::MenuItem(label)) documents.transfer = Kdata::TransferRequest{pageIndex, tab.projectId, asLayer, linked};
+                ImGui::SetItemTooltip("%s", tip);
+            };
+            item("Yeni sayfa olarak", false, false, "Sayfanın şimdiki hali hedefe yeni sayfa olur.");
+            item("Yeni sayfa olarak (bağlantılı)", false, true, "Bu sayfa kaydedildikçe hedefteki sayfa da yenilenir.");
+            ImGui::Separator();
+            item("Katman olarak", true, false, "Hedefin etkin sayfasına, ortalanmış ayrı bir katman olur.");
+            item("Katman olarak (bağlantılı)", true, true, "Bu sayfa kaydedildikçe hedefteki katman da yenilenir (yeri korunur).");
+            ImGui::EndMenu();
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndMenu();
+}
+
+void PageStrip::renderPopups(Kdata::WorkspaceStateData* state) {
+    Kdata::PagesData& pages = state->pages;
+    if (openRename) {
+        ImGui::OpenPopup("Sayfayı yeniden adlandır");
+        openRename = false;
+    }
+    if (openRemove) {
+        ImGui::OpenPopup("Sayfa silinsin mi?");
+        openRemove = false;
+    }
+    if (openHelp) {
+        ImGui::OpenPopup("Kısayollar");
+        openHelp = false;
+    }
+
+    if (ImGui::BeginPopup("Sayfayı yeniden adlandır")) {
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(240.0f);
+        const bool entered = ImGui::InputText("##sayfa_adi", renameBuffer, sizeof(renameBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
+        if ((entered || ImGui::Button("Tamam")) && renameBuffer[0] != '\0') {
+            pages.ask(Kdata::PageRequest::RENAME_PAGE, contextIndex, -1, renameBuffer);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Vazgeç")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    if (ImGui::BeginPopup("Sayfa silinsin mi?")) {
+        if (pages.valid(contextIndex)) {
+            ImGui::Text("\"%s\" sayfası silinecek.", pages.pages[contextIndex].name.c_str());
+            ImGui::TextDisabled("Bu işlem geri alınamaz; kayıtta sayfanın dosyaları da silinir.");
+            const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+            ImGui::PushStyleColor(ImGuiCol_Button, palette.danger);
+            if (ImGui::Button("Sil")) {
+                pages.ask(Kdata::PageRequest::REMOVE_PAGE, contextIndex);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("Vazgeç")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    if (ImGui::BeginPopup("Kısayollar")) {
+        static const char* const rows[][2] = {
+            {"Ctrl+Z / Ctrl+Y", "Geri al / yinele"},
+            {"Ctrl+S", "Kaydet"},
+            {"Ctrl+Shift+S", "Farklı kaydet"},
+            {"Ctrl+Shift+E", "Dışa aktar"},
+            {"Ctrl+A / Ctrl+D", "Tümünü seç / seçimi kaldır"},
+            {"Ctrl+C / X / V", "Kopyala / kes / yapıştır"},
+            {"Ctrl+J / Ctrl+Shift+J", "Seçimi yeni katmana kopyala / kes"},
+            {"Delete", "Seçimi sil"},
+            {"Page Up / Page Down", "Önceki / sonraki sayfa"},
+            {"Fare tekerleği", "Yakınlaştır"},
+            {"Orta tuş", "Tuvali kaydır"},
+            {"Çift tık (tuval)", "Sığdır"},
+            {"Esc", "Odak modundan / ızgaradan çık"},
+        };
+        ImGui::TextUnformatted("Kısayollar");
+        ImGui::Separator();
+        if (ImGui::BeginTable("kisayol_tablosu", 2, ImGuiTableFlags_SizingFixedFit)) {
+            for (const auto& row : rows) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextDisabled("%s", row[0]);
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextUnformatted(row[1]);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void PageStrip::renderGrid(Kdata::WorkspaceStateData* state, const ImVec2& min, const ImVec2& max) {
+    if (state == nullptr || !state->pages.gridView || !state->pages.presentation) return;
+    Kdata::PagesData& pages = state->pages;
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+
+    ImGui::SetCursorPos(min);
+    ToolboxUI::pushFloatingPanelStyle();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.dockPanelBg);   // tuval arkada görünmesin
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    const ImVec2 size(std::max(max.x - min.x, 100.0f), std::max(max.y - min.y, 100.0f));
+    if (ImGui::BeginChild("Sayfa_Izgarasi", size, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
+        Kui::SircaTheme::pushFont(Kui::FontRole::TITLE);
+        ImGui::TextUnformatted("Tüm sayfalar");
+        Kui::SircaTheme::popFont();
+        ImGui::Dummy(ImVec2(0.0f, 6.0f));
+
+        constexpr float CELL_HEIGHT = 150.0f;
+        constexpr float CELL_GAP = 18.0f;
+        const float cellWidth = CELL_HEIGHT * 16.0f / 9.0f;
+        const float available = ImGui::GetContentRegionAvail().x;
+        const int columns = std::max(1, static_cast<int>((available + CELL_GAP) / (cellWidth + CELL_GAP)));
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorPos();
+
+        for (int i = 0; i < pages.count(); ++i) {
+            const int column = i % columns;
+            const int row = i / columns;
+            const ImVec2 cell(origin.x + column * (cellWidth + CELL_GAP), origin.y + row * (CELL_HEIGHT + 30.0f + CELL_GAP));
+            ImGui::SetCursorPos(cell);
+            ImGui::PushID(pages.pages[i].id);
+            ImGui::InvisibleButton("hucre", ImVec2(cellWidth, CELL_HEIGHT + 26.0f));
+            const bool hovered = ImGui::IsItemHovered();
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                if (i != pages.activeIndex) pages.ask(Kdata::PageRequest::SWITCH_TO, i);
+                pages.gridView = false;
+            }
+            const ImVec2 cellMin = ImGui::GetItemRectMin();
+            // Küçük resim hücreye oranıyla sığdırılır.
+            const float aspect = aspectOf(pages.pages[i]);
+            float thumbWidth = cellWidth;
+            float thumbHeight = cellWidth / aspect;
+            if (thumbHeight > CELL_HEIGHT) {
+                thumbHeight = CELL_HEIGHT;
+                thumbWidth = CELL_HEIGHT * aspect;
+            }
+            const ImVec2 thumbMin(cellMin.x + (cellWidth - thumbWidth) * 0.5f, cellMin.y + (CELL_HEIGHT - thumbHeight) * 0.5f);
+            drawThumbnail(drawList, *state, i, thumbMin, ImVec2(thumbMin.x + thumbWidth, thumbMin.y + thumbHeight), hovered);
+            const char* name = pages.pages[i].name.c_str();
+            const float nameWidth = ImGui::CalcTextSize(name).x;
+            drawList->PushClipRect(ImVec2(cellMin.x, cellMin.y + CELL_HEIGHT), ImVec2(cellMin.x + cellWidth, cellMin.y + CELL_HEIGHT + 26.0f), true);
+            drawList->AddText(ImVec2(cellMin.x + std::max(0.0f, (cellWidth - nameWidth) * 0.5f), cellMin.y + CELL_HEIGHT + 6.0f),
+                              Kui::SircaTheme::u32(i == pages.activeIndex ? palette.accent : palette.text), name);
+            drawList->PopClipRect();
+            ImGui::PopID();
+        }
+        const int rows = (pages.count() + columns - 1) / columns;
+        ImGui::SetCursorPos(ImVec2(origin.x, origin.y + rows * (CELL_HEIGHT + 30.0f + CELL_GAP)));
+        ImGui::Dummy(ImVec2(1.0f, 1.0f));
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    ToolboxUI::popFloatingPanelStyle();
+}

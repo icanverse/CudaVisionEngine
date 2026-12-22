@@ -37,11 +37,20 @@ public:
     // Pencereye birakilan dosyalar. Yalnizca birakma alaninin uzerine dusenler kabul edilir.
     // dropX/dropY ImGui koordinat sistemindedir.
     void handleDroppedFiles(const std::vector<std::string>& paths, float dropX, float dropY);
+    // Birlikte seçilen / bırakılan görsellerden ilki dışındakiler (proje açılınca sayfa olurlar).
+    std::vector<std::string> takeExtraImages();
+    // "Sunum olarak aç" anahtarı: açıkken birlikte açılan görseller sayfa olur, kapalıyken ayrı belgeler.
+    bool presentationRequested() const { return presentationMode; }
+    // Görsel okuması (iş parçacığı) bitti mi; başlangıç ekranı gizliyken de her kare çağrılır.
+    void update() { finishPendingImage(); }
+    bool isBusy() const { return isProcessingImage.load(); }
 
     // Ctrl+N: bir sonraki karede ad alanina odaklanir.
     void focusNameField() { focusNameRequested = true; }
 
 private:
+    std::vector<std::string> extraImages;
+    bool presentationMode = false;
     std::function<void(const Kdata::ProjectData&)> onProjectCreated;
 
     // --- Bos tuval formu ---

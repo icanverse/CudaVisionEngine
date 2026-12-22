@@ -23,8 +23,15 @@ namespace Kui {
         // Birden çok uzantılı tek süzgeç (ör. "Görseller", {".png", ".jpg", ...}).
         static std::string openFile(const std::string& initialFolderUtf8, const char* title,
                                     const char* filterName, const std::vector<std::string>& extensions);
+        // Birden çok dosya seçilebilen açma penceresi. İptal: boş liste.
+        static std::vector<std::string> openFiles(const std::string& initialFolderUtf8, const char* title,
+                                                  const char* filterName, const std::vector<std::string>& extensions);
         static std::string saveFile(const std::string& initialPathUtf8, const char* title,
                                     const char* filterName, const char* extension);
+
+        // Açılabilen görsel uzantıları (RAW, LibRaw varsa) ve uzantı denetimi.
+        static std::vector<std::string> imageExtensions();
+        static bool isSupportedImage(const std::string& pathUtf8);
 
         // Dosyayı Gezgin'de seçili gösterir (yoksa klasörünü açar).
         static void revealInExplorer(const std::string& pathUtf8);

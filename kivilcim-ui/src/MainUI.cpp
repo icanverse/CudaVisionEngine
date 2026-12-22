@@ -114,6 +114,14 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
     rightPanel.setOnProjectCreatedCallback([this](const Kdata::ProjectData& newProjectData) {
         const int projectId = leftPanel.addProjectToStack(newProjectData);
         leftPanel.saveWorkspace();
+        // Birlikte açılan diğer görseller: sunumda sayfa olur, değilse her biri ayrı belge (sekme).
+        std::vector<std::string> extras = rightPanel.takeExtraImages();
+        if (rightPanel.presentationRequested()) {
+            pendingPageImages = std::move(extras);
+            pendingPresentation = true;
+        } else {
+            pendingProjectImages.insert(pendingProjectImages.end(), extras.begin(), extras.end());
+        }
         openProject(projectId);
     });
 
@@ -198,7 +206,7 @@ void MainUI::openProject(int projectId) {
             return;
         }
         // Baska projeye geciliyor: acik olanin degisiklikleri kaybolmasin.
-        if (workspaceHistory.isDirty()) {
+        if (workspaceDirty()) {
             saveWorkspaceProject();
         }
     }
@@ -210,56 +218,37 @@ void MainUI::openProject(int projectId) {
         workspaceFade = 0.0f;
     }
 
-    depthLayerEditor.close();
-    layerStack.release();
-    adjustmentPipeline.release();
-    selectionPipeline.release();
-    paintPipeline.cancel();
-    textPipeline.reset();
-    clipboardPipeline.release();
-    magneticPipeline.reset();
-    lightingPipeline.reset();
-    materialPipeline.reset();
+    releasePageContent();
+    releasePageThumbnails();
+    pageMemory.clear();
 
     appState.resetState();
     appState.tools.adjustmentCtx = Kdata::AdjustmentContext{};   // eski genel ayar alani; ayarlar artik katmanlarda
+    documentProject = *project;
     appState.project = *project;
 
-    // Kutuphanedeki texture 256x144'luk thumbnail'dir. Calisma alaninda gorselin
-    // en fazla 2048 px'lik proxy'si gosterilir; tam cozunurluk ekrana yuklenmez.
-    if (!appState.project.imagePath.empty()) {
-        std::cout << "[Sirca UI] Proxy yukleniyor : " << appState.project.imagePath << "\n";
-
-        if (!adjustmentPipeline.loadSource(appState.project.imagePath)) {
-            std::cout << "[Sirca UI - HATA] Proxy yuklenemedi, thumbnail gosteriliyor.\n";
-        }
-    } else {
-        // Gorselsiz proje: secilen arka plan rengiyle duz tuval
-        adjustmentPipeline.loadSolidColor(appState.project.projectWidth, appState.project.projectHeight,
-                                          appState.project.bgColor);
+    // Sayfalar: kayıtlı liste, yoksa projenin kendisi tek sayfa. Yalnızca etkin sayfa GPU'ya yüklenir.
+    Kui::ProjectStore::loadPages(documentProject, appState.pages);
+    if (pendingPresentation) {
+        appState.pages.presentation = true;
+        appState.pages.structureModified = true;
+        pendingPresentation = false;
     }
+    // Başka belgelerden bağlantılı aktarılan içerik: kaynak o zamandan beri kaydedildiyse yenilenir.
+    for (Kdata::PageData& page : appState.pages.pages) refreshPageLinks(page);
+    loadPageThumbnails();
+    loadActivePage(nullptr);
 
-    if (adjustmentPipeline.isReady()) {
-        // Katmanlar belge çözünürlüğünde (kaynağın kendi boyutu, uzun kenar en çok 8192 px); önizleme proxy'dir.
-        layerStack.initialize(appState.layers, adjustmentPipeline.getDocumentWidth(),
-                              adjustmentPipeline.getDocumentHeight(), appState.project.textureID);
-
-        // Daha once kaydedilmis katmanlar, fiziksel katmanlar ve ayarlar geri yuklenir.
-        Kui::ProjectStore::load(appState, layerStack, adjustmentPipeline);
-
-        // Seçim maskesi katmanlarla aynı (belge) boyutta: fırça ve pano onu katman pikseline uygular.
-        // Yumuşatma kaynak pikseli cinsinden.
-        selectionPipeline.initialize(adjustmentPipeline.getDocumentWidth(), adjustmentPipeline.getDocumentHeight(),
-                                     adjustmentPipeline.getOriginalWidth());
-
-        adjustmentPipeline.render(appState.layers, layerStack);
-        appState.project.proxyID = adjustmentPipeline.getTextureId();
+    // Birlikte açılan / bırakılan diğer görseller sayfa olarak eklenir.
+    if (!pendingPageImages.empty()) {
+        const std::vector<std::string> images = std::move(pendingPageImages);
+        pendingPageImages.clear();
+        addPagesFromImages(images, appState.pages.count());
     }
-
-    workspaceHistory.reset(appState, layerStack);
 
     // Motoru "Çalışma (Editör)" moduna geçir!
     currentMode = AppMode::WORKSPACE;
+    rememberOpenDocument();
     hideStartScreen();
 }
 
@@ -585,7 +574,7 @@ void MainUI::toggleTheme() {
 
 void MainUI::saveWorkspaceProject() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
-    if (Kui::ProjectStore::save(appState, layerStack)) {
+    if (savePages(documentProject, false)) {
         workspaceHistory.markSaved();
     }
 }
@@ -604,8 +593,7 @@ void MainUI::saveProjectAs() {
         return;
     }
 
-    const Kdata::ProjectData original = appState.project;
-    Kdata::ProjectData copy = original;
+    Kdata::ProjectData copy = documentProject;
     copy.id = leftPanel.reserveProjectId();
     copy.name = context.name;
     copy.kvlcmDir = Kui::FileDialogs::toUtf8(folder);
@@ -615,9 +603,11 @@ void MainUI::saveProjectAs() {
     copy.createdAt = static_cast<long long>(std::time(nullptr));
     copy.lastOpenedAt = copy.createdAt;
 
-    appState.project = copy;
-    if (!Kui::ProjectStore::save(appState, layerStack)) {
-        appState.project = original;
+    // Bütün sayfalar kopyaya yazılır; kopyayla devam edilmezse özgün projenin değişiklik işaretleri korunur.
+    const Kdata::PagesData pagesBefore = appState.pages;
+    const auto memoryBefore = pageMemory;
+    const std::set<int> previewsBefore = previewsToWrite;
+    if (!savePages(copy, true)) {
         saveAsDialog.reportFailure("Proje kaydedilemedi. Klasöre yazma izniniz olduğundan emin olun.");
         return;
     }
@@ -628,8 +618,24 @@ void MainUI::saveProjectAs() {
     if (context.continueWithCopy) {
         workspaceHistory.markSaved();
         leftPanel.markProjectOpened(copy.id);
+        // Sekme kopyaya geçer (aynı yerde, yeni adla).
+        for (Kdata::DocumentTab& tab : appState.documents.tabs) {
+            if (tab.projectId == documentProject.id) tab = Kdata::DocumentTab{copy.id, copy.name};
+        }
+        documentProject = copy;
+        appState.project.id = copy.id;
+        appState.project.name = copy.name;
+        appState.project.kvlcmDir = copy.kvlcmDir;
+        appState.project.createdAt = copy.createdAt;
+        appState.project.lastOpenedAt = copy.lastOpenedAt;
+        appState.project.isFavorite = false;
     } else {
-        appState.project = original;
+        for (int i = 0; i < appState.pages.count() && i < pagesBefore.count(); ++i) {
+            appState.pages.pages[i].modified = pagesBefore.pages[i].modified;
+        }
+        appState.pages.structureModified = pagesBefore.structureModified;
+        pageMemory = memoryBefore;
+        previewsToWrite = previewsBefore;
     }
     saveAsDialog.close(appState);
 }
@@ -637,86 +643,153 @@ void MainUI::saveProjectAs() {
 void MainUI::exportImage() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
     const Kdata::ExportContext& context = appState.editors.exportCtx;
-
-    // Belge kaynağın tam çözünürlüğünde yeniden üretilir (ekransız ikinci hat). Ekrandaki proxy
-    // yalnızca önizlemedir. Tam boyut kurulamazsa (ör. VRAM yetmezse) proxy birleşimiyle devam edilir.
-    std::vector<float> composite;
-    int compositeWidth = 0;
-    int compositeHeight = 0;
-    bool fullResolution = false;
-    {
-        Kui::AdjustmentPipeline full(true);
-        full.setLightingSource(&lightingPipeline);
-        full.setMaterialSource(&materialPipeline);
-        const bool loaded = !appState.project.imagePath.empty()
-            ? full.loadSource(appState.project.imagePath, Kui::AdjustmentPipeline::FULL_RESOLUTION)
-            : full.loadSolidColor(appState.project.projectWidth, appState.project.projectHeight, appState.project.bgColor,
-                                  Kui::AdjustmentPipeline::FULL_RESOLUTION);
-        if (loaded) {
-            full.render(appState.layers, layerStack);
-            if (full.readComposite(composite)) {
-                compositeWidth = full.getProxyWidth();
-                compositeHeight = full.getProxyHeight();
-                fullResolution = true;
-            }
-        }
-    }
-    if (!fullResolution) {
-        std::cerr << "[Sirca UI] Tam cozunurlukte uretilemedi, proxy ile disa aktariliyor.\n";
-        if (!adjustmentPipeline.readComposite(composite)) {
-            exportDialog.reportResult(false, "Görüntü hazır değil, birazdan tekrar deneyin.");
-            return;
-        }
-        compositeWidth = adjustmentPipeline.getProxyWidth();
-        compositeHeight = adjustmentPipeline.getProxyHeight();
-    }
+    const Kdata::PagesData& pages = appState.pages;
+    const bool allPages = Kui::ExportDialog::exportsAllPages(appState);
+    const bool document = Kio::ImageExporter::isDocumentFormat(context.format);
 
     std::error_code error;
     std::filesystem::create_directories(Kui::FileDialogs::fromUtf8(context.folder), error);
-
-    int width = 0, height = 0;
-    Kui::ExportDialog::outputSize(appState, width, height);
-    const std::string path = Kui::ExportDialog::outputPath(appState);
-    const Kio::ImageExporter::CropRect crop{appState.crop.left, appState.crop.top, appState.crop.right, appState.crop.bottom};
 
     // Renk: çalışma uzayından (sRGB) çıktı profiline çevrilir, profil dosyaya gömülür. ICC taşımayan
     // biçimler sRGB yazılır.
     const auto outputProfile = Kio::ImageExporter::supportsIcc(context.format)
         ? static_cast<Krender::ColorManagement::OutputProfile>(std::clamp(context.outputProfile, 0, 2))
         : Krender::ColorManagement::OutputProfile::SRGB;
-    Krender::ColorManagement::toOutput(composite.data(), static_cast<std::size_t>(compositeWidth) * compositeHeight, 4,
-                                       outputProfile);
     const Krender::ColorProfile outputColor = Krender::ColorManagement::output(outputProfile);
     const std::vector<unsigned char>& outputIcc = outputColor.iccBytes();
 
+    // Etkin sayfanın çıktı boyutu; diğer sayfalar aynı ölçekle kendi boyutlarından.
+    int activeWidth = 0, activeHeight = 0;
+    Kui::ExportDialog::outputSize(appState, activeWidth, activeHeight);
+    const float activeBase = std::max(1.0f, appState.project.projectWidth * appState.crop.width());
+    const float scale = context.customSize ? activeWidth / activeBase : context.scale;
+
+    std::vector<int> order;
+    if (allPages) for (int i = 0; i < pages.count(); ++i) order.push_back(i);
+    else order.push_back(pages.activeIndex);
+
+    Kio::DocumentWriter writer(context.format, context.quality, context.keepTransparency,
+                               std::max(1, appState.project.resolution));
     std::string message;
-    const bool ok = Kio::ImageExporter::exportImage(composite, compositeWidth, compositeHeight, crop, context.format,
-                                                    width, height, context.quality, context.keepTransparency,
-                                                    std::max(1, appState.project.resolution), path, message,
-                                                    context.bitDepth, outputIcc);
-    if (ok) {
-        message = "Kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
-        if (!fullResolution) message += " (önizleme çözünürlüğünde)";
+    bool previewOnly = false;
+    int written = 0;
+    for (std::size_t n = 0; n < order.size(); ++n) {
+        const int index = order[n];
+        std::vector<float> composite;
+        int compositeWidth = 0, compositeHeight = 0;
+        Kdata::CropData crop;
+        bool fullResolution = false;
+        if (!renderPageComposite(index, composite, compositeWidth, compositeHeight, crop, fullResolution)) {
+            message = allPages ? "Sayfa " + std::to_string(index + 1) + " üretilemedi." : "Görüntü hazır değil, birazdan tekrar deneyin.";
+            exportDialog.reportResult(false, message);
+            return;
+        }
+        previewOnly = previewOnly || !fullResolution;
+        Krender::ColorManagement::toOutput(composite.data(), static_cast<std::size_t>(compositeWidth) * compositeHeight, 4,
+                                           outputProfile);
+
+        int width = activeWidth, height = activeHeight;
+        if (pages.valid(index) && index != pages.activeIndex) {
+            const Kdata::PageData& page = pages.pages[index];
+            const int pageWidth = page.width > 0 ? page.width : documentProject.projectWidth;
+            const int pageHeight = page.height > 0 ? page.height : documentProject.projectHeight;
+            width = std::clamp(static_cast<int>(std::lround(pageWidth * crop.width() * scale)), 1, 30000);
+            height = std::clamp(static_cast<int>(std::lround(pageHeight * crop.height() * scale)), 1, 30000);
+        }
+        const Kio::ImageExporter::CropRect rect{crop.left, crop.top, crop.right, crop.bottom};
+
+        if (allPages && document) {
+            const Kio::ImageExporter::Page page{&composite, compositeWidth, compositeHeight, rect, width, height};
+            if (!writer.addPage(page, message)) {
+                exportDialog.reportResult(false, message);
+                return;
+            }
+            continue;
+        }
+        const std::string path = Kui::ExportDialog::outputPath(appState, allPages ? static_cast<int>(n) + 1 : 0);
+        if (!Kio::ImageExporter::exportImage(composite, compositeWidth, compositeHeight, rect, context.format, width, height,
+                                             context.quality, context.keepTransparency,
+                                             std::max(1, appState.project.resolution), path, message, context.bitDepth,
+                                             outputIcc)) {
+            exportDialog.reportResult(false, message);
+            return;
+        }
+        ++written;
     }
-    exportDialog.reportResult(ok, message);
+
+    const std::string path = Kui::ExportDialog::outputPath(appState, allPages && !document ? 1 : 0);
+    if (allPages && document) {
+        if (!writer.finish(path, message)) {
+            exportDialog.reportResult(false, message);
+            return;
+        }
+        written = static_cast<int>(order.size());
+    }
+    if (allPages && !document) {
+        message = std::to_string(written) + " dosya kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename()) + "…";
+    } else {
+        message = "Kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
+        if (allPages) message += " (" + std::to_string(written) + " sayfa)";
+    }
+    if (previewOnly) message += " (önizleme çözünürlüğünde)";
+    exportDialog.reportResult(true, message);
+}
+
+// Sayfanın tam çözünürlüklü birleştirmesi (float RGBA, satır 0 alt kenar). Etkin sayfa çalışma hattının
+// katmanlarıyla üretilir; diğer sayfalar RAM'deki ya da diskteki kaydından, ekran dışında geçici bir katman
+// yığınıyla (etkin sayfaya ve geri alma geçmişine dokunulmaz). Tam boyut kurulamazsa (ör. VRAM yetmezse)
+// etkin sayfa ekrandaki proxy birleşimiyle döner.
+bool MainUI::renderPageComposite(int index, std::vector<float>& composite, int& width, int& height, Kdata::CropData& crop,
+                                 bool& fullResolution) {
+    fullResolution = false;
+    const Kdata::PagesData& pages = appState.pages;
+    if (!pages.valid(index) || index == pages.activeIndex) {
+        crop = appState.crop;
+        {
+            Kui::AdjustmentPipeline full(true);
+            full.setLightingSource(&lightingPipeline);
+            full.setMaterialSource(&materialPipeline);
+            const bool loaded = !appState.project.imagePath.empty()
+                ? full.loadSource(appState.project.imagePath, Kui::AdjustmentPipeline::FULL_RESOLUTION)
+                : full.loadSolidColor(appState.project.projectWidth, appState.project.projectHeight, appState.project.bgColor,
+                                      Kui::AdjustmentPipeline::FULL_RESOLUTION);
+            if (loaded) {
+                full.render(appState.layers, layerStack);
+                if (full.readComposite(composite)) {
+                    width = full.getProxyWidth();
+                    height = full.getProxyHeight();
+                    fullResolution = true;
+                    return true;
+                }
+            }
+        }
+        std::cerr << "[Sirca UI] Tam cozunurlukte uretilemedi, proxy ile disa aktariliyor.\n";
+        if (!adjustmentPipeline.readComposite(composite)) return false;
+        width = adjustmentPipeline.getProxyWidth();
+        height = adjustmentPipeline.getProxyHeight();
+        return true;
+    }
+
+    const Kdata::PageData& page = pages.pages[index];
+    const auto memory = pageMemory.find(page.id);
+    fullResolution = renderStoredPage(documentProject, page, memory != pageMemory.end() ? memory->second.get() : nullptr,
+                                      composite, width, height, crop);
+    if (!fullResolution) std::cerr << "[Sayfalar] Disa aktarma icin sayfa uretilemedi: " << page.name << "\n";
+    return fullResolution;
 }
 
 void MainUI::closeWorkspace() {
     // Kaydedilmemis degisiklik varsa calisma alani kapanirken otomatik kaydedilir.
-    if (currentMode == AppMode::WORKSPACE && workspaceHistory.isDirty()) {
+    if (currentMode == AppMode::WORKSPACE && workspaceDirty()) {
         saveWorkspaceProject();
     }
     workspaceHistory.clear();
-    depthLayerEditor.close();
-    layerStack.release();
-    adjustmentPipeline.release();
-    selectionPipeline.release();
-    paintPipeline.cancel();
-    textPipeline.reset();
-    clipboardPipeline.release();
-    magneticPipeline.reset();
-    lightingPipeline.reset();
-    materialPipeline.reset();
+    releasePageContent();
+    releasePageThumbnails();
+    pageMemory.clear();
+    appState.pages = Kdata::PagesData{};
+    appState.documents = Kdata::DocumentTabsData{};
+    dropWindow = nullptr;
 
     appState.project.proxyID = 0;
     appState.project.textureID = 0;
@@ -733,6 +806,7 @@ bool MainUI::hasPendingDrop = false;
 
 void MainUI::onFilesDropped(GLFWwindow* window, int count, const char** paths) {
     pendingDrop.paths.assign(paths, paths + count);
+    pendingDrop.window = window;
 
     double cursorX = 0.0;
     double cursorY = 0.0;
@@ -899,8 +973,19 @@ void MainUI::renderPanels() {
     const bool startScreenFocused = glfwGetWindowAttrib(windowHandle, GLFW_FOCUSED) != 0;
     if (startScreenSettled() && (currentMode == AppMode::START_SCREEN || startScreenFocused)) {
         processStartScreenInput();
+    } else if (hasPendingDrop && currentMode == AppMode::WORKSPACE && pendingDrop.window != windowHandle) {
+        // Çalışma alanına bırakılan görseller: sunumda etkin sayfanın arkasına sayfa, değilse ayrı belge.
+        if (appState.pages.presentation) {
+            const int first = addPagesFromImages(pendingDrop.paths, appState.pages.activeIndex + 1);
+            if (first >= 0) switchPage(first);
+        } else {
+            for (const std::string& path : pendingDrop.paths) {
+                if (Kui::FileDialogs::isSupportedImage(path)) pendingProjectImages.push_back(path);
+            }
+        }
+        hasPendingDrop = false;
+        pendingDrop.paths.clear();
     } else if (hasPendingDrop) {
-        // Calisma alaninda surukle-birak henuz desteklenmiyor.
         hasPendingDrop = false;
         pendingDrop.paths.clear();
     }
@@ -927,12 +1012,28 @@ void MainUI::renderPanels() {
         rightPanel.render(io.DisplaySize.x, io.DisplaySize.y);
 
         renderExitConfirm();
+    } else {
+        rightPanel.update();   // başlangıç ekranı gizliyken de görselden proje oluşturma tamamlanır
+    }
+    // Ayrı belge olarak açılacak görseller: biri bitince sıradaki.
+    if (!pendingProjectImages.empty() && !rightPanel.isBusy()) {
+        const std::string next = pendingProjectImages.front();
+        pendingProjectImages.erase(pendingProjectImages.begin());
+        rightPanel.createFromImage(next);
     }
 
     // EĞER ÇALIŞMA ALANINDAYSAK, ONU DA ÇİZ
     if (currentMode == AppMode::WORKSPACE) {
         // Kisayollar, geri al / yinele, katman islemleri, ardindan ayar + birlestirme
         // (hicbir sey degismediyse render bir sey yapmaz).
+        // Çalışma alanı penceresi de dosya bırakmayı kabul eder.
+        if (GLFWwindow* workspace = workspaceWindow(); workspace != nullptr && workspace != dropWindow) {
+            glfwSetDropCallback(workspace, &MainUI::onFilesDropped);
+            dropWindow = workspace;
+        }
+        // Sayfa şeridinin önceki karedeki isteği (sayfa değişimi karenin başında).
+        handlePageRequest();
+        handleDocumentRequest();
         processWorkspaceInput();
         workspaceHistory.handleAction(appState, layerStack);
         layerStack.handleAction(appState, adjustmentPipeline);

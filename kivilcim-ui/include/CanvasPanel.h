@@ -8,6 +8,8 @@
 #include "Tools/TextTool.h"
 #include "Transform/CanvasTransform.h"
 
+#include "Data/ToolData.h"
+
 namespace Kdata {
     struct WorkspaceStateData;
 }
@@ -37,6 +39,9 @@ public:
         float topInset,
         float bottomInset
     );
+
+    // Etkin aracın ipucu (alttaki barda gösterilir).
+    static const char* hintFor(Kdata::CanvasTool tool);
 
 private:
     Kui::SelectionTool selectionTool;

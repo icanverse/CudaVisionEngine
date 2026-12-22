@@ -108,6 +108,10 @@ void CanvasPanel::drawTexture(ImDrawList* drawList, unsigned int textureId, cons
     );
 }
 
+const char* CanvasPanel::hintFor(Kdata::CanvasTool tool) {
+    return toolHint(tool);
+}
+
 void CanvasPanel::render(
     Kdata::WorkspaceStateData* state,
     unsigned int compositeTextureId,
@@ -231,7 +235,7 @@ void CanvasPanel::render(
                           Kui::SircaTheme::u32(palette.textFaint), emptyText);
     }
 
-    drawStatus(drawList, state, fitMin, fitMax);
+    // Bilgi (boyut, araç ipucu) alttaki sayfa panelinin barında (PageStrip).
     drawList->PopClipRect();
 
     // Metin yazı alanı bir ImGui öğesidir; tuvalin üstünde, düzenlenen metnin yanında açılır.

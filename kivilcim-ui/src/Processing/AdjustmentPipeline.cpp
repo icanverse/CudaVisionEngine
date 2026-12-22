@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <iterator>
 
@@ -37,6 +38,34 @@ AdjustmentPipeline::~AdjustmentPipeline() {
     release();
 }
 
+namespace {
+
+// Son açılan görsellerin çözülmüş önizlemesi (çalışma uzayında, float). Belge / sayfa değiştirirken aynı
+// görsele dönmek diskten yeniden çözmeyi (büyük JPEG'de ~0,4 sn) gerektirmesin. Yalnızca önizleme boyutu
+// tutulur (tam çözünürlük dışa aktarmada her seferinde okunur); dosya değişirse (zaman / boyut) geçersizdir.
+struct DecodedSource {
+    std::string path;
+    int maxSide = 0;
+    std::filesystem::file_time_type time;
+    std::uintmax_t size = 0;
+    Kio::FloatImage image;
+    int sourceWidth = 0;
+    int sourceHeight = 0;
+};
+constexpr std::size_t DECODED_CACHE_ENTRIES = 8;   // 2048 px önizlemede tanesi ~33 MB
+std::vector<DecodedSource> decodedCache;   // en yeni sonda
+
+bool fileStamp(const std::string& path, std::filesystem::file_time_type& time, std::uintmax_t& size) {
+    std::error_code error;
+    const std::filesystem::path file = std::filesystem::u8path(path);
+    time = std::filesystem::last_write_time(file, error);
+    if (error) return false;
+    size = std::filesystem::file_size(file, error);
+    return !error;
+}
+
+} // namespace
+
 bool AdjustmentPipeline::loadSource(const std::string& imagePath, int maxProxySide) {
     release();
 
@@ -44,16 +73,37 @@ bool AdjustmentPipeline::loadSource(const std::string& imagePath, int maxProxySi
     Kio::FloatImage image;
     int sourceWidth = 0;
     int sourceHeight = 0;
-    std::string error;
-    if (!Kio::ImageReader::readFitted(imagePath, maxProxySide, CHANNELS, true, image, sourceWidth, sourceHeight, error)) {
-        std::cerr << "[AdjustmentPipeline] Gorsel okunamadi: " << imagePath << " (" << error << ")\n";
-        return false;
+    const bool cacheable = maxProxySide < FULL_RESOLUTION;
+    std::filesystem::file_time_type time;
+    std::uintmax_t size = 0;
+    const bool stamped = cacheable && fileStamp(imagePath, time, size);
+    const auto cached = std::find_if(decodedCache.begin(), decodedCache.end(), [&](const DecodedSource& entry) {
+        return stamped && entry.path == imagePath && entry.maxSide == maxProxySide && entry.time == time && entry.size == size;
+    });
+    if (cached != decodedCache.end()) {
+        image = cached->image;
+        sourceWidth = cached->sourceWidth;
+        sourceHeight = cached->sourceHeight;
+        std::rotate(cached, cached + 1, decodedCache.end());   // en yeni sona
+    } else {
+        std::string error;
+        if (!Kio::ImageReader::readFitted(imagePath, maxProxySide, CHANNELS, true, image, sourceWidth, sourceHeight, error)) {
+            std::cerr << "[AdjustmentPipeline] Gorsel okunamadi: " << imagePath << " (" << error << ")\n";
+            return false;
+        }
+        // Renk yönetimi: gömülü profil varsa çalışma uzayına (sRGB) çevrilir.
+        std::string colorNote;
+        Krender::ColorManagement::toWorkingSpace(image.pixels.data(), static_cast<std::size_t>(image.width) * image.height,
+                                                 CHANNELS, image.iccProfile, colorNote);
+        if (!colorNote.empty()) std::cout << "[AdjustmentPipeline] Renk: " << colorNote << "\n";
+        if (stamped) {
+            decodedCache.erase(std::remove_if(decodedCache.begin(), decodedCache.end(),
+                                              [&](const DecodedSource& entry) { return entry.path == imagePath && entry.maxSide == maxProxySide; }),
+                               decodedCache.end());
+            if (decodedCache.size() >= DECODED_CACHE_ENTRIES) decodedCache.erase(decodedCache.begin());
+            decodedCache.push_back(DecodedSource{imagePath, maxProxySide, time, size, image, sourceWidth, sourceHeight});
+        }
     }
-    // Renk yönetimi: gömülü profil varsa çalışma uzayına (sRGB) çevrilir.
-    std::string colorNote;
-    Krender::ColorManagement::toWorkingSpace(image.pixels.data(), static_cast<std::size_t>(image.width) * image.height,
-                                             CHANNELS, image.iccProfile, colorNote);
-    if (!colorNote.empty()) std::cout << "[AdjustmentPipeline] Renk: " << colorNote << "\n";
     if (!uploadSource(image.pixels.data(), image.width, image.height, sourceWidth, sourceHeight)) return false;
     sourcePath = imagePath;
     sourceBits = image.sourceBits;

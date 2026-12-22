@@ -23,8 +23,16 @@ void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayW
                              (toolbars.rightPanel ? rightToolboxWidth + margin : 0.0f);
     const float topInset = margin + ((toolbars.baseBar || toolbars.contextBar) ? ToolboxUI::barHeight(iconSide) + margin : 0.0f);
 
+    // Alttaki sayfa paneli tuvalin serbest alanının altını kaplar.
+    const float pagesHeight = state->pages.pages.empty() ? 0.0f : PageStrip::height(*state);
+    const float bottomInset = margin + (pagesHeight > 0.0f ? pagesHeight + margin : 0.0f);
+
     // Tuval en önce çizilir; araç kutuları üstünde kalır.
-    canvasPanel.render(state, compositeTexture, displayWidth, displayHeight, leftInset, rightInset, topInset, margin);
+    canvasPanel.render(state, compositeTexture, displayWidth, displayHeight, leftInset, rightInset, topInset, bottomInset);
+    if (pagesHeight > 0.0f) {
+        pageStrip.renderGrid(state, ImVec2(leftInset, topInset), ImVec2(displayWidth - rightInset, displayHeight - bottomInset));
+        pageStrip.render(state, leftInset, displayWidth - rightInset, displayHeight - margin);
+    }
 
     if (toolbars.rightPanel) {
         rightToolbox.render(state, rightColumn ? displayWidth - layersWidth - margin : displayWidth, displayHeight);

@@ -53,12 +53,21 @@ void ExportDialog::outputSize(const Kdata::WorkspaceStateData& state, int& width
     height = std::max(1, static_cast<int>(std::lround(height * context.scale)));
 }
 
-std::string ExportDialog::outputPath(const Kdata::WorkspaceStateData& state) {
+std::string ExportDialog::outputPath(const Kdata::WorkspaceStateData& state, int pageNumber) {
     const Kdata::ExportContext& context = state.editors.exportCtx;
+    std::string name = FileDialogs::sanitizeFileName(context.fileName);
+    if (pageNumber > 0) {
+        char suffix[16];
+        std::snprintf(suffix, sizeof(suffix), "_%02d", pageNumber);
+        name += suffix;
+    }
     const std::filesystem::path path = FileDialogs::fromUtf8(context.folder) /
-                                       FileDialogs::fromUtf8(FileDialogs::sanitizeFileName(context.fileName) +
-                                                             Kio::ImageExporter::extension(context.format));
+                                       FileDialogs::fromUtf8(name + Kio::ImageExporter::extension(context.format));
     return FileDialogs::toUtf8(path);
+}
+
+bool ExportDialog::exportsAllPages(const Kdata::WorkspaceStateData& state) {
+    return state.editors.exportCtx.allPages && state.pages.count() > 1;
 }
 
 void ExportDialog::reportResult(bool success, const std::string& message) {
@@ -148,13 +157,37 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         int profile = std::clamp(context.outputProfile, 0, 2);
         if (DialogFrame::segmented("##ExportProfile", &profile, profiles, 3, fieldWidth)) context.outputProfile = profile;
     }
+    // Sayfalar: birden çok sayfa varsa hepsi tek seferde aktarılabilir.
+    const int pageCount = state.pages.count();
+    const bool allPages = exportsAllPages(state);
+    if (pageCount > 1) {
+        char label[48];
+        std::snprintf(label, sizeof(label), "Tüm sayfalar (%d)", pageCount);
+        SircaWidgets::toggle(label, &context.allPages);
+    }
+    const bool document = Kio::ImageExporter::isDocumentFormat(context.format);
+    const char* note = nullptr;
+    char noteBuffer[160];
     if (context.format == Kdata::ExportFormat::PPTX || context.format == Kdata::ExportFormat::ODP) {
+        const char* reader = context.format == Kdata::ExportFormat::PPTX ? "PowerPoint, Google Slaytlar ve Keynote açar."
+                                                                         : "LibreOffice Impress açar.";
+        if (allPages) {
+            std::snprintf(noteBuffer, sizeof(noteBuffer), "%d slaytlık sunum (slayt boyutu ilk sayfadan): %s", pageCount, reader);
+        } else {
+            std::snprintf(noteBuffer, sizeof(noteBuffer), "Tek slaytlık sunum: %s", reader);
+        }
+        note = noteBuffer;
+    } else if (allPages && document) {
+        std::snprintf(noteBuffer, sizeof(noteBuffer), "%d sayfalık PDF; her sayfa kendi boyutunda.", pageCount);
+        note = noteBuffer;
+    } else if (allPages) {
+        note = "Her sayfa ayrı dosyaya yazılır: ad_01, ad_02…";
+    }
+    if (note != nullptr) {
         SircaTheme::pushFont(FontRole::SMALL);
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
-        ImGui::TextUnformatted(context.format == Kdata::ExportFormat::PPTX
-                                   ? "Tek slaytlık sunum: PowerPoint, Google Slaytlar ve Keynote açar."
-                                   : "Tek slaytlık sunum: LibreOffice Impress açar.");
+        ImGui::TextUnformatted(note);
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
         SircaTheme::popFont();
@@ -280,13 +313,14 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
 
     const bool valid = !context.fileName.empty() && !context.folder.empty();
     char info[64];
-    std::snprintf(info, sizeof(info), "%d × %d px", outputWidth, outputHeight);
+    if (allPages) std::snprintf(info, sizeof(info), "%d sayfa · %d × %d px", pageCount, outputWidth, outputHeight);
+    else std::snprintf(info, sizeof(info), "%d × %d px", outputWidth, outputHeight);
     bool cancelled = false;
     const bool confirmed = DialogFrame::footer(info, "Dışa aktar", valid, cancelled, lastSuccess ? "Kapat" : "Vazgeç") ||
                            (enterPressed && valid);
     DialogFrame::end();
 
-    if (confirmed) lastPath = outputPath(state);
+    if (confirmed) lastPath = outputPath(state, allPages && !document ? 1 : 0);
     if (cancelled) close(state);
     return confirmed;
 }

@@ -1,5 +1,10 @@
 #include "Persistence/FileDialogs.h"
 
+#include "Codec/RawDecoder.h"
+
+#include <algorithm>
+#include <cctype>
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -70,6 +75,23 @@ std::string FileDialogs::sanitizeFileName(const std::string& name) {
     }
     while (!result.empty() && (result.back() == ' ' || result.back() == '.')) result.pop_back();
     return result.empty() ? std::string("adsız") : result;
+}
+
+std::vector<std::string> FileDialogs::imageExtensions() {
+    std::vector<std::string> extensions = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff"};
+    if (Kio::RawDecoder::supported()) {
+        const auto& raw = Kio::RawDecoder::extensions();
+        extensions.insert(extensions.end(), raw.begin(), raw.end());
+    }
+    return extensions;
+}
+
+bool FileDialogs::isSupportedImage(const std::string& pathUtf8) {
+    std::string extension = toUtf8(fromUtf8(pathUtf8).extension());
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::vector<std::string> known = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff"};
+    return std::find(known.begin(), known.end(), extension) != known.end() || Kio::RawDecoder::isRawExtension(extension);
 }
 
 #ifdef _WIN32
@@ -178,6 +200,66 @@ std::string pickFile(bool save, const std::string& initialUtf8, const char* titl
     return result;
 }
 
+std::vector<std::string> pickFiles(const std::string& initialUtf8, const char* title, const char* filterName,
+                                   const std::vector<std::string>& extensions) {
+    std::vector<std::string> result;
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    IFileOpenDialog* dialog = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+        DWORD options = 0;
+        dialog->GetOptions(&options);
+        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT);
+
+        const std::wstring wideTitle = FileDialogs::fromUtf8(title != nullptr ? title : "").wstring();
+        if (!wideTitle.empty()) dialog->SetTitle(wideTitle.c_str());
+
+        const std::wstring name = FileDialogs::fromUtf8(filterName != nullptr ? filterName : "").wstring();
+        std::wstring pattern;
+        for (const std::string& extension : extensions) {
+            if (!pattern.empty()) pattern += L";";
+            pattern += L"*" + FileDialogs::fromUtf8(extension).wstring();
+        }
+        if (pattern.empty()) pattern = L"*.*";
+        const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {L"Tüm dosyalar", L"*.*"}};
+        dialog->SetFileTypes(2, filters);
+
+        std::error_code error;
+        const std::filesystem::path initial = FileDialogs::fromUtf8(initialUtf8);
+        const std::filesystem::path folder = std::filesystem::is_directory(initial, error) ? initial : initial.parent_path();
+        if (!folder.empty()) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(SHCreateItemFromParsingName(folder.wstring().c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+                dialog->SetFolder(item);
+                item->Release();
+            }
+        }
+
+        if (SUCCEEDED(dialog->Show(GetActiveWindow()))) {
+            IShellItemArray* items = nullptr;
+            if (SUCCEEDED(dialog->GetResults(&items))) {
+                DWORD count = 0;
+                items->GetCount(&count);
+                for (DWORD i = 0; i < count; ++i) {
+                    IShellItem* item = nullptr;
+                    if (FAILED(items->GetItemAt(i, &item))) continue;
+                    PWSTR path = nullptr;
+                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                        result.push_back(FileDialogs::toUtf8(std::filesystem::path(path)));
+                        CoTaskMemFree(path);
+                    }
+                    item->Release();
+                }
+                items->Release();
+            }
+        }
+        dialog->Release();
+    }
+
+    if (SUCCEEDED(init)) CoUninitialize();
+    return result;
+}
+
 } // namespace
 
 std::string FileDialogs::openFile(const std::string& initialFolderUtf8, const char* title, const char* filterName,
@@ -188,6 +270,11 @@ std::string FileDialogs::openFile(const std::string& initialFolderUtf8, const ch
 std::string FileDialogs::openFile(const std::string& initialFolderUtf8, const char* title, const char* filterName,
                                   const std::vector<std::string>& extensions) {
     return pickFile(false, initialFolderUtf8, title, filterName, extensions);
+}
+
+std::vector<std::string> FileDialogs::openFiles(const std::string& initialFolderUtf8, const char* title,
+                                                const char* filterName, const std::vector<std::string>& extensions) {
+    return pickFiles(initialFolderUtf8, title, filterName, extensions);
 }
 
 std::string FileDialogs::saveFile(const std::string& initialPathUtf8, const char* title, const char* filterName,
@@ -213,6 +300,9 @@ std::string FileDialogs::pickFolder(const std::string&, const char*) { return {}
 std::string FileDialogs::openFile(const std::string&, const char*, const char*, const char*) { return {}; }
 std::string FileDialogs::openFile(const std::string&, const char*, const char*, const std::vector<std::string>&) { return {}; }
 std::string FileDialogs::saveFile(const std::string&, const char*, const char*, const char*) { return {}; }
+std::vector<std::string> FileDialogs::openFiles(const std::string&, const char*, const char*, const std::vector<std::string>&) {
+    return {};
+}
 void FileDialogs::revealInExplorer(const std::string&) {}
 
 #endif

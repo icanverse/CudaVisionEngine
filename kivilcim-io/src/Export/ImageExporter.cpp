@@ -91,39 +91,65 @@ std::vector<unsigned char> embedJpegIcc(const std::vector<unsigned char>& jpeg, 
 }
 
 // Tek sayfalık PDF: görüntü JPEG olarak gömülür.
-std::vector<unsigned char> buildPdf(const std::vector<unsigned char>& jpeg, int width, int height, int dpi) {
-    const double pageWidth = width * 72.0 / std::max(dpi, 1);
-    const double pageHeight = height * 72.0 / std::max(dpi, 1);
+// Gömülecek, kodlanmış bir sayfa görüntüsü.
+struct EncodedPage {
+    std::vector<unsigned char> bytes;   // JPEG (PDF ve şeffaflıksız sunum) ya da PNG
+    bool png = false;
+    int width = 0;
+    int height = 0;
+};
 
+// Her sayfa kendi boyutunda (dpi'ye göre punto); görüntü JPEG (DCTDecode).
+std::vector<unsigned char> buildPdf(const std::vector<EncodedPage>& pages, int dpi) {
     std::vector<unsigned char> pdf;
     std::vector<std::size_t> offsets;
     const auto text = [&pdf](const std::string& value) { pdf.insert(pdf.end(), value.begin(), value.end()); };
-    const auto object = [&](const std::string& body) {
-        offsets.push_back(pdf.size());
-        text(std::to_string(offsets.size()) + " 0 obj\n" + body + "\nendobj\n");
+    const auto begin = [&](int number) {
+        if (static_cast<int>(offsets.size()) < number) offsets.resize(number, 0);
+        offsets[number - 1] = pdf.size();
+        text(std::to_string(number) + " 0 obj\n");
+    };
+    const auto number = [](double value) {
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out.setf(std::ios::fixed);
+        out.precision(2);
+        out << value;
+        return out.str();
     };
 
-    std::ostringstream size;
-    size.setf(std::ios::fixed);
-    size.precision(2);
-    size << pageWidth << " " << pageHeight;
+    // Nesneler: 1 katalog, 2 sayfalar, sonra her sayfa için 3 nesne (sayfa, görüntü, içerik).
+    const int count = static_cast<int>(pages.size());
+    std::string kids;
+    for (int i = 0; i < count; ++i) kids += std::to_string(3 + i * 3) + " 0 R ";
 
     text("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-    object("<< /Type /Catalog /Pages 2 0 R >>");
-    object("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    object("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + size.str() +
-           "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+    begin(1);
+    text("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    begin(2);
+    text("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(count) + " >>\nendobj\n");
 
-    offsets.push_back(pdf.size());
-    text("4 0 obj\n<< /Type /XObject /Subtype /Image /Width " + std::to_string(width) + " /Height " +
-         std::to_string(height) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
-         std::to_string(jpeg.size()) + " >>\nstream\n");
-    pdf.insert(pdf.end(), jpeg.begin(), jpeg.end());
-    text("\nendstream\nendobj\n");
+    for (int i = 0; i < count; ++i) {
+        const EncodedPage& page = pages[i];
+        const int pageObject = 3 + i * 3;
+        const std::string width = number(page.width * 72.0 / std::max(dpi, 1));
+        const std::string height = number(page.height * 72.0 / std::max(dpi, 1));
 
-    const std::string content = "q " + size.str().substr(0, size.str().find(' ')) + " 0 0 " +
-                                size.str().substr(size.str().find(' ') + 1) + " 0 0 cm /Im0 Do Q";
-    object("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "\nendstream");
+        begin(pageObject);
+        text("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + width + " " + height + "] /Resources << /XObject << /Im0 " +
+             std::to_string(pageObject + 1) + " 0 R >> >> /Contents " + std::to_string(pageObject + 2) + " 0 R >>\nendobj\n");
+
+        begin(pageObject + 1);
+        text("<< /Type /XObject /Subtype /Image /Width " + std::to_string(page.width) + " /Height " +
+             std::to_string(page.height) + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
+             std::to_string(page.bytes.size()) + " >>\nstream\n");
+        pdf.insert(pdf.end(), page.bytes.begin(), page.bytes.end());
+        text("\nendstream\nendobj\n");
+
+        const std::string content = "q " + width + " 0 0 " + height + " 0 0 cm /Im0 Do Q";
+        begin(pageObject + 2);
+        text("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "\nendstream\nendobj\n");
+    }
 
     const std::size_t xref = pdf.size();
     text("xref\n0 " + std::to_string(offsets.size() + 1) + "\n0000000000 65535 f \n");
@@ -216,6 +242,15 @@ void slideInches(int width, int height, int dpi, double& slideWidth, double& sli
     slideHeight = std::min(56.0, slideHeight * grow);
 }
 
+// Görüntü slayta oranıyla sığdırılır ve ortalanır (EMU ya da cm: birim çağıranın).
+void fitInSlide(int width, int height, double slideWidth, double slideHeight, double& x, double& y, double& w, double& h) {
+    const double scale = std::min(slideWidth / std::max(width, 1), slideHeight / std::max(height, 1));
+    w = width * scale;
+    h = height * scale;
+    x = (slideWidth - w) * 0.5;
+    y = (slideHeight - h) * 0.5;
+}
+
 constexpr const char* XML_HEADER = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 constexpr const char* NS_PRESENTATION =
     " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
@@ -261,13 +296,27 @@ std::string themeXml() {
            "</a:fmtScheme></a:themeElements></a:theme>";
 }
 
-// Tek slaytlık PowerPoint sunumu: slayt görüntüyle aynı en-boy oranında, görüntü slaytı kaplar.
-std::vector<unsigned char> buildPptx(const std::vector<unsigned char>& image, bool png, int width, int height, int dpi) {
+// PowerPoint sunumu: slayt boyutu ilk sayfadan; her sayfa bir slayt, görüntü slayta oranıyla sığar.
+std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int dpi) {
     double slideWidth = 0.0, slideHeight = 0.0;
-    slideInches(width, height, dpi, slideWidth, slideHeight);
-    const std::string cx = std::to_string(static_cast<long long>(std::llround(slideWidth * 914400.0)));
-    const std::string cy = std::to_string(static_cast<long long>(std::llround(slideHeight * 914400.0)));
-    const std::string imageName = png ? "image1.png" : "image1.jpeg";
+    slideInches(pages.front().width, pages.front().height, dpi, slideWidth, slideHeight);
+    const double slideCx = std::round(slideWidth * 914400.0);
+    const double slideCy = std::round(slideHeight * 914400.0);
+    const auto emu = [](double value) { return std::to_string(static_cast<long long>(std::llround(value))); };
+
+    std::string overrides;
+    std::string slideIds;
+    std::string presentationRels = relationship("rId1", "slideMaster", "slideMasters/slideMaster1.xml") +
+                                   relationship("rId2", "theme", "theme/theme1.xml");
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+        const std::string n = std::to_string(i + 1);
+        overrides += "<Override PartName=\"/ppt/slides/slide" + n +
+                     ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>";
+        slideIds += "<p:sldId id=\"" + std::to_string(256 + i) + "\" r:id=\"rIdS" + n + "\"/>";
+        presentationRels += std::string("<Relationship Id=\"rIdS") + n +
+                            "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" Target=\"slides/slide" +
+                            n + ".xml\"/>";
+    }
 
     StoredZip zip;
     zip.add("[Content_Types].xml", std::string(XML_HEADER) +
@@ -279,19 +328,16 @@ std::vector<unsigned char> buildPptx(const std::vector<unsigned char>& image, bo
         "<Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/>"
         "<Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml\"/>"
         "<Override PartName=\"/ppt/slideLayouts/slideLayout1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml\"/>"
-        "<Override PartName=\"/ppt/slides/slide1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>"
+        + overrides +
         "<Override PartName=\"/ppt/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>"
         "</Types>");
     zip.add("_rels/.rels", relationships(relationship("rId1", "officeDocument", "ppt/presentation.xml")));
 
     zip.add("ppt/presentation.xml", std::string(XML_HEADER) + "<p:presentation" + NS_PRESENTATION + ">"
         "<p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst>"
-        "<p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst>"
-        "<p:sldSz cx=\"" + cx + "\" cy=\"" + cy + "\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>");
-    zip.add("ppt/_rels/presentation.xml.rels", relationships(
-        relationship("rId1", "slideMaster", "slideMasters/slideMaster1.xml") +
-        relationship("rId2", "slide", "slides/slide1.xml") +
-        relationship("rId3", "theme", "theme/theme1.xml")));
+        "<p:sldIdLst>" + slideIds + "</p:sldIdLst>"
+        "<p:sldSz cx=\"" + emu(slideCx) + "\" cy=\"" + emu(slideCy) + "\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>");
+    zip.add("ppt/_rels/presentation.xml.rels", relationships(presentationRels));
 
     zip.add("ppt/slideMasters/slideMaster1.xml", std::string(XML_HEADER) + "<p:sldMaster" + NS_PRESENTATION + ">"
         "<p:cSld><p:spTree>" + EMPTY_TREE + "</p:spTree></p:cSld>"
@@ -308,39 +354,59 @@ std::vector<unsigned char> buildPptx(const std::vector<unsigned char>& image, bo
     zip.add("ppt/slideLayouts/_rels/slideLayout1.xml.rels", relationships(
         relationship("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")));
 
-    zip.add("ppt/slides/slide1.xml", std::string(XML_HEADER) + "<p:sld" + NS_PRESENTATION + "><p:cSld><p:spTree>" +
-        EMPTY_TREE +
-        "<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Kivilcim\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>"
-        "<p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>"
-        "<p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + cx + "\" cy=\"" + cy + "\"/></a:xfrm>"
-        "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
-        "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
-    zip.add("ppt/slides/_rels/slide1.xml.rels", relationships(
-        relationship("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml") +
-        relationship("rId2", "image", "../media/" + imageName)));
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+        const EncodedPage& page = pages[i];
+        const std::string n = std::to_string(i + 1);
+        const std::string imageName = "image" + n + (page.png ? ".png" : ".jpeg");
+        double x = 0.0, y = 0.0, w = 0.0, h = 0.0;
+        fitInSlide(page.width, page.height, slideCx, slideCy, x, y, w, h);
+        zip.add("ppt/slides/slide" + n + ".xml", std::string(XML_HEADER) + "<p:sld" + NS_PRESENTATION + "><p:cSld><p:spTree>" +
+            EMPTY_TREE +
+            "<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Kivilcim " + n + "\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>"
+            "<p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>"
+            "<p:spPr><a:xfrm><a:off x=\"" + emu(x) + "\" y=\"" + emu(y) + "\"/><a:ext cx=\"" + emu(w) + "\" cy=\"" + emu(h) + "\"/></a:xfrm>"
+            "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
+            "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
+        zip.add("ppt/slides/_rels/slide" + n + ".xml.rels", relationships(
+            relationship("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml") +
+            relationship("rId2", "image", "../media/" + imageName)));
+        zip.add("ppt/media/" + imageName, page.bytes);
+    }
 
     zip.add("ppt/theme/theme1.xml", themeXml());
-    zip.add("ppt/media/" + imageName, image);
     return zip.finish();
 }
 
-// Tek slaytlık OpenDocument sunumu (LibreOffice Impress).
-std::vector<unsigned char> buildOdp(const std::vector<unsigned char>& image, bool png, int width, int height, int dpi) {
+// OpenDocument sunumu (LibreOffice Impress): slayt boyutu ilk sayfadan, her sayfa bir slayt.
+std::vector<unsigned char> buildOdp(const std::vector<EncodedPage>& pages, int dpi) {
     double slideWidth = 0.0, slideHeight = 0.0;
-    slideInches(width, height, dpi, slideWidth, slideHeight);
-    std::ostringstream w, h;
-    w.imbue(std::locale::classic());
-    h.imbue(std::locale::classic());
-    w.setf(std::ios::fixed);
-    h.setf(std::ios::fixed);
-    w.precision(3);
-    h.precision(3);
-    w << slideWidth * 2.54 << "cm";
-    h << slideHeight * 2.54 << "cm";
-    const std::string imagePath = png ? "Pictures/image1.png" : "Pictures/image1.jpg";
-    const std::string mediaType = png ? "image/png" : "image/jpeg";
+    slideInches(pages.front().width, pages.front().height, dpi, slideWidth, slideHeight);
+    const auto cm = [](double inches) {
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out.setf(std::ios::fixed);
+        out.precision(3);
+        out << inches * 2.54 << "cm";
+        return out.str();
+    };
 
     const std::string office = "urn:oasis:names:tc:opendocument:xmlns:";
+    std::string manifestImages;
+    std::string slides;
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+        const EncodedPage& page = pages[i];
+        const std::string n = std::to_string(i + 1);
+        const std::string imagePath = "Pictures/image" + n + (page.png ? ".png" : ".jpg");
+        manifestImages += "<manifest:file-entry manifest:full-path=\"" + imagePath + "\" manifest:media-type=\"" +
+                          (page.png ? "image/png" : "image/jpeg") + "\"/>";
+        double x = 0.0, y = 0.0, w = 0.0, h = 0.0;
+        fitInSlide(page.width, page.height, slideWidth, slideHeight, x, y, w, h);
+        slides += "<draw:page draw:name=\"Kivilcim " + n + "\" draw:master-page-name=\"Default\">"
+                  "<draw:frame svg:x=\"" + cm(x) + "\" svg:y=\"" + cm(y) + "\" svg:width=\"" + cm(w) + "\" svg:height=\"" + cm(h) + "\">"
+                  "<draw:image xlink:href=\"" + imagePath + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>"
+                  "</draw:frame></draw:page>";
+    }
+
     StoredZip zip;
     zip.add("mimetype", std::string("application/vnd.oasis.opendocument.presentation"));   // ilk ve sıkıştırmasız olmalı
     zip.add("META-INF/manifest.xml", std::string(XML_HEADER) +
@@ -348,25 +414,23 @@ std::vector<unsigned char> buildOdp(const std::vector<unsigned char>& image, boo
         "<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.2\" manifest:media-type=\"application/vnd.oasis.opendocument.presentation\"/>"
         "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
         "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>"
-        "<manifest:file-entry manifest:full-path=\"" + imagePath + "\" manifest:media-type=\"" + mediaType + "\"/>"
-        "</manifest:manifest>");
+        + manifestImages + "</manifest:manifest>");
     zip.add("styles.xml", std::string(XML_HEADER) +
         "<office:document-styles xmlns:office=\"" + office + "office:1.0\" xmlns:style=\"" + office + "style:1.0\""
         " xmlns:fo=\"" + office + "xsl-fo-compatible:1.0\" xmlns:draw=\"" + office + "drawing:1.0\" office:version=\"1.2\">"
-        "<office:styles/><office:automatic-styles>"   // office:styles olmadan Impress sayfa boyutunu yok sayıyor"
+        "<office:styles/><office:automatic-styles>"   // office:styles olmadan Impress sayfa boyutunu yok sayıyor
         "<style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0cm\" fo:margin-bottom=\"0cm\""
-        " fo:margin-left=\"0cm\" fo:margin-right=\"0cm\" fo:page-width=\"" + w.str() + "\" fo:page-height=\"" + h.str() + "\"/>"
+        " fo:margin-left=\"0cm\" fo:margin-right=\"0cm\" fo:page-width=\"" + cm(slideWidth) + "\" fo:page-height=\"" + cm(slideHeight) + "\"/>"
         "</style:page-layout></office:automatic-styles><office:master-styles>"
         "<style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>");
     zip.add("content.xml", std::string(XML_HEADER) +
         "<office:document-content xmlns:office=\"" + office + "office:1.0\" xmlns:draw=\"" + office + "drawing:1.0\""
         " xmlns:svg=\"" + office + "svg-compatible:1.0\" xmlns:presentation=\"" + office + "presentation:1.0\""
         " xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\"><office:body><office:presentation>"
-        "<draw:page draw:name=\"Kivilcim\" draw:master-page-name=\"Default\">"
-        "<draw:frame svg:x=\"0cm\" svg:y=\"0cm\" svg:width=\"" + w.str() + "\" svg:height=\"" + h.str() + "\">"
-        "<draw:image xlink:href=\"" + imagePath + "\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>"
-        "</draw:frame></draw:page></office:presentation></office:body></office:document-content>");
-    zip.add(imagePath, image);
+        + slides + "</office:presentation></office:body></office:document-content>");
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+        zip.add("Pictures/image" + std::to_string(i + 1) + (pages[i].png ? ".png" : ".jpg"), pages[i].bytes);
+    }
     return zip.finish();
 }
 
@@ -396,6 +460,130 @@ bool ImageExporter::supportsIcc(ExportFormat format) {
 
 bool ImageExporter::supportsHighBitDepth(ExportFormat format) {
     return format == ExportFormat::PNG || format == ExportFormat::TIFF;
+}
+
+namespace {
+
+// 8 bitlik yol: kırp, hedef boyuta örnekle, gerekirse beyaz zemine düzleştir. Satır 0 üst kenar.
+bool preparePixels(const std::vector<float>& rgbaBottomUp, int sourceWidth, int sourceHeight, const ImageExporter::CropRect& crop,
+                   int outputWidth, int outputHeight, bool alpha, std::vector<unsigned char>& pixels, int& components,
+                   std::string& error) {
+    if (sourceWidth <= 0 || sourceHeight <= 0 ||
+        rgbaBottomUp.size() < static_cast<std::size_t>(sourceWidth) * sourceHeight * 4) {
+        error = "Dışa aktarılacak görüntü hazır değil.";
+        return false;
+    }
+    if (outputWidth <= 0 || outputHeight <= 0 || outputWidth > 30000 || outputHeight > 30000) {
+        error = "Geçersiz çıktı boyutu.";
+        return false;
+    }
+    const int left = std::clamp(static_cast<int>(std::lround(crop.left * sourceWidth)), 0, sourceWidth - 1);
+    const int top = std::clamp(static_cast<int>(std::lround(crop.top * sourceHeight)), 0, sourceHeight - 1);
+    const int right = std::clamp(static_cast<int>(std::lround(crop.right * sourceWidth)), left + 1, sourceWidth);
+    const int bottom = std::clamp(static_cast<int>(std::lround(crop.bottom * sourceHeight)), top + 1, sourceHeight);
+    const int cropWidth = right - left;
+    const int cropHeight = bottom - top;
+
+    std::vector<unsigned char> cropped(static_cast<std::size_t>(cropWidth) * cropHeight * 4);
+    for (int y = 0; y < cropHeight; ++y) {
+        const int sourceRow = sourceHeight - 1 - (top + y);
+        const float* in = &rgbaBottomUp[(static_cast<std::size_t>(sourceRow) * sourceWidth + left) * 4];
+        unsigned char* out = &cropped[static_cast<std::size_t>(y) * cropWidth * 4];
+        for (int i = 0; i < cropWidth * 4; ++i) out[i] = static_cast<unsigned char>(std::clamp(in[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+    }
+    if (cropWidth == outputWidth && cropHeight == outputHeight) {
+        pixels = std::move(cropped);
+    } else {
+        pixels.resize(static_cast<std::size_t>(outputWidth) * outputHeight * 4);
+        if (!stbir_resize_uint8_srgb(cropped.data(), cropWidth, cropHeight, 0, pixels.data(), outputWidth, outputHeight, 0, 4, 3, 0)) {
+            error = "Görüntü yeniden boyutlandırılamadı.";
+            return false;
+        }
+    }
+    components = 4;
+    if (!alpha) {
+        std::vector<unsigned char> rgb(static_cast<std::size_t>(outputWidth) * outputHeight * 3);
+        for (std::size_t i = 0, count = static_cast<std::size_t>(outputWidth) * outputHeight; i < count; ++i) {
+            const float a = pixels[i * 4 + 3] / 255.0f;
+            for (int c = 0; c < 3; ++c) rgb[i * 3 + c] = static_cast<unsigned char>(pixels[i * 4 + c] * a + 255.0f * (1.0f - a) + 0.5f);
+        }
+        pixels = std::move(rgb);
+        components = 3;
+    }
+    return true;
+}
+
+// Belge biçimi için sayfa görüntüsünü kodlar: PDF her zaman JPEG; sunumda şeffaflık korunuyorsa PNG.
+bool encodePage(ExportFormat format, const std::vector<unsigned char>& pixels, int components, int width, int height,
+                bool alpha, int quality, EncodedPage& page) {
+    page = EncodedPage{};
+    page.width = width;
+    page.height = height;
+    page.png = format != ExportFormat::PDF && alpha;
+    const int ok = page.png
+        ? stbi_write_png_to_func(appendBytes, &page.bytes, width, height, components, pixels.data(), width * components)
+        : stbi_write_jpg_to_func(appendBytes, &page.bytes, width, height, components, pixels.data(), std::clamp(quality, 1, 100));
+    return ok != 0 && !page.bytes.empty();
+}
+
+std::vector<unsigned char> buildDocument(ExportFormat format, const std::vector<EncodedPage>& pages, int dpi) {
+    if (pages.empty()) return {};
+    if (format == ExportFormat::PDF) return buildPdf(pages, dpi);
+    if (format == ExportFormat::PPTX) return buildPptx(pages, dpi);
+    return buildOdp(pages, dpi);
+}
+
+} // namespace
+
+bool ImageExporter::isDocumentFormat(ExportFormat format) {
+    return format == ExportFormat::PDF || format == ExportFormat::PPTX || format == ExportFormat::ODP;
+}
+
+DocumentWriter::DocumentWriter(ExportFormat format, int quality, bool keepTransparency, int dpi)
+    : format(format), quality(quality), alpha(keepTransparency && ImageExporter::supportsTransparency(format)), dpi(dpi) {}
+
+bool DocumentWriter::addPage(const ImageExporter::Page& page, std::string& error) {
+    if (!ImageExporter::isDocumentFormat(format)) {
+        error = "Çok sayfalı çıktı yalnızca PDF, PPTX ve ODP'de.";
+        return false;
+    }
+    if (page.rgba == nullptr) {
+        error = "Sayfa görüntüsü hazır değil.";
+        return false;
+    }
+    std::vector<unsigned char> pixels;
+    int components = 0;
+    if (!preparePixels(*page.rgba, page.width, page.height, page.crop, page.outputWidth, page.outputHeight, alpha, pixels,
+                       components, error)) {
+        return false;
+    }
+    EncodedPage item;
+    if (!encodePage(format, pixels, components, page.outputWidth, page.outputHeight, alpha, quality, item)) {
+        error = "Görüntü kodlanamadı.";
+        return false;
+    }
+    encoded.push_back(std::move(item.bytes));
+    widths.push_back(item.width);
+    heights.push_back(item.height);
+    png.push_back(item.png);
+    return true;
+}
+
+bool DocumentWriter::finish(const std::string& pathUtf8, std::string& error) {
+    std::vector<EncodedPage> pages(encoded.size());
+    for (std::size_t i = 0; i < encoded.size(); ++i) {
+        pages[i].bytes = std::move(encoded[i]);
+        pages[i].width = widths[i];
+        pages[i].height = heights[i];
+        pages[i].png = png[i];
+    }
+    encoded.clear();
+    const std::vector<unsigned char> bytes = buildDocument(format, pages, dpi);
+    if (bytes.empty()) {
+        error = "Belge oluşturulamadı.";
+        return false;
+    }
+    return writeFile(pathUtf8, bytes, error);
 }
 
 bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sourceWidth, int sourceHeight,
@@ -470,42 +658,12 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
         return writeFile(pathUtf8, encoded, error);
     }
 
-    // float RGBA (alt-üst) → RGBA8 (üst-alt)
-    std::vector<unsigned char> cropped(static_cast<std::size_t>(cropWidth) * cropHeight * 4);
-    for (int y = 0; y < cropHeight; ++y) {
-        const int sourceRow = sourceHeight - 1 - (top + y);
-        const float* in = &rgbaBottomUp[(static_cast<std::size_t>(sourceRow) * sourceWidth + left) * 4];
-        unsigned char* out = &cropped[static_cast<std::size_t>(y) * cropWidth * 4];
-        for (int i = 0; i < cropWidth * 4; ++i) {
-            out[i] = static_cast<unsigned char>(std::clamp(in[i], 0.0f, 1.0f) * 255.0f + 0.5f);
-        }
-    }
-
-    std::vector<unsigned char> pixels;
-    if (cropWidth == outputWidth && cropHeight == outputHeight) {
-        pixels = std::move(cropped);
-    } else {
-        pixels.resize(static_cast<std::size_t>(outputWidth) * outputHeight * 4);
-        if (!stbir_resize_uint8_srgb(cropped.data(), cropWidth, cropHeight, 0, pixels.data(), outputWidth, outputHeight,
-                                     0, 4, 3, 0)) {
-            error = "Görüntü yeniden boyutlandırılamadı.";
-            return false;
-        }
-    }
-
-    // Şeffaflık yoksa beyaz zemine düzleştir.
+    // 8 bit: kırp, örnekle, düzleştir (şeffaflık yoksa beyaz zemine).
     const bool alpha = keepTransparency && supportsTransparency(format);
+    std::vector<unsigned char> pixels;
     int components = 4;
-    if (!alpha) {
-        std::vector<unsigned char> rgb(static_cast<std::size_t>(outputWidth) * outputHeight * 3);
-        for (std::size_t i = 0, count = static_cast<std::size_t>(outputWidth) * outputHeight; i < count; ++i) {
-            const float a = pixels[i * 4 + 3] / 255.0f;
-            for (int c = 0; c < 3; ++c) {
-                rgb[i * 3 + c] = static_cast<unsigned char>(pixels[i * 4 + c] * a + 255.0f * (1.0f - a) + 0.5f);
-            }
-        }
-        pixels = std::move(rgb);
-        components = 3;
+    if (!preparePixels(rgbaBottomUp, sourceWidth, sourceHeight, crop, outputWidth, outputHeight, alpha, pixels, components, error)) {
+        return false;
     }
 
     std::vector<unsigned char> bytes;
@@ -527,24 +685,12 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
         case ExportFormat::TGA:
             ok = stbi_write_tga_to_func(appendBytes, &bytes, outputWidth, outputHeight, components, pixels.data());
             break;
-        case ExportFormat::PDF: {
-            std::vector<unsigned char> jpeg;
-            ok = stbi_write_jpg_to_func(appendBytes, &jpeg, outputWidth, outputHeight, components, pixels.data(), jpegQuality);
-            if (ok) bytes = buildPdf(jpeg, outputWidth, outputHeight, dpi);
-            break;
-        }
+        case ExportFormat::PDF:
         case ExportFormat::PPTX:
         case ExportFormat::ODP: {
-            // Şeffaflık korunuyorsa PNG, değilse (daha küçük) JPEG gömülür.
-            std::vector<unsigned char> image;
-            ok = alpha ? stbi_write_png_to_func(appendBytes, &image, outputWidth, outputHeight, components, pixels.data(),
-                                                outputWidth * components)
-                       : stbi_write_jpg_to_func(appendBytes, &image, outputWidth, outputHeight, components, pixels.data(),
-                                                jpegQuality);
-            if (ok) {
-                bytes = format == ExportFormat::PPTX ? buildPptx(image, alpha, outputWidth, outputHeight, dpi)
-                                                             : buildOdp(image, alpha, outputWidth, outputHeight, dpi);
-            }
+            EncodedPage page;
+            ok = encodePage(format, pixels, components, outputWidth, outputHeight, alpha, quality, page);
+            if (ok) bytes = buildDocument(format, {page}, dpi);
             break;
         }
         case ExportFormat::TIFF:

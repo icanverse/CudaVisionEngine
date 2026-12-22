@@ -54,6 +54,7 @@ namespace Kdata {
         int customWidth = 0;
         int customHeight = 0;
         bool lockAspect = true;
+        bool allPages = false;          // çok sayfalı çalışma alanında: belge biçiminde tek dosya, görselde sayfa başına bir dosya
         std::string folder;
         std::string fileName;
     };
@@ -123,4 +124,4 @@ namespace Kdata {
         }
     };
 
-}
+}

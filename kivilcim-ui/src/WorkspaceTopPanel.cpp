@@ -7,6 +7,8 @@
 #include "Plugin/ContentRegistry.h"
 #include "PreferencesPanel.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
@@ -180,6 +182,24 @@ bool WorkspaceTopPanel::render(
         ImGui::Separator();
         if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S")) state->editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
         if (ImGui::MenuItem("Dışa aktar...", "Ctrl+Shift+E")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        ImGui::Separator();
+        Kdata::PagesData& pages = state->pages;
+        if (!pages.presentation) {
+            if (ImGui::MenuItem("Sunuma çevir")) {
+                pages.presentation = true;
+                pages.stripOpen = true;
+                pages.structureModified = true;
+            }
+            ImGui::SetItemTooltip("Sayfa şeridi ve sayfa araçları açılır; sayfa ekleyebilir, sunum olarak dışa aktarabilirsiniz.");
+        } else {
+            if (ImGui::MenuItem("Sunumdan çık", nullptr, false, pages.count() <= 1)) {
+                pages.presentation = false;
+                pages.gridView = false;
+                pages.structureModified = true;
+            }
+            ImGui::SetItemTooltip(pages.count() <= 1 ? "Belge tek görsel olarak düzenlenir; sayfa şeridi gizlenir."
+                                                     : "Önce tek sayfa kalacak şekilde diğer sayfaları silin.");
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Çalışma alanını kapat", "otomatik kaydedilir")) closeWorkspace = true;
         ImGui::EndPopup();
@@ -389,9 +409,101 @@ bool WorkspaceTopPanel::render(
     popMenuStyle();
 
     ImGui::SameLine(0.0f, 8.0f);
-    const float dragAreaStartX = ImGui::GetCursorPosX();
-
     Kui::SircaTheme::popFont();
+
+    // ------------------------------------------------ belge sekmeleri (yalnızca dosya adı)
+    {
+        const float controlsReserve = SETTINGS_BUTTON_WIDTH * 2.0f + 1.0f + WINDOW_BUTTON_WIDTH * 3.0f + 60.0f;
+        float x = ImGui::GetCursorPosX() + 10.0f;
+        const float limit = displayWidth - controlsReserve;
+        const float tabHeight = WORKSPACE_PANEL_HEIGHT - 14.0f;
+        const float tabY = (WORKSPACE_PANEL_HEIGHT - tabHeight) * 0.5f;
+        const int activeId = state->project.id;
+        Kdata::DocumentTabsData& documents = state->documents;
+        Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+        for (std::size_t i = 0; i < documents.tabs.size(); ++i) {
+            const Kdata::DocumentTab& tab = documents.tabs[i];
+            const bool active = tab.projectId == activeId;
+            const float textWidth = ImGui::CalcTextSize(tab.name.c_str()).x;
+            const float width = std::clamp(textWidth + 44.0f, 96.0f, 210.0f);
+            if (x + width > limit) break;   // sığmayanlar gösterilmez (sekme listesi ileride kayar olur)
+
+            ImGui::SetCursorPos(ImVec2(x, tabY));
+            ImGui::PushID(tab.projectId);
+            ImGui::InvisibleButton("##DocumentTab", ImVec2(width, tabHeight));
+            const bool hovered = ImGui::IsItemHovered();
+            const ImVec2 tabMin = ImGui::GetItemRectMin();
+            const ImVec2 tabMax = ImGui::GetItemRectMax();
+            const ImVec2 closeCenter(tabMax.x - 14.0f, (tabMin.y + tabMax.y) * 0.5f);
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const bool overClose = hovered && std::fabs(mouse.x - closeCenter.x) <= 8.0f && std::fabs(mouse.y - closeCenter.y) <= 8.0f;
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                if (overClose) documents.closeRequest = tab.projectId;
+                else if (!active) documents.switchRequest = tab.projectId;
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Middle)) documents.closeRequest = tab.projectId;
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                tabMenuProject = tab.projectId;
+                openTabMenu = true;   // menü sekme kimliğinin dışında açılır
+            }
+            if (hovered && !overClose) ImGui::SetTooltip("%s", tab.name.c_str());
+
+            const ImVec4 background = active ? Kui::SircaTheme::withAlpha(palette.topBarHover, palette.topBarHover.w * 2.2f)
+                                    : hovered ? palette.topBarHover : ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+            drawList->AddRectFilled(tabMin, tabMax, Kui::SircaTheme::u32(background), 7.0f);
+            if (active) {
+                drawList->AddLine(ImVec2(tabMin.x + 10.0f, tabMax.y - 1.0f), ImVec2(tabMax.x - 10.0f, tabMax.y - 1.0f),
+                                  Kui::SircaTheme::u32(palette.accent), 2.0f);
+            }
+            const ImVec4 textColor = active ? palette.text : palette.textMuted;
+            ImGui::PushClipRect(tabMin, ImVec2(tabMax.x - 26.0f, tabMax.y), true);
+            drawList->AddText(ImVec2(tabMin.x + 12.0f, (tabMin.y + tabMax.y - ImGui::GetTextLineHeight()) * 0.5f),
+                              Kui::SircaTheme::u32(textColor), tab.name.c_str());
+            ImGui::PopClipRect();
+            if (active || hovered) {
+                const ImU32 cross = Kui::SircaTheme::u32(overClose ? palette.text : palette.textMuted);
+                if (overClose) drawList->AddCircleFilled(closeCenter, 8.0f, Kui::SircaTheme::u32(palette.topBarHover));
+                drawList->AddLine(ImVec2(closeCenter.x - 3.5f, closeCenter.y - 3.5f), ImVec2(closeCenter.x + 3.5f, closeCenter.y + 3.5f), cross, 1.4f);
+                drawList->AddLine(ImVec2(closeCenter.x + 3.5f, closeCenter.y - 3.5f), ImVec2(closeCenter.x - 3.5f, closeCenter.y + 3.5f), cross, 1.4f);
+            }
+            if (overClose) ImGui::SetTooltip("Kapat (açık değişiklikler kaydedilir)");
+            ImGui::PopID();
+            x += width + 4.0f;
+        }
+        if (openTabMenu) {
+            ImGui::OpenPopup("Belge_Menusu");
+            openTabMenu = false;
+        }
+        pushMenuStyle();
+        if (ImGui::BeginPopup("Belge_Menusu")) {
+            const auto tab = std::find_if(documents.tabs.begin(), documents.tabs.end(),
+                                          [this](const Kdata::DocumentTab& item) { return item.projectId == tabMenuProject; });
+            if (tab != documents.tabs.end()) {
+                ImGui::TextDisabled("%s", tab->name.c_str());
+                ImGui::Separator();
+                const bool other = tab->projectId != activeId && state->pages.valid(state->pages.activeIndex);
+                if (other) {
+                    const int page = state->pages.activeIndex;
+                    const auto item = [&](const char* label, bool asLayer, bool linked) {
+                        if (ImGui::MenuItem(label)) documents.transfer = Kdata::TransferRequest{page, tab->projectId, asLayer, linked};
+                    };
+                    ImGui::TextDisabled("Etkin sayfayı buraya aktar");
+                    item("Yeni sayfa olarak", false, false);
+                    item("Yeni sayfa olarak (bağlantılı)", false, true);
+                    item("Katman olarak", true, false);
+                    item("Katman olarak (bağlantılı)", true, true);
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("Bu belgeye geç")) documents.switchRequest = tab->projectId;
+                }
+                if (ImGui::MenuItem("Kapat")) documents.closeRequest = tab->projectId;
+            }
+            ImGui::EndPopup();
+        }
+        popMenuStyle();
+        Kui::SircaTheme::popFont();
+        ImGui::SetCursorPos(ImVec2(x + 6.0f, 0.0f));
+    }
+    const float dragAreaStartX = ImGui::GetCursorPosX();
 
     // ------------------------------------------------ sağdaki kontroller
     const bool isMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0;

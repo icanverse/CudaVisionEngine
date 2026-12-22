@@ -2,7 +2,10 @@
 #include <GLFW/glfw3.h>
 
 #include <cstdint>
+#include <memory>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "imgui.h"
@@ -29,6 +32,8 @@
 #include "Processing/WorkspaceHistory.h"
 #include "Tools/DepthLayerEditor.h"
 #include "Shaders/LiquidShader.cuh"
+
+namespace Kui { struct PageSnapshot; }
 
 // YENİ: Motorun ve arayüzün tek gerçek veri kaynağı
 #include "Data/WorkspaceStateData.h"
@@ -76,6 +81,55 @@ private:
 
     Kdata::WorkspaceStateData appState;
 
+    // --- Sayfalar (MainUIPages.cpp) ---
+    // appState.project etkin sayfayı gösterir (görsel, boyut, renk); kütüphanedeki proje burada durur.
+    Kdata::ProjectData documentProject{0, ""};
+    // Etkin olmayan, kaydedilmemiş değişikliği olan sayfaların RAM kopyası (sayfa kimliği).
+    std::unordered_map<int, std::shared_ptr<Kui::PageSnapshot>> pageMemory;
+    // Sayfa küçük resimlerinin CPU kopyası (satır 0 alt kenar) ve diske yazılmamış olanlar.
+    struct ThumbnailPixels {
+        std::vector<unsigned char> rgba;
+        int width = 0;
+        int height = 0;
+    };
+    std::unordered_map<int, ThumbnailPixels> thumbnailPixels;
+    std::set<int> previewsToWrite;
+    // Proje açılınca sayfa olarak eklenecek görseller (birden çok görsel birlikte açıldı / bırakıldı).
+    std::vector<std::string> pendingPageImages;
+    std::vector<std::string> pendingProjectImages;   // sırayla ayrı belge olarak açılacak görseller
+    bool pendingPresentation = false;                // açılan yeni proje sunum olarak başlar
+    GLFWwindow* dropWindow = nullptr;   // sürükle-bırak bağlanmış çalışma alanı penceresi
+
+    [[nodiscard]] Kdata::ProjectData pageProject(const Kdata::PageData& page) const;
+    void applyPageToProject();
+    void releasePageContent();
+    void loadActivePage(const Kui::PageSnapshot* snapshot);
+    void leaveActivePage();
+    void switchPage(int index);
+    void handlePageRequest();
+    void handleDocumentRequest();   // üst bardaki belge sekmeleri ve aktarma
+    // Başka bir belgenin (ya da bu belgenin diskteki) sayfasını ekran dışında tam çözünürlükte üretir.
+    bool renderStoredPage(const Kdata::ProjectData& document, const Kdata::PageData& page, const Kui::PageSnapshot* snapshot,
+                          std::vector<float>& composite, int& width, int& height, Kdata::CropData& crop);
+    // Kayıttaki bir sayfanın kırpılmış çizimi (RGBA8, satır 0 alt kenar).
+    bool renderSourcePage(int projectId, int pageId, std::vector<unsigned char>& rgba, int& width, int& height);
+    bool transferPage(const Kdata::TransferRequest& request, std::string& message);
+    void refreshPageLinks(Kdata::PageData& page);   // bağlantılı içerik: kaynak yeniyse yenilenir
+    void showDocumentMessage(const std::string& text, bool error);
+    void rememberOpenDocument();
+    void loadPageThumbnails();
+    void releasePageThumbnails();
+    void setPageThumbnail(Kdata::PageData& page, ThumbnailPixels pixels);
+    void captureActiveThumbnail();
+    int addPagesFromImages(const std::vector<std::string>& paths, int insertAt);
+    void addBlankPage(int insertAt);
+    void duplicatePage(int index);
+    void removePage(int index);
+    void movePage(int from, int to);
+    [[nodiscard]] bool workspaceDirty() const;
+    bool savePages(const Kdata::ProjectData& target, bool everything);
+    [[nodiscard]] std::string uniquePageName(const std::string& base) const;
+
     Kdata::PreferenceData userPrefs;
     Kivilcim::UI::PreferencesPanel preferencesPanel;
 
@@ -113,6 +167,7 @@ private:
         float screenY = 0.0f;
         float localX = 0.0f;    // pencere ici koordinat
         float localY = 0.0f;
+        GLFWwindow* window = nullptr;   // bırakıldığı pencere
     };
     static PendingDrop pendingDrop;
     static bool hasPendingDrop;
@@ -134,6 +189,8 @@ private:
     void saveWorkspaceProject();
     void saveProjectAs();       // Farklı kaydet penceresi onaylanınca
     void exportImage();         // Dışa aktar penceresi onaylanınca
+    bool renderPageComposite(int index, std::vector<float>& composite, int& width, int& height, Kdata::CropData& crop,
+                             bool& fullResolution);
     void processWorkspaceInput();
     // Materyal grafiğinden / menüden gelen "materyal katmanı oluştur" isteği (seçim maske olur).
     void createMaterialLayer();

@@ -1,0 +1,90 @@
+#pragma once
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "EditorData.h"
+#include "ViewportData.h"
+
+namespace Kdata {
+
+    // Projenin bir sayfası. Her sayfa kendi belgesidir: kendi arka planı (görsel ya da düz renk), kendi boyutu,
+    // katmanları ve kırpması vardır. Yalnızca etkin sayfanın içeriği GPU'dadır; diğerleri diskte ya da
+    // (kaydedilmemiş değişiklik varsa) RAM'de bekler (Kui::PageSnapshot, MainUI tutar).
+    struct PageData {
+        int id = 0;                     // 0: projenin ilk sayfası (proje klasörünün kökü), diğerleri sayfa_<id>/
+        std::string name;
+        std::string imagePath;          // UTF-8; boş: düz renk tuval
+        int width = 0;                  // belge boyutu (görselden: görselin kendi boyutu)
+        int height = 0;
+        float bgColor[3] = {1.0f, 1.0f, 1.0f};
+
+        ViewportData viewport;          // sayfaya dönünce görünüm korunur (kayda girmez)
+        unsigned int thumbnail = 0;     // küçük resim dokusu (satır 0 alt kenar); sahibi MainUI
+        int thumbWidth = 0;
+        int thumbHeight = 0;
+        bool modified = false;          // etkin değilken kaydedilmemiş değişikliği var (RAM'de)
+    };
+
+    // Sayfa şeridinden gelen istek; MainUI kare sonunda işler ve NONE'a çeker.
+    enum class PageRequest { NONE, SWITCH_TO, ADD_BLANK, ADD_IMAGES, DUPLICATE_PAGE, REMOVE_PAGE, MOVE_PAGE, RENAME_PAGE };
+
+    // Çalışma alanında açık belgeler (üst bardaki sekmeler). Yalnızca etkin belge yüklüdür; sekmeye
+    // geçince açık olanın değişiklikleri kaydedilir ve diğeri açılır. İstekleri MainUI karşılar.
+    struct DocumentTab {
+        int projectId = -1;
+        std::string name;
+    };
+
+    // Belgeden belgeye aktarma isteği: bu belgenin bir sayfası başka bir açık belgeye
+    // yeni sayfa ya da (hedefin etkin sayfasına) katman olarak; bağlantılıysa kaynak değişince yenilenir.
+    struct TransferRequest {
+        int pageIndex = -1;       // -1: istek yok
+        int targetProject = -1;
+        bool asLayer = false;
+        bool linked = false;
+    };
+
+    struct DocumentTabsData {
+        std::vector<DocumentTab> tabs;
+        int switchRequest = -1;   // proje kimliği; -1 yok
+        int closeRequest = -1;
+        TransferRequest transfer;
+
+        // Alt bardaki kısa bildirim (ör. aktarma sonucu); süresi dolunca kaybolur.
+        std::string message;
+        double messageUntil = 0.0;  // ImGui::GetTime() cinsinden
+        bool messageError = false;
+    };
+
+    struct PagesData {
+        // Sunum: sayfa şeridi, sayfa sayacı ve ızgara görünür. Kapalıyken belge tek görseldir
+        // (Hoş geldin › "Sunum olarak aç" ya da Dosya › "Sunuma çevir" ile açılır).
+        bool presentation = false;
+        std::vector<PageData> pages;    // sıra = sunumdaki sıra
+        int activeIndex = 0;
+        int nextPageId = 1;
+        bool structureModified = false; // ekle / sil / taşı / ad değişti (kaydedilmedi)
+
+        // Görünüm (kayda girmez)
+        bool stripOpen = true;          // alttaki sayfa şeridi
+        bool gridView = false;          // tüm sayfalar ızgarada
+        bool focusMode = false;         // paneller gizli (Esc ile döner)
+        ToolbarVisibility focusSavedToolbars;
+
+        PageRequest request = PageRequest::NONE;
+        int requestIndex = -1;
+        int requestTarget = -1;         // MOVE_PAGE: hedef sıra
+        std::string requestText;        // RENAME_PAGE: yeni ad
+
+        [[nodiscard]] int count() const { return static_cast<int>(pages.size()); }
+        [[nodiscard]] bool valid(int index) const { return index >= 0 && index < count(); }
+        void ask(PageRequest type, int index = -1, int target = -1, std::string text = {}) {
+            request = type;
+            requestIndex = index;
+            requestTarget = target;
+            requestText = std::move(text);
+        }
+    };
+
+}

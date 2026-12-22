@@ -19,11 +19,11 @@ namespace Kio {
     // normalize kırpma bölgesi alınır, sonra hedef boyuta alfa ağırlıklı sRGB
     // yeniden örnekleme yapılır (stb_image_resize). Şeffaflık desteklenmeyen
     // formatlarda (veya keepTransparency kapalıyken) beyaz zemine düzleştirilir.
-    // PDF: tek sayfa, görüntü JPEG (DCTDecode) olarak gömülür; sayfa boyutu
-    // dpi'ye göre (72 dpi = 1 piksel 1 punto).
-    // PPTX (PowerPoint / Google Slaytlar / Keynote) ve ODP (LibreOffice Impress):
-    // görüntüyü kaplayan tek slaytlık sunum; slayt boyutu dpi'ye göre (1-56 inç
-    // aralığına orantılı sığdırılır). Şeffaflık korunuyorsa PNG, değilse JPEG gömülür.
+    // PDF: görüntü JPEG (DCTDecode) olarak gömülür; sayfa boyutu dpi'ye göre (72 dpi = 1 piksel 1 punto).
+    // PPTX (PowerPoint / Google Slaytlar / Keynote) ve ODP (LibreOffice Impress): slayt boyutu dpi'ye göre
+    // (1-56 inç aralığına orantılı sığdırılır). Şeffaflık korunuyorsa PNG, değilse JPEG gömülür.
+    // Belge biçimleri çok sayfalı da yazılabilir (DocumentWriter): PDF'te her sayfa kendi boyutundadır;
+    // sunumda slayt boyutu ilk sayfadandır, diğer sayfalar slayta oranıyla sığdırılıp ortalanır.
     // Paket sıkıştırmasız ZIP olarak yazılır (içerik zaten sıkıştırılmış görüntüdür).
     class ImageExporter {
     public:
@@ -40,12 +40,42 @@ namespace Kio {
                                 std::string& error, int bitDepth = 8,
                                 const std::vector<unsigned char>& iccProfile = {});
 
+        // Çok sayfalı belge (PDF, PPTX, ODP). Her sayfa kendi birleştirmesi, kırpması ve çıktı boyutuyla.
+        struct Page {
+            const std::vector<float>* rgba = nullptr;   // float RGBA, satır 0 alt kenar
+            int width = 0;
+            int height = 0;
+            CropRect crop;
+            int outputWidth = 0;
+            int outputHeight = 0;
+        };
+        [[nodiscard]] static bool isDocumentFormat(ExportFormat format);
+
         [[nodiscard]] static const char* extension(ExportFormat format);
         // Biçim ICC profili gömebiliyor mu (PNG, JPEG, TIFF).
         [[nodiscard]] static bool supportsIcc(ExportFormat format);
         // Biçim 16 bit yazabiliyor mu (PNG, TIFF).
         [[nodiscard]] static bool supportsHighBitDepth(ExportFormat format);
         [[nodiscard]] static bool supportsTransparency(ExportFormat format);
+    };
+
+    // Çok sayfalı belge: sayfalar sırayla eklenir (her biri hemen kodlanır, ham görüntü tutulmaz), finish yazar.
+    class DocumentWriter {
+    public:
+        DocumentWriter(ExportFormat format, int quality, bool keepTransparency, int dpi);
+        bool addPage(const ImageExporter::Page& page, std::string& error);
+        bool finish(const std::string& pathUtf8, std::string& error);
+        [[nodiscard]] std::size_t pageCount() const { return encoded.size(); }
+
+    private:
+        ExportFormat format;
+        int quality;
+        bool alpha;
+        int dpi;
+        std::vector<std::vector<unsigned char>> encoded;
+        std::vector<int> widths;
+        std::vector<int> heights;
+        std::vector<bool> png;
     };
 
 } // namespace Kio

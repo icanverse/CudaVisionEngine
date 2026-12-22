@@ -8,6 +8,7 @@
 #include "ViewportData.h"
 #include "HistoryData.h"
 #include "ResourceData.h"
+#include "PageData.h"
 #include "PreferenceData.h"
 
 namespace Kdata {
@@ -35,6 +36,10 @@ namespace Kdata {
         HistoryData history;
         ResourceData resources;
         PreferenceData preferences;
+
+        // 5. Sayfalar (etkin sayfanın belgesi yukarıdakilerdir; project alanları etkin sayfayı gösterir)
+        PagesData pages;
+        DocumentTabsData documents;     // açık belgeler (sekmeler)
 
 
         bool showPreferences = false;
