@@ -241,6 +241,45 @@ CompletionResult Completion::complete(std::string_view source, int line, int byt
                                                                 : "Yeniden kullanılabilir blok tanımlar; ad(…) diye çağrılır.";
         add(procedure);
 
+        // Koşul kalıbı
+        CompletionItem condition;
+        condition.kind = CompletionItem::Kind::SNIPPET;
+        condition.label = language == Language::ENGLISH ? Keywords::IF_ENGLISH : Keywords::IF_TURKISH;
+        condition.insertText = language == Language::ENGLISH ? "if  {\n    \n}" : "eger  {\n    \n}";
+        condition.cursorOffset = -9;   // "eger |"
+        condition.detail = language == Language::ENGLISH ? "if condition { … } else { … }" : "eger koşul { … } degilse { … }";
+        condition.documentation = language == Language::ENGLISH
+                                      ? "Runs the block when the condition holds (non-zero number, non-empty string). "
+                                        "Operators: + - * / %  == != < <= > >=  and or not."
+                                      : "Koşul doğruysa (sıfır olmayan sayı, boş olmayan yazı) bloğu çalıştırır. "
+                                        "İşleçler: + - * / %  == != < <= > >=  ve veya degil.";
+        add(condition);
+        CompletionItem otherwise;
+        otherwise.kind = CompletionItem::Kind::SNIPPET;
+        otherwise.label = language == Language::ENGLISH ? Keywords::ELSE_ENGLISH : Keywords::ELSE_TURKISH;
+        otherwise.insertText = otherwise.label + " {\n    \n}";
+        otherwise.cursorOffset = -2;
+        otherwise.detail = language == Language::ENGLISH ? "} else { … }" : "} degilse { … }";
+        otherwise.documentation = language == Language::ENGLISH ? "Runs when the preceding if condition fails."
+                                                                : "Önceki eger koşulu tutmazsa çalışır.";
+        add(otherwise);
+
+        // Olay kalıpları (eklenti betikleri)
+        for (const EventInfo& event : events()) {
+            CompletionItem item;
+            item.kind = CompletionItem::Kind::SNIPPET;
+            const std::string keyword = language == Language::ENGLISH ? Keywords::EVENT_ENGLISH : Keywords::EVENT_TURKISH;
+            const std::string parameter = event.parameterCount == 0 ? ""
+                                        : event.parameterType == ValueType::PAGE ? (language == Language::ENGLISH ? "page" : "sayfa")
+                                                                                  : (language == Language::ENGLISH ? "key" : "anahtar");
+            item.label = keyword + " " + event.name(language);
+            item.insertText = item.label + "(" + parameter + ") {\n    \n}";
+            item.cursorOffset = -2;
+            item.detail = item.label + "(" + parameter + ") { … }";
+            item.documentation = language == Language::ENGLISH ? event.docEnglish : event.docTurkish;
+            add(item);
+        }
+
         // Tür bildirimleri (yalnızca satır başında anlamlı)
         bool lineStart = true;
         for (int k = 0; k < start; ++k) {

@@ -1,4 +1,5 @@
 #include "WorkspaceTopPanel.h"
+#include "Plugins/PluginUi.h"
 #include "imgui.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
@@ -268,6 +269,7 @@ bool WorkspaceTopPanel::render(
                 pages.showFromCurrent = false;
             }
         }
+        Kui::PluginUi::menuItems(Kplugin::MenuSlot::FILE, true);   // eklenti katkıları
         ImGui::Separator();
         if (ImGui::MenuItem("Çalışma alanını kapat", "otomatik kaydedilir")) closeWorkspace = true;
         ImGui::EndPopup();
@@ -308,6 +310,7 @@ bool WorkspaceTopPanel::render(
             state->showPreferences = true;
         }
 
+        Kui::PluginUi::menuItems(Kplugin::MenuSlot::EDIT, true);   // eklenti katkıları
         ImGui::EndPopup();
     }
     popMenuStyle();
@@ -375,6 +378,7 @@ bool WorkspaceTopPanel::render(
                 ImGui::MenuItem(itemId.c_str(), nullptr, &layer.isVisible);
             }
         }
+        Kui::PluginUi::menuItems(Kplugin::MenuSlot::LAYERS, true);   // eklenti katkıları
         ImGui::EndPopup();
     }
     popMenuStyle();
@@ -426,6 +430,7 @@ bool WorkspaceTopPanel::render(
             ImGui::Separator();
             ImGui::TextDisabled("Seçili katmana ayar uygulanamaz");
         }
+        Kui::PluginUi::menuItems(Kplugin::MenuSlot::FILTERS, true);   // eklenti katkıları
         ImGui::EndPopup();
     }
     popMenuStyle();
@@ -472,6 +477,7 @@ bool WorkspaceTopPanel::render(
             state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
         }
         ImGui::SetItemTooltip("Shader düğümlerini birbirine bağlayarak materyal üretir; canlı önizlemeli.");
+        Kui::PluginUi::menuItems(Kplugin::MenuSlot::TOOLS, true);   // eklenti katkıları
         ImGui::EndPopup();
     }
     popMenuStyle();

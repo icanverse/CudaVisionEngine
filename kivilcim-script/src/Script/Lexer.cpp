@@ -94,9 +94,24 @@ std::vector<Token> Lexer::tokenize(std::string_view source) {
             continue;
         }
 
+        // İki karakterli karşılaştırmalar: == != <= >=
+        if (i + 1 < source.size() && source[i + 1] == '=' && (c == '=' || c == '!' || c == '<' || c == '>')) {
+            const TokenType pair = c == '=' ? TokenType::EQUAL : c == '!' ? TokenType::NOT_EQUAL
+                                 : c == '<' ? TokenType::LESS_EQUAL : TokenType::GREATER_EQUAL;
+            push(pair, i, i + 2);
+            i += 2;
+            continue;
+        }
+
         TokenType type = TokenType::INVALID;
         switch (c) {
             case '=': type = TokenType::ASSIGN; break;
+            case '+': type = TokenType::PLUS; break;
+            case '*': type = TokenType::STAR; break;
+            case '/': type = TokenType::SLASH; break;
+            case '%': type = TokenType::PERCENT; break;
+            case '<': type = TokenType::LESS; break;
+            case '>': type = TokenType::GREATER; break;
             case '.': type = TokenType::DOT; break;
             case ',': type = TokenType::COMMA; break;
             case ':': type = TokenType::COLON; break;

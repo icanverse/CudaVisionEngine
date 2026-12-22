@@ -373,6 +373,7 @@ void PluginManagerView::renderDetail(const PluginInfo& plugin) {
     field("Kimlik", manifest.id);
     field("Kademe", std::string(Kplugin::tierName(manifest.tier)) + (manifest.backend.empty() ? "" : " (" + manifest.backend + ")"));
     field("Kaynak", Kplugin::originName(plugin.origin));
+    field("Lisans", manifest.license.empty() ? "Belirtilmemiş" : manifest.license);
     field("Motor API", std::to_string(manifest.engineApi));
     if (plugin.origin != Origin::BUILTIN) {
         field("Paket özeti", plugin.digestVerified ? "Doğrulandı" : manifest.digest.empty() ? "Yok" : "Doğrulanmadı");
@@ -449,6 +450,7 @@ void PluginManagerView::renderPopups() {
         }
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
         field("Kademe", Kplugin::tierName(manifest.tier));
+        field("Lisans", manifest.license.empty() ? "Belirtilmemiş" : manifest.license);
         field("Paket özeti", preview.digestVerified ? "Doğrulandı" : "Yok");
         if (preview.installed) {
             field("Kurulu sürüm", preview.installed->manifest.version.text());

@@ -36,6 +36,7 @@
 #include "Shaders/LiquidShader.cuh"
 
 namespace Kui { struct PageSnapshot; }
+namespace Kplugin { struct DocumentSnapshot; struct DocumentChange; struct ChangeResult; }
 
 // YENİ: Motorun ve arayüzün tek gerçek veri kaynağı
 #include "Data/WorkspaceStateData.h"
@@ -126,7 +127,7 @@ private:
     void setPageThumbnail(Kdata::PageData& page, ThumbnailPixels pixels);
     void captureActiveThumbnail();
     int addPagesFromImages(const std::vector<std::string>& paths, int insertAt);
-    void addBlankPage(int insertAt);
+    void addBlankPage(int insertAt, bool activate = true);
     void duplicatePage(int index);
     void removePage(int index);
     void movePage(int from, int to);
@@ -195,6 +196,12 @@ private:
     void saveWorkspaceProject();
     void saveProjectAs();       // Farklı kaydet penceresi onaylanınca
     void exportImage();         // Dışa aktar penceresi onaylanınca
+    bool writeExport(std::string& message);   // exportCtx'e göre yazar (Dışa aktar penceresi ve eklenti betikleri)
+
+    // --- Betik eklentileri (MainUIScripts.cpp) ---
+    [[nodiscard]] Kplugin::DocumentSnapshot scriptSnapshot() const;
+    Kplugin::ChangeResult applyScriptChange(const Kplugin::DocumentChange& change);
+    void updateScripts();       // her kare: betik sunucusu, iletiler
     bool renderPageComposite(int index, std::vector<float>& composite, int& width, int& height, Kdata::CropData& crop,
                              bool& fullResolution);
     void processWorkspaceInput();

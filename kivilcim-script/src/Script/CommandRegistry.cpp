@@ -219,8 +219,58 @@ std::vector<Command> buildCommands() {
                "İzohips hattı ekler: seviye (0 uzak, 1 yakın) ve x1, y1, x2, y2, …", "Adds a contour line: level (0 far, 1 near) and x1, y1, x2, y2, …"),
         method(CommandId::DEPTH_REGION, C::DEPTH, T::DEPTH, "alan", "region", {number("seviye", "level", 0.5, false), points()}, T::DEPTH, true,
                "Alanı tek derinliğe doldurur: seviye ve x1, y1, …", "Fills a region with one depth: level and x1, y1, …"),
+
+        // ---------------------------------------------------------------- belge (eklenti betikleri)
+        // Sayfa numaraları 1'den başlar (arayüzdeki "1 / 4" gibi).
+        method(CommandId::DOC_PAGE_COUNT, C::DOCUMENT, T::DOCUMENT, "sayfaSayisi", "pageCount", {}, T::NUMBER, false,
+               "Belgedeki sayfa sayısı.", "Number of pages in the document."),
+        method(CommandId::DOC_ACTIVE_PAGE, C::DOCUMENT, T::DOCUMENT, "etkinSayfa", "activePage", {}, T::PAGE, false,
+               "Ekranda açık olan sayfa.", "The page shown on screen."),
+        method(CommandId::DOC_PAGE, C::DOCUMENT, T::DOCUMENT, "sayfa", "page", {number("numara", "number", 1.0, false)}, T::PAGE, false,
+               "Numarası verilen sayfa (1'den başlar).", "The page with the given number (starting at 1)."),
+        method(CommandId::DOC_ADD_PAGE, C::DOCUMENT, T::DOCUMENT, "sayfaEkle", "addPage", {text("gorsel", "image", true)}, T::PAGE, false,
+               "Sona yeni sayfa ekler: boş ya da verilen görselden (eklentinin kendi dosyası ya da kullanıcının seçtiği).",
+               "Adds a page at the end: blank or from the given image (the plugin's own file or one the user picked)."),
+        method(CommandId::DOC_GO, C::DOCUMENT, T::DOCUMENT, "git", "goTo", {number("numara", "number", 1.0, false)}, T::NONE, false,
+               "Numarası verilen sayfaya geçer.", "Switches to the page with the given number."),
+        method(CommandId::DOC_EXPORT, C::DOCUMENT, T::DOCUMENT, "disaAktar", "export", {text("yol", "path"), text("bicim", "format", true)},
+               T::NONE, false,
+               "Tüm sayfaları dışa aktarır (pdf, pptx, odp, png, jpg …; biçim verilmezse uzantıdan). Yol kullanıcının seçtiği yer olmalı.",
+               "Exports all pages (pdf, pptx, odp, png, jpg …; format from the extension if omitted). The path must be one the user picked."),
+        method(CommandId::PAGE_NAME, C::DOCUMENT, T::PAGE, "ad", "name", {}, T::STRING, false, "Sayfanın adı.", "The page's name."),
+        method(CommandId::PAGE_INDEX, C::DOCUMENT, T::PAGE, "numara", "number", {}, T::NUMBER, false,
+               "Sayfanın numarası (1'den başlar).", "The page's number (starting at 1)."),
+        method(CommandId::PAGE_MOVE, C::DOCUMENT, T::PAGE, "tasi", "moveTo", {number("numara", "number", 1.0, false)}, T::PAGE, true,
+               "Sayfayı verilen numaraya taşır.", "Moves the page to the given number."),
+        method(CommandId::PAGE_RENAME, C::DOCUMENT, T::PAGE, "adlandir", "rename", {text("ad", "name")}, T::PAGE, true,
+               "Sayfayı yeniden adlandırır.", "Renames the page."),
+        function(CommandId::SETTING, C::DOCUMENT, "ayarOku", "setting", {text("anahtar", "key")}, T::ANY,
+                 "Eklenti ayarını okur (panel denetimlerinin değerleri de buradadır).",
+                 "Reads a plugin setting (panel control values live here too)."),
+        function(CommandId::SETTING_WRITE, C::DOCUMENT, "ayarYaz", "setSetting", {text("anahtar", "key"), {"deger", "value", T::ANY, false, 0.0}},
+                 T::NONE, "Eklenti ayarını yazar (sayı ya da yazı).", "Writes a plugin setting (number or text)."),
+        function(CommandId::NOTIFY, C::DOCUMENT, "bildir", "notify", {text("ileti", "message")}, T::NONE,
+                 "Ekranın altında kısa bir bildirim gösterir.", "Shows a short notification at the bottom of the screen."),
+        function(CommandId::PICK_OPEN, C::DOCUMENT, "dosyaSec", "pickFile", {text("baslik", "title"), text("uzantilar", "extensions", true)},
+                 T::STRING, "Kullanıcıya dosya seçtirir (ör. \"png,jpg\"); iptal edilirse boş yazı. Eklenti yalnızca seçilen dosyaları okuyabilir.",
+                 "Lets the user pick a file (e.g. \"png,jpg\"); empty if cancelled. A plugin can only read files the user picked."),
+        function(CommandId::PICK_SAVE, C::DOCUMENT, "kayitYeriSec", "pickSaveFile", {text("baslik", "title"), text("uzanti", "extension", true)},
+                 T::STRING, "Kullanıcıya kaydedilecek yeri seçtirir (ör. \"pdf\"); iptal edilirse boş yazı.",
+                 "Lets the user pick where to save (e.g. \"pdf\"); empty if cancelled."),
     };
 }
+
+const std::vector<EventInfo> EVENTS = {
+    {"acildi", "opened", 0, ValueType::NONE, "Belge açıldığında (eklenti yüklendiğinde açık belge varsa da).",
+     "When a document is opened (also on load if one is open)."},
+    {"sayfaDegisti", "pageChanged", 1, ValueType::PAGE, "Etkin sayfa değişince; parametre yeni sayfa.",
+     "When the active page changes; the parameter is the new page."},
+    {"sayfaEklendi", "pageAdded", 1, ValueType::PAGE, "Sayfa eklenince; parametre yeni sayfa.",
+     "When a page is added; the parameter is the new page."},
+    {"kaydedildi", "saved", 0, ValueType::NONE, "Belge kaydedilince.", "When the document is saved."},
+    {"ayarDegisti", "settingChanged", 1, ValueType::STRING, "Panel denetimi ya da ayar değişince; parametre anahtar.",
+     "When a panel control or setting changes; the parameter is the key."},
+};
 
 int editDistance(std::string_view a, std::string_view b) {
     std::vector<int> previous(b.size() + 1), current(b.size() + 1);
@@ -246,6 +296,8 @@ const char* typeLabel(ValueType type, Language language) {
         case ValueType::DEPTH:  return "depth";
         case ValueType::LIGHT:  return "light";
         case ValueType::MASK:   return "mask";
+        case ValueType::DOCUMENT: return "document";
+        case ValueType::PAGE:   return "page";
         case ValueType::ANY:    return "value";
         default:                return "none";
     }
@@ -278,6 +330,17 @@ std::string Command::signature(Language language) const {
     }
     result += ")";
     return result;
+}
+
+const std::vector<EventInfo>& events() {
+    return EVENTS;
+}
+
+const EventInfo* findEvent(std::string_view name) {
+    for (const EventInfo& event : EVENTS) {
+        if (name == event.turkish || name == event.english) return &event;
+    }
+    return nullptr;
 }
 
 const std::vector<Command>& CommandRegistry::all() {

@@ -29,8 +29,9 @@ namespace Kscript {
         std::string message;     // Türkçe
     };
 
-    // Değer türleri. TEXT / DEPTH / LIGHT / MASK çalışma alanının katman türleridir.
-    enum class ValueType { NONE, NUMBER, STRING, IMAGE, TEXT, DEPTH, LIGHT, MASK, ANY };
+    // Değer türleri. TEXT / DEPTH / LIGHT / MASK çalışma alanının katman türleridir. DOCUMENT / PAGE yalnızca
+    // eklenti betiklerinde anlamlıdır (açık belge ve sayfaları); doğruluk değerleri sayıdır (1 / 0).
+    enum class ValueType { NONE, NUMBER, STRING, IMAGE, TEXT, DEPTH, LIGHT, MASK, DOCUMENT, PAGE, ANY };
 
     [[nodiscard]] inline const char* typeName(ValueType type) {
         switch (type) {
@@ -41,6 +42,8 @@ namespace Kscript {
             case ValueType::DEPTH:  return "fiziksel";
             case ValueType::LIGHT:  return "ışık";
             case ValueType::MASK:   return "maske";
+            case ValueType::DOCUMENT: return "belge";
+            case ValueType::PAGE:   return "sayfa";
             case ValueType::ANY:    return "değer";
             default:                return "boş";
         }
@@ -63,7 +66,13 @@ namespace Kscript {
         {"maske", "mask", ValueType::MASK},
         {"sayi", "number", ValueType::NUMBER},
         {"yazi", "string", ValueType::STRING},
+        {"belge", "document", ValueType::DOCUMENT},
+        {"sayfa", "page", ValueType::PAGE},
     };
+
+    // Eklenti betiklerinde hazır gelen açık belge değişkeni.
+    inline constexpr const char* DOCUMENT_VARIABLE = "belge";
+    inline constexpr const char* DOCUMENT_VARIABLE_ENGLISH = "document";
 
     [[nodiscard]] inline ValueType typeFromKeyword(std::string_view word) {
         for (const TypeKeyword& keyword : TYPE_KEYWORDS) {

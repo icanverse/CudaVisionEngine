@@ -64,6 +64,7 @@ namespace Kdata {
             // Araçları ve Editörleri Sıfırla
             tools.activeCanvasTool = CanvasTool::NONE;
             tools.activeAdjustment.clear();
+            tools.activePluginPanel.clear();
             editors.activeEditor = ExclusiveEditor::NONE;
 
             // Katmanları Sıfırla

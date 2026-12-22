@@ -22,6 +22,8 @@ namespace Kplugin {
     enum class Tier {
         CONTENT,   // icerik   (A): kod çalıştırmaz; ön ayar, LUT, betik, materyal, fırça ucu
         KERNEL,    // cekirdek (B): CUDA kaynağı, ilk kullanımda NVRTC ile derlenir, yalnızca verilen tamponda çalışır
+        SCRIPT,    // betik: Kıvılcım betiği çalıştırır (yalnızca betik dilinde); açık belge, kendi paketi, kullanıcının
+                   // seçtiği dosyalar; ağ yok. Arayüz katkıları (MENU, PANEL, ...) betikteki işlemleri çağırır.
         NATIVE     // yerel    (C): DLL, tam yetki (Faz 4; yerleşik özellikler de bu kademededir)
     };
 
@@ -39,6 +41,9 @@ namespace Kplugin {
         auto operator<=>(const Version&) const = default;
     };
 
+    // Betik kademesindeki ana betik dosyasının uzantısı.
+    inline constexpr const char* SCRIPT_EXTENSION = ".kvlcm-betik";
+
     // Manifestteki bir katkı: başlık satırı (AYAR kimlik "Ad" "Name") ve blok gövdesi (AYAR ... SON).
     struct Contribution {
         std::string point;                     // genişletme noktası: AYAR, ICERIK, ...
@@ -55,7 +60,9 @@ namespace Kplugin {
     //   ACIKLAMA "..." "..."
     //   SURUM 1.0.0
     //   MOTOR_API 1
-    //   KADEME cekirdek                     # icerik | cekirdek | yerel
+    //   KADEME cekirdek                     # icerik | cekirdek | betik | yerel
+    //   LISANS Apache-2.0                   # isteğe bağlı SPDX kimliği
+    //   BETIK betik/ana.kvlcm-betik         # betik kademesinde gerekli: ana betik
     //   ARKA_UC cuda                        # cekirdek kademesinde gerekli
     //   YAYINCI "Örnek Yayıncı"
     //   OZET <sha256>                       # isteğe bağlı paket özeti (manifest hariç tüm dosyalar)
@@ -83,6 +90,8 @@ namespace Kplugin {
         std::string digest;
         std::string signature;
         std::string icon;                      // paket içi göreli yol; boş: kademeye göre varsayılan ikon
+        std::string license;                   // SPDX kimliği (ör. Apache-2.0); boş: belirtilmemiş
+        std::string script;                    // betik kademesi: paket içi ana betik yolu
         std::vector<Contribution> contributions;
 
         [[nodiscard]] const std::string& displayName(bool english = false) const {

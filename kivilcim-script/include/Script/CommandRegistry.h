@@ -38,7 +38,12 @@ namespace Kscript {
         MASK_BOX, MASK_ELLIPSE, MASK_FREEFORM,
         MASK_UNION, MASK_SUBTRACT, MASK_INTERSECT, MASK_INVERT, MASK_FEATHER,
         // Fiziksel katman
-        DEPTH_CONTOUR, DEPTH_REGION
+        DEPTH_CONTOUR, DEPTH_REGION,
+        // Belge (eklenti betikleri): açık belge ve sayfaları
+        DOC_PAGE_COUNT, DOC_ACTIVE_PAGE, DOC_PAGE, DOC_ADD_PAGE, DOC_GO, DOC_EXPORT,
+        PAGE_NAME, PAGE_INDEX, PAGE_MOVE, PAGE_RENAME,
+        // Eklenti ayarları ve bildirim
+        SETTING, SETTING_WRITE, NOTIFY, PICK_OPEN, PICK_SAVE
     };
 
     enum class CommandKind {
@@ -47,7 +52,7 @@ namespace Kscript {
     };
 
     enum class CommandCategory { INPUT_OUTPUT, ADJUSTMENT, FILTER, ANALYSIS, VISUALIZATION, COLOR, COMPOSE,
-                                 TEXT, LIGHT, MASK, DEPTH };
+                                 TEXT, LIGHT, MASK, DEPTH, DOCUMENT };
 
     struct Parameter {
         const char* turkish;
@@ -85,12 +90,36 @@ namespace Kscript {
         [[nodiscard]] std::string signature(Language language) const;   // parlak(miktar: sayı, maske?: maske)
     };
 
-    // Anahtar kelimeler: döngü (her / for) ve işlem tanımı (islem / function).
+    // Anahtar kelimeler: döngü (her / for), işlem tanımı (islem / function), koşul (eger / if, degilse / else),
+    // olay (olay / on), mantık (ve / and, veya / or, degil / not) ve doğruluk değerleri (dogru / true = 1, yanlis / false = 0).
     struct Keywords {
         static constexpr const char* LOOP_TURKISH = "her";
         static constexpr const char* LOOP_ENGLISH = "for";
         static constexpr const char* PROCEDURE_TURKISH = "islem";
         static constexpr const char* PROCEDURE_ENGLISH = "function";
+
+        static constexpr const char* IF_TURKISH = "eger";
+        static constexpr const char* IF_ENGLISH = "if";
+        static constexpr const char* ELSE_TURKISH = "degilse";
+        static constexpr const char* ELSE_ENGLISH = "else";
+        static constexpr const char* EVENT_TURKISH = "olay";
+        static constexpr const char* EVENT_ENGLISH = "on";
+
+        [[nodiscard]] static bool isIf(std::string_view word) { return word == IF_TURKISH || word == "eğer" || word == IF_ENGLISH; }
+        [[nodiscard]] static bool isElse(std::string_view word) {
+            return word == ELSE_TURKISH || word == "değilse" || word == ELSE_ENGLISH;
+        }
+        [[nodiscard]] static bool isEvent(std::string_view word) { return word == EVENT_TURKISH || word == EVENT_ENGLISH; }
+        [[nodiscard]] static bool isAnd(std::string_view word) { return word == "ve" || word == "and"; }
+        [[nodiscard]] static bool isOr(std::string_view word) { return word == "veya" || word == "or"; }
+        [[nodiscard]] static bool isNot(std::string_view word) { return word == "degil" || word == "değil" || word == "not"; }
+        [[nodiscard]] static bool isTrue(std::string_view word) { return word == "dogru" || word == "doğru" || word == "true"; }
+        [[nodiscard]] static bool isFalse(std::string_view word) { return word == "yanlis" || word == "yanlış" || word == "false"; }
+        // Değer ya da ad olarak kullanılamayan sözcükler (dogru / yanlis değerdir, burada sayılmaz).
+        [[nodiscard]] static bool isReserved(std::string_view word) {
+            return isLoop(word) || isProcedure(word) || isIf(word) || isElse(word) || isEvent(word) || isAnd(word) ||
+                   isOr(word) || isNot(word);
+        }
 
         [[nodiscard]] static bool isLoop(std::string_view word) { return word == LOOP_TURKISH || word == LOOP_ENGLISH; }
         [[nodiscard]] static bool isProcedure(std::string_view word) {
@@ -101,6 +130,22 @@ namespace Kscript {
             return language == Language::ENGLISH ? PROCEDURE_ENGLISH : PROCEDURE_TURKISH;
         }
     };
+
+    // Eklenti betiklerinin olayları: olay sayfaDegisti(sayfa) { … }. Belge olayları yalnızca eklentide tetiklenir.
+    struct EventInfo {
+        const char* turkish;
+        const char* english;
+        int parameterCount;          // 0 ya da 1
+        ValueType parameterType;     // tek parametrenin türü
+        const char* docTurkish;
+        const char* docEnglish;
+
+        [[nodiscard]] const char* name(Language language) const { return language == Language::ENGLISH ? english : turkish; }
+    };
+
+    [[nodiscard]] const std::vector<EventInfo>& events();
+    // Türkçe ya da İngilizce adla arar.
+    [[nodiscard]] const EventInfo* findEvent(std::string_view name);
 
     class CommandRegistry {
     public:

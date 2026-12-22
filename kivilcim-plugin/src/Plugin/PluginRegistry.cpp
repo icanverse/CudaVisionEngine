@@ -2,6 +2,7 @@
 
 #include "Platform/Resources.h"
 #include "Plugin/ContentRegistry.h"
+#include "Plugin/UiContributionRegistry.h"
 #include "Plugin/Sha256.h"
 
 #include <algorithm>
@@ -58,7 +59,10 @@ RegistryState& state() {
 // ICERIK işleyicisi Kplugin'in kendisinde; ilk kullanımda kaydolur.
 void ensureCoreHandlers() {
     static std::once_flag once;
-    std::call_once(once, [] { ContentRegistry::install(); });
+    std::call_once(once, [] {
+        ContentRegistry::install();
+        UiContributionRegistry::install();
+    });
 }
 
 std::string utf8(const fs::path& path) {
@@ -113,6 +117,14 @@ bool checkCompatibility(PluginInfo& info) {
         if (manifest.backend != "cuda") {
             info.status = Status::DISABLED;
             info.message = "bu arka uçta yok: " + manifest.backend + " (desteklenen: cuda)";
+            return false;
+        }
+    }
+    if (manifest.tier == Tier::SCRIPT && !info.folder.empty()) {
+        std::error_code code;
+        if (!std::filesystem::is_regular_file(info.file(manifest.script), code)) {
+            info.status = Status::FAILED;
+            info.message = "betik dosyası bulunamadı: " + manifest.script;
             return false;
         }
     }

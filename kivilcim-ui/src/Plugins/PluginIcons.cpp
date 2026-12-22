@@ -42,6 +42,7 @@ Icon fallback(const Kplugin::PluginInfo& plugin) {
     switch (plugin.manifest.tier) {
         case Kplugin::Tier::CONTENT: return Icon::Swatches;
         case Kplugin::Tier::KERNEL:  return Icon::Shader;
+        case Kplugin::Tier::SCRIPT:  return Icon::Node_Graph;
         case Kplugin::Tier::NATIVE:  return Icon::Gpu;
     }
     return Icon::Adjustment;

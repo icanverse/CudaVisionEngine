@@ -26,6 +26,8 @@
 #include "Render/ColorProfile.h"
 #include "Platform/DisplayProfile.h"
 #include "Dialogs/DialogFrame.h"
+#include "Plugin/ScriptHost.h"
+#include "Plugins/PluginUi.h"
 #include <ctime>
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
@@ -174,6 +176,7 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 }
 
 MainUI::~MainUI() {
+    Kplugin::ScriptHost::stop();   // betik iş parçacıkları arayüz kapanmadan durur
     leftPanel.saveWorkspace();
     closeWorkspace();
 
@@ -583,6 +586,7 @@ void MainUI::saveWorkspaceProject() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
     if (savePages(documentProject, false)) {
         workspaceHistory.markSaved();
+        Kplugin::ScriptHost::documentSaved();
     }
 }
 
@@ -649,6 +653,26 @@ void MainUI::saveProjectAs() {
 
 void MainUI::exportImage() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
+    // Eklenti biçimi: dosyayı eklentinin betiği yazar; yalnızca bu hedefe yazma izni verilir.
+    if (const Kplugin::UiItem* plugin = Kui::PluginUi::find(appState.editors.exportCtx.pluginFormat)) {
+        std::error_code error;
+        std::filesystem::create_directories(Kui::FileDialogs::fromUtf8(appState.editors.exportCtx.folder), error);
+        const std::string path = Kui::ExportDialog::outputPath(appState);
+        const bool queued = Kui::PluginUi::call(*plugin, plugin->procedure, {Kscript::ScriptArgument::ofText(path)}, {path});
+        exportDialog.reportResult(queued, queued ? plugin->displayName() + " eklentisine gönderildi: " + path
+                                                 : plugin->displayName() + " eklentisi çalışmıyor.");
+        return;
+    }
+    std::string message;
+    const bool success = writeExport(message);
+    exportDialog.reportResult(success, message);
+}
+
+bool MainUI::writeExport(std::string& message) {
+    if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) {
+        message = "Belge hazır değil.";
+        return false;
+    }
     const Kdata::ExportContext& context = appState.editors.exportCtx;
     const Kdata::PagesData& pages = appState.pages;
     const bool allPages = Kui::ExportDialog::exportsAllPages(appState);
@@ -699,7 +723,6 @@ void MainUI::exportImage() {
         options.slideHeight = settings.slideHeight;
         writer.setPresentation(options);
     }
-    std::string message;
     bool previewOnly = false;
     int written = 0;
     for (std::size_t n = 0; n < order.size(); ++n) {
@@ -710,8 +733,7 @@ void MainUI::exportImage() {
         bool fullResolution = false;
         if (!renderPageComposite(index, composite, compositeWidth, compositeHeight, crop, fullResolution)) {
             message = allPages ? "Sayfa " + std::to_string(index + 1) + " üretilemedi." : "Görüntü hazır değil, birazdan tekrar deneyin.";
-            exportDialog.reportResult(false, message);
-            return;
+            return false;
         }
         previewOnly = previewOnly || !fullResolution;
         Krender::ColorManagement::toOutput(composite.data(), static_cast<std::size_t>(compositeWidth) * compositeHeight, 4,
@@ -730,8 +752,7 @@ void MainUI::exportImage() {
         if (allPages && document) {
             const Kio::ImageExporter::Page page{&composite, compositeWidth, compositeHeight, rect, width, height};
             if (!writer.addPage(page, message)) {
-                exportDialog.reportResult(false, message);
-                return;
+                return false;
             }
             continue;
         }
@@ -740,8 +761,7 @@ void MainUI::exportImage() {
                                              context.quality, context.keepTransparency,
                                              std::max(1, appState.project.resolution), path, message, context.bitDepth,
                                              outputIcc)) {
-            exportDialog.reportResult(false, message);
-            return;
+            return false;
         }
         ++written;
     }
@@ -749,8 +769,7 @@ void MainUI::exportImage() {
     const std::string path = Kui::ExportDialog::outputPath(appState, allPages && !document ? 1 : 0);
     if (allPages && document) {
         if (!writer.finish(path, message)) {
-            exportDialog.reportResult(false, message);
-            return;
+            return false;
         }
         written = static_cast<int>(order.size());
     }
@@ -761,7 +780,7 @@ void MainUI::exportImage() {
         if (allPages) message += " (" + std::to_string(written) + " sayfa)";
     }
     if (previewOnly) message += " (önizleme çözünürlüğünde)";
-    exportDialog.reportResult(true, message);
+    return true;
 }
 
 // Sayfanın tam çözünürlüklü birleştirmesi (float RGBA, satır 0 alt kenar). Etkin sayfa çalışma hattının
@@ -984,6 +1003,9 @@ void MainUI::newFrame() {
 
 void MainUI::renderPanels() {
     ImGuiIO& io = ImGui::GetIO();
+
+    // Betik eklentileri: bekleyen belge değişiklikleri kare başında uygulanır, olaylar dağıtılır.
+    updateScripts();
 
     // Iki yuzey de kullanicinin sectigi temayi izler; calisma alani daha siki olculer kullanir.
     if (currentMode == AppMode::WORKSPACE) {

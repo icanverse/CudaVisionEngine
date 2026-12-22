@@ -57,6 +57,7 @@ namespace Kdata {
         bool allPages = false;          // çok sayfalı çalışma alanında: belge biçiminde tek dosya, görselde sayfa başına bir dosya
         std::string folder;
         std::string fileName;
+        std::string pluginFormat;       // eklentinin DISA_AKTAR öğesi (UiItem kimliği; boş: yerleşik biçim)
     };
 
     // Farklı kaydet: projenin kopyası (yeni kimlik) kütüphaneye eklenir.

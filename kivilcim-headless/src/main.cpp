@@ -18,6 +18,7 @@
 #include "Plugin/ContentRegistry.h"
 #include "Plugin/PluginInstaller.h"
 #include "Plugin/PluginRegistry.h"
+#include "Plugin/UiContributionRegistry.h"
 #include "Plugin/Sha256.h"
 #include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
@@ -115,6 +116,33 @@ int listPlugins() {
                 std::cout << ": " << preset.adjustments.size() << " ayar";
                 if (missing > 0) std::cout << ", " << missing << " ayarın eklentisi yok";
             }
+        }
+        std::cout << "\n";
+    }
+    std::cout << "Arayüz:\n";
+    for (const Kplugin::UiItem& item : Kplugin::UiContributionRegistry::all()) {
+        static const char* points[] = {"MENU", "ALT_BAR", "PANEL", "SAYFA_ARASI", "DISA_AKTAR"};
+        std::cout << "  " << points[static_cast<int>(item.point)] << " " << item.id << " (" << item.nameTr;
+        if (!item.nameEn.empty()) std::cout << " / " << item.nameEn;
+        std::cout << ")";
+        if (!item.procedure.empty()) std::cout << " -> " << item.procedure;
+        if (!item.extension.empty()) std::cout << " ." << item.extension;
+        if (!item.iconName.empty()) std::cout << " ikon=" << item.iconName;
+        if (!item.iconFile.empty()) std::cout << " ikon=dosya";
+        for (const Kplugin::PanelControl& control : item.controls) {
+            static const char* kinds[] = {"KAYDIRICI", "ANAHTAR", "METIN", "DUGME"};
+            std::cout << "\n    " << kinds[static_cast<int>(control.kind)] << " " << control.key << " (" << control.nameTr;
+            if (!control.nameEn.empty()) std::cout << " / " << control.nameEn;
+            std::cout << ")";
+            if (control.kind == Kplugin::ControlKind::SLIDER) {
+                std::cout << " " << control.defaultNumber << " [" << control.minimum << ", " << control.maximum << "] "
+                          << control.format;
+            } else if (control.kind == Kplugin::ControlKind::TOGGLE) {
+                std::cout << " " << control.defaultNumber;
+            } else if (control.kind == Kplugin::ControlKind::TEXT) {
+                std::cout << " \"" << control.defaultText << "\"";
+            }
+            if (!control.procedure.empty()) std::cout << " -> " << control.procedure;
         }
         std::cout << "\n";
     }

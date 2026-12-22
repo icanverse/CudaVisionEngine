@@ -9,7 +9,7 @@ namespace Kplugin {
 namespace {
 
 // Gövdesi SON satırına kadar süren katkılar.
-constexpr std::array BLOCK_POINTS = {"AYAR"};
+constexpr std::array BLOCK_POINTS = {"AYAR", "PANEL"};
 
 bool isBlockPoint(const std::string& word) {
     return std::any_of(BLOCK_POINTS.begin(), BLOCK_POINTS.end(), [&](const char* point) { return word == point; });
@@ -25,6 +25,7 @@ const char* tierKeyword(Tier tier) {
     switch (tier) {
         case Tier::CONTENT: return "icerik";
         case Tier::KERNEL:  return "cekirdek";
+        case Tier::SCRIPT:  return "betik";
         case Tier::NATIVE:  return "yerel";
     }
     return "";
@@ -34,6 +35,7 @@ const char* tierName(Tier tier, bool english) {
     switch (tier) {
         case Tier::CONTENT: return english ? "Content pack" : "İçerik paketi";
         case Tier::KERNEL:  return english ? "Kernel plugin" : "Çekirdek eklentisi";
+        case Tier::SCRIPT:  return english ? "Script plugin" : "Betik eklentisi";
         case Tier::NATIVE:  return english ? "Native plugin" : "Yerel eklenti";
     }
     return "";
@@ -139,9 +141,10 @@ bool Manifest::parse(std::string_view text, Manifest& out, std::string& error) {
             const std::string& value = line.tokens[1];
             if (value == "icerik") out.tier = Tier::CONTENT;
             else if (value == "cekirdek") out.tier = Tier::KERNEL;
+            else if (value == "betik") out.tier = Tier::SCRIPT;
             else if (value == "yerel") out.tier = Tier::NATIVE;
             else {
-                error = at(line.number, "KADEME icerik, cekirdek ya da yerel olmalı");
+                error = at(line.number, "KADEME icerik, cekirdek, betik ya da yerel olmalı");
                 return false;
             }
             hasTier = true;
@@ -166,6 +169,25 @@ bool Manifest::parse(std::string_view text, Manifest& out, std::string& error) {
                 return false;
             }
             out.icon = line.tokens[1];
+        } else if (word == "LISANS") {
+            if (!need(1, 1)) return false;
+            // SPDX kimliği: harf, rakam, '.', '-', '+' (ör. Apache-2.0, MIT, GPL-3.0-or-later, LicenseRef-Ozel)
+            const std::string& value = line.tokens[1];
+            if (value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-+") != std::string::npos) {
+                error = at(line.number, "LISANS bir SPDX kimliği olmalı (ör. Apache-2.0, MIT): " + value);
+                return false;
+            }
+            out.license = value;
+        } else if (word == "BETIK") {
+            if (!need(1, 1)) return false;
+            const std::string& value = line.tokens[1];
+            const std::string extension = SCRIPT_EXTENSION;
+            if (!isSafeRelativePath(value) || value.size() <= extension.size() ||
+                value.compare(value.size() - extension.size(), extension.size(), extension) != 0) {
+                error = at(line.number, "BETIK paket içinde göreli bir " + extension + " dosyası olmalı: " + value);
+                return false;
+            }
+            out.script = value;
         } else if (word == "SON") {
             error = at(line.number, "açık blok olmadan SON");
             return false;
@@ -211,6 +233,14 @@ bool Manifest::parse(std::string_view text, Manifest& out, std::string& error) {
     }
     if (!hasTier) {
         error = "KADEME eksik";
+        return false;
+    }
+    if (out.tier == Tier::SCRIPT && out.script.empty()) {
+        error = "betik kademesinde BETIK gerekli (ör. BETIK betik/ana.kvlcm-betik)";
+        return false;
+    }
+    if (out.tier != Tier::SCRIPT && !out.script.empty()) {
+        error = "BETIK yalnızca betik kademesinde kullanılır (KADEME betik)";
         return false;
     }
     if (!out.digest.empty() && (out.digest.size() != 64 ||

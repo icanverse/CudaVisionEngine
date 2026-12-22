@@ -119,6 +119,7 @@ namespace Kdata {
     struct ToolData {
         CanvasTool activeCanvasTool = CanvasTool::NONE;
         std::string activeAdjustment;   // seçili ayarın kayıt defteri kimliği (boş: yok)
+        std::string activePluginPanel;  // Özellikler'de gösterilen eklenti paneli (UiItem kimliği; boş: yok)
         InstantAction lastFiredAction = InstantAction::NONE;
 
         TextToolContext textCtx;

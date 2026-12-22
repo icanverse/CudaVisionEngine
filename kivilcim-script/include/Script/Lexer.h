@@ -12,6 +12,8 @@ namespace Kscript {
     enum class TokenType {
         IDENTIFIER, NUMBER, STRING, COMMENT,
         ASSIGN, DOT, COMMA, COLON, MINUS, LEFT_PAREN, RIGHT_PAREN, LEFT_BRACE, RIGHT_BRACE,
+        PLUS, STAR, SLASH, PERCENT,                                   // + * / %
+        EQUAL, NOT_EQUAL, LESS, LESS_EQUAL, GREATER, GREATER_EQUAL,   // == != < <= > >=
         SEPARATOR,      // satır sonu veya ';'
         END, INVALID
     };

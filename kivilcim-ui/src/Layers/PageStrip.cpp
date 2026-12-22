@@ -2,6 +2,8 @@
 
 #include "CanvasPanel.h"
 #include "Layers/ToolboxIconButton.h"
+#include "Plugins/PluginIcons.h"
+#include "Plugins/PluginUi.h"
 #include "Theme/SircaTheme.h"
 #include "Audio/AudioPlayer.h"
 #include "Presentation/PresentationAudio.h"
@@ -28,6 +30,13 @@ constexpr const char* PAGE_PAYLOAD = "SIRCA_SAYFA";
 constexpr float MUSIC_LANE = 12.0f;   // küçük resimlerin altındaki ince müzik şeridi
 
 float stripHeight() { return THUMB_HEIGHT + STRIP_PADDING * 2.0f + 6.0f + MUSIC_LANE; }
+
+// Eklentilerin "sayfa arası" öğeleri varsa küçük resimler arası açılır ve ortaya küçük bir düğme gelir.
+constexpr float BETWEEN_GAP = 22.0f;
+constexpr float BETWEEN_ICON = 14.0f;
+int betweenPrevious = -1;   // birden çok öğede açılan menünün sayfa kimlikleri
+int betweenNext = -1;
+bool openBetween = false;
 
 float aspectOf(const Kdata::PageData& page) {
     if (page.width > 0 && page.height > 0) return static_cast<float>(page.width) / static_cast<float>(page.height);
@@ -158,6 +167,8 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
             ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseWheel * 60.0f);
         }
 
+        const std::vector<Kplugin::UiItem>& betweenItems = Kui::PluginUi::visible(Kplugin::UiPoint::BETWEEN_PAGES);
+        const float gap = betweenItems.empty() ? THUMB_GAP : BETWEEN_GAP;
         float x = 2.0f;
         std::vector<ImVec2> thumbSpans;   // küçük resimlerin yatay aralığı (müzik şeridi için)
         thumbSpans.reserve(static_cast<std::size_t>(pages.count()));
@@ -197,7 +208,7 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
             const ImVec2 max = ImGui::GetItemRectMax();
             drawThumbnail(drawList, *state, i, min, max, hovered);
             if (ImGui::GetDragDropPayload() != nullptr && hovered) {
-                drawList->AddLine(ImVec2(min.x - THUMB_GAP * 0.5f, min.y), ImVec2(min.x - THUMB_GAP * 0.5f, max.y),
+                drawList->AddLine(ImVec2(min.x - gap * 0.5f, min.y), ImVec2(min.x - gap * 0.5f, max.y),
                                   Kui::SircaTheme::u32(palette.accent), 2.0f);
             }
             if (i == pages.activeIndex && lastActiveIndex != pages.activeIndex) {
@@ -205,7 +216,56 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
                 lastActiveIndex = pages.activeIndex;
             }
             ImGui::PopID();
-            x += thumbWidth + THUMB_GAP;
+
+            // Sayfa arası düğmesi (eklenti): tek öğe doğrudan çağrılır, birden çoksa menü açılır.
+            if (!betweenItems.empty() && i + 1 < pages.count()) {
+                const int previousId = page.id;
+                const int nextId = pages.pages[i + 1].id;
+                ImGui::SetCursorPos(ImVec2(x + thumbWidth + 1.0f, 2.0f + (THUMB_HEIGHT - BETWEEN_GAP) * 0.5f));
+                ImGui::PushID(previousId);
+                const bool pressed = ImGui::InvisibleButton("arasi", ImVec2(BETWEEN_GAP - 2.0f, BETWEEN_GAP));
+                const bool betweenHovered = ImGui::IsItemHovered();
+                const Kplugin::UiItem& first = betweenItems.front();
+                if (betweenHovered) {
+                    if (betweenItems.size() == 1) ImGui::SetItemTooltip("%s  (eklenti)", first.displayName().c_str());
+                    else ImGui::SetItemTooltip("Sayfa arası (eklentiler)");
+                }
+                const ImVec2 min = ImGui::GetItemRectMin();
+                const ImVec2 max = ImGui::GetItemRectMax();
+                const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+                if (betweenHovered) drawList->AddCircleFilled(center, BETWEEN_GAP * 0.5f, Kui::SircaTheme::u32(palette.buttonHovered));
+                ImVec4 tint = betweenHovered ? palette.iconTint : palette.textFaint;
+                const Icon icon = betweenItems.size() == 1 ? Kui::PluginUi::icon(first) : Icon::Add;
+                const unsigned int texture = betweenItems.size() == 1 ? Kui::PluginUi::texture(first) : 0u;
+                Kui::PluginIcons::draw(drawList, texture, icon, ImVec2(center.x - BETWEEN_ICON * 0.5f, center.y - BETWEEN_ICON * 0.5f),
+                                       ImVec2(center.x + BETWEEN_ICON * 0.5f, center.y + BETWEEN_ICON * 0.5f), Kui::SircaTheme::u32(tint));
+                if (pressed) {
+                    if (betweenItems.size() == 1) {
+                        Kui::PluginUi::call(first, first.procedure,
+                                            {Kscript::ScriptArgument::ofPage(previousId), Kscript::ScriptArgument::ofPage(nextId)});
+                    } else {
+                        betweenPrevious = previousId;
+                        betweenNext = nextId;
+                        openBetween = true;
+                    }
+                }
+                ImGui::PopID();
+            }
+            x += thumbWidth + gap;
+        }
+        if (openBetween) {
+            ImGui::OpenPopup("Sayfa_Arasi");
+            openBetween = false;
+        }
+        if (ImGui::BeginPopup("Sayfa_Arasi")) {
+            for (const Kplugin::UiItem& item : betweenItems) {
+                const std::string label = item.displayName() + "##" + item.id;
+                if (ImGui::MenuItem(label.c_str())) {
+                    Kui::PluginUi::call(item, item.procedure,
+                                        {Kscript::ScriptArgument::ofPage(betweenPrevious), Kscript::ScriptArgument::ofPage(betweenNext)});
+                }
+            }
+            ImGui::EndPopup();
         }
 
         renderMusicLane(state, thumbSpans);
@@ -391,6 +451,15 @@ void PageStrip::renderBar(Kdata::WorkspaceStateData* state, float width) {
     if (smallIconButton("##odak", pages.focusMode ? Icon::Fullscreen_Exit : Icon::Fullscreen,
                         pages.focusMode ? "Panelleri göster (Esc)" : "Odak modu: panelleri gizle", pages.focusMode)) {
         toggleFocusMode(state);
+    }
+    // Eklenti düğmeleri (ALT_BAR): odak modunun solunda, sağdan sola.
+    for (const Kplugin::UiItem& item : Kui::PluginUi::visible(Kplugin::UiPoint::BOTTOM_BAR)) {
+        place(buttonSide, buttonY);
+        const std::string id = "##eklenti_" + item.id;
+        const std::string tooltip = item.displayName() + "  (eklenti)";
+        if (ToolboxUI::toolButton(id.c_str(), Kui::PluginUi::icon(item), Kui::PluginUi::texture(item), ICON, false, tooltip.c_str())) {
+            Kui::PluginUi::call(item, item.procedure);
+        }
     }
     if (pages.presentation) {
     place(buttonSide, buttonY);

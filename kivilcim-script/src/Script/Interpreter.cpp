@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
@@ -58,7 +59,12 @@ std::string formatExtension(const std::string& format) {
 
 std::string formatNumber(double value) {
     char text[32];
-    std::snprintf(text, sizeof(text), "%g", value);
+    // Tam sayılar olduğu gibi (1234567, "Sayfa " + 12); diğerleri en kısa biçimde.
+    if (std::floor(value) == value && std::fabs(value) < 1e15) {
+        std::snprintf(text, sizeof(text), "%.0f", value);
+    } else {
+        std::snprintf(text, sizeof(text), "%.10g", value);
+    }
     return text;
 }
 
@@ -105,18 +111,149 @@ const Interpreter::Value* Interpreter::lookup(const std::string& name) const {
     return it == globals.end() ? nullptr : &it->second;
 }
 
-Interpreter::Result Interpreter::run(std::string_view source, Language language) {
-    Result result;
-    Analysis analysis = Analyzer::analyze(source, language);
-    result.diagnostics = analysis.diagnostics;
-    if (analysis.hasErrors()) return result;
-
+void Interpreter::resetGlobals() {
     globals.clear();
     frames.clear();
     runtimeErrors.clear();
     previousImage.reset();
     processed = 0;
     callDepth = 0;
+    Value documentValue;
+    documentValue.type = ValueType::DOCUMENT;
+    globals[DOCUMENT_VARIABLE] = documentValue;
+    globals[DOCUMENT_VARIABLE_ENGLISH] = documentValue;
+}
+
+Interpreter::Result Interpreter::load(std::string_view source, Language language) {
+    unload();
+    Result result;
+    auto analysis = std::make_unique<Analysis>(Analyzer::analyze(source, language));
+    result.diagnostics = analysis->diagnostics;
+    if (analysis->hasErrors()) return result;
+
+    resetGlobals();
+    for (const auto& statement : analysis->program.statements) {
+        if (statement->kind == Statement::Kind::PROCEDURE) procedures[statement->name] = statement.get();
+        if (statement->kind == Statement::Kind::EVENT) eventHandlers[statement->name] = statement.get();
+    }
+    bool ok = true;
+    for (const auto& statement : analysis->program.statements) {
+        if (statement->kind == Statement::Kind::PROCEDURE || statement->kind == Statement::Kind::EVENT) continue;
+        if (!execute(*statement)) {
+            ok = false;
+            break;
+        }
+    }
+    result.success = ok;
+    result.diagnostics.insert(result.diagnostics.end(), runtimeErrors.begin(), runtimeErrors.end());
+    runtimeErrors.clear();
+    if (!ok) {
+        procedures.clear();
+        eventHandlers.clear();
+        frames.clear();
+        globals.clear();
+        return result;
+    }
+    loaded = std::move(analysis);
+    return result;
+}
+
+bool Interpreter::hasProcedure(const std::string& name) const {
+    return procedures.count(name) > 0;
+}
+
+int Interpreter::procedureParameterCount(const std::string& name) const {
+    const auto it = procedures.find(name);
+    return it == procedures.end() ? -1 : static_cast<int>(it->second->parameters.size());
+}
+
+bool Interpreter::resolve(std::string& path, bool write, const SourceRange& range) {
+    if (!callbacks.resolvePath) return true;
+    std::string resolved;
+    std::string error;
+    if (!callbacks.resolvePath(path, write, resolved, error)) return fail(range, error);
+    path = std::move(resolved);
+    return true;
+}
+
+bool Interpreter::hasEvent(const std::string& name) const {
+    const EventInfo* event = findEvent(name);
+    return event != nullptr && eventHandlers.count(event->turkish) > 0;
+}
+
+Interpreter::Result Interpreter::call(const std::string& procedure, const std::vector<ScriptArgument>& arguments) {
+    Result result;
+    if (!loaded) {
+        result.diagnostics.push_back({Severity::FAILURE, {}, "Betik yüklü değil."});
+        return result;
+    }
+    const auto it = procedures.find(procedure);
+    if (it == procedures.end()) {
+        result.diagnostics.push_back({Severity::FAILURE, {}, "Betikte '" + procedure + "' işlemi yok."});
+        return result;
+    }
+    return invokeLoaded(*it->second, arguments);
+}
+
+Interpreter::Result Interpreter::fire(const std::string& event, const std::vector<ScriptArgument>& arguments) {
+    Result result;
+    const EventInfo* info = findEvent(event);
+    if (!loaded || info == nullptr) {
+        result.success = loaded != nullptr;
+        if (info == nullptr) result.diagnostics.push_back({Severity::FAILURE, {}, "Bilinmeyen olay '" + event + "'."});
+        return result;
+    }
+    const auto it = eventHandlers.find(info->turkish);
+    if (it == eventHandlers.end()) {
+        result.success = true;
+        return result;
+    }
+    return invokeLoaded(*it->second, arguments);
+}
+
+Interpreter::Result Interpreter::invokeLoaded(const Statement& procedure, const std::vector<ScriptArgument>& arguments) {
+    Result result;
+    if (arguments.size() != procedure.parameters.size()) {
+        result.diagnostics.push_back({Severity::FAILURE, procedure.nameRange,
+                                      "'" + procedure.name + "' " + std::to_string(procedure.parameters.size()) + " argüman alır, " +
+                                          std::to_string(arguments.size()) + " verildi."});
+        return result;
+    }
+    std::vector<Value> values;
+    for (const ScriptArgument& argument : arguments) {
+        Value value;
+        value.type = argument.type;
+        value.number = argument.number;
+        value.text = argument.text;
+        values.push_back(std::move(value));
+    }
+    runtimeErrors.clear();
+    callDepth = 0;
+    frames.clear();
+    result.success = invoke(procedure, std::move(values), procedure.nameRange);
+    frames.clear();
+    result.diagnostics = runtimeErrors;
+    runtimeErrors.clear();
+    return result;
+}
+
+void Interpreter::unload() {
+    procedures.clear();
+    eventHandlers.clear();
+    frames.clear();
+    globals.clear();
+    previousImage.reset();
+    loaded.reset();
+}
+
+Interpreter::Result Interpreter::run(std::string_view source, Language language) {
+    Result result;
+    Analysis analysis = Analyzer::analyze(source, language);
+    result.diagnostics = analysis.diagnostics;
+    if (analysis.hasErrors()) return result;
+
+    unload();
+    resetGlobals();
 
     bool ok = true;
     for (const auto& statement : analysis.program.statements) {
@@ -131,6 +268,7 @@ Interpreter::Result Interpreter::run(std::string_view source, Language language)
     frames.clear();
     globals.clear();
     previousImage.reset();
+    procedures.clear();
 
     result.success = ok;
     result.processedImages = processed;
@@ -183,15 +321,29 @@ bool Interpreter::execute(const Statement& statement) {
 
     switch (statement.kind) {
         case Statement::Kind::PROCEDURE:
+        case Statement::Kind::EVENT:
             return true;
+
+        case Statement::Kind::IF: {
+            Value condition;
+            if (!evaluate(*statement.value, condition)) return false;
+            const auto& branch = truthy(condition) ? statement.body : statement.elseBody;
+            for (const auto& inner : branch) {
+                if (!execute(*inner)) return false;
+            }
+            return true;
+        }
 
         case Statement::Kind::ASSIGN: {
             Value value;
             if (!evaluate(*statement.value, value)) return false;
             if (value.type == ValueType::NONE) return fail(statement.value->range, "Bu ifade değer döndürmüyor.");
             if (!convert(value, statement.declaredType, nullptr, statement.value->range)) return false;
-            // Eski değer önce bırakılır ki use_count yalnızca diğer tutanları saysın.
-            Scope& current = scope();
+            // Eski değer önce bırakılır ki use_count yalnızca diğer tutanları saysın. İşlem / olay içinde, en dışta
+            // aynı adlı değişken varsa o güncellenir (Analyzer ile aynı kural).
+            Scope& current = !frames.empty() && frames.back().count(statement.name) == 0 && globals.count(statement.name) > 0
+                                 ? globals
+                                 : scope();
             const auto previous = current.find(statement.name);
             if (previous != current.end() && previous->second.image == value.image && previous->second.textLayer == value.textLayer &&
                 previous->second.light == value.light && previous->second.depth == value.depth) {
@@ -212,6 +364,7 @@ bool Interpreter::execute(const Statement& statement) {
             Value folder;
             if (!evaluate(*statement.value, folder)) return false;
             if (folder.type != ValueType::STRING) return fail(statement.value->range, "Döngü kaynağı klasör yolu olmalı.");
+            if (!resolve(folder.text, false, statement.value->range)) return false;
             const fs::path directory = fromUtf8(folder.text);
             std::error_code error;
             if (!fs::is_directory(directory, error)) return fail(statement.value->range, "Klasör bulunamadı: " + folder.text);
@@ -274,6 +427,16 @@ bool Interpreter::evaluate(const Expression& expression, Value& out) {
             if (out.type != ValueType::NUMBER) return fail(expression.range, "'-' yalnızca sayılara uygulanır.");
             out.number = -out.number;
             return true;
+        case Expression::Kind::NOT: {
+            Value operand;
+            if (!evaluate(*expression.target, operand)) return false;
+            out = Value{};
+            out.type = ValueType::NUMBER;
+            out.number = truthy(operand) ? 0.0 : 1.0;
+            return true;
+        }
+        case Expression::Kind::BINARY:
+            return binary(expression, out);
         case Expression::Kind::VARIABLE: {
             const Value* value = lookup(expression.text);
             if (value == nullptr) return fail(expression.range, "Tanımsız değişken '" + expression.text + "'.");
@@ -321,13 +484,22 @@ bool Interpreter::callProcedure(const Expression& expression, Value& out) {
         return fail(expression.nameRange, "'" + procedure.name + "' " + std::to_string(procedure.parameters.size()) + " argüman alır.");
     }
 
-    Scope frame;
+    std::vector<Value> arguments;
     for (std::size_t i = 0; i < expression.arguments.size(); ++i) {
         Value value;
         if (!evaluate(*expression.arguments[i], value)) return false;
-        frame[procedure.parameters[i]] = std::move(value);   // başvuru: işlem çağıranın değerini değiştirir
+        arguments.push_back(std::move(value));   // başvuru: işlem çağıranın değerini değiştirir
     }
+    out = Value{};
+    return invoke(procedure, std::move(arguments), expression.nameRange);
+}
 
+bool Interpreter::invoke(const Statement& procedure, std::vector<Value> arguments, const SourceRange& range) {
+    if (callDepth >= MAX_CALL_DEPTH) return fail(range, "İşlemler çok derin iç içe çağrıldı.");
+    Scope frame;
+    for (std::size_t i = 0; i < arguments.size() && i < procedure.parameters.size(); ++i) {
+        frame[procedure.parameters[i]] = std::move(arguments[i]);
+    }
     frames.push_back(std::move(frame));
     ++callDepth;
     bool ok = true;
@@ -339,8 +511,117 @@ bool Interpreter::callProcedure(const Expression& expression, Value& out) {
     }
     --callDepth;
     frames.pop_back();
-    out = Value{};
     return ok;
+}
+
+bool Interpreter::truthy(const Value& value) {
+    switch (value.type) {
+        case ValueType::NUMBER: return value.number != 0.0;
+        case ValueType::STRING: return !value.text.empty();
+        case ValueType::PAGE:   return value.number >= 0.0;
+        case ValueType::NONE:   return false;
+        default:                return true;
+    }
+}
+
+std::string Interpreter::describe(const Value& value) {
+    switch (value.type) {
+        case ValueType::NUMBER: return formatNumber(value.number);
+        case ValueType::STRING: return value.text;
+        case ValueType::IMAGE:  return "<resim " + value.sourcePath + ">";
+        case ValueType::TEXT:   return "<metin \"" + value.textLayer->text + "\">";
+        case ValueType::LIGHT:  return std::string("<ışık ") + lightKindName(value.light->kind) + ">";
+        case ValueType::MASK:   return "<maske>";
+        case ValueType::DEPTH:
+            return "<fiziksel " + (value.depth->spec.filePath.empty() ? std::string("tahmin") : value.depth->spec.filePath) + ", " +
+                   std::to_string(value.depth->spec.contours.size()) + " hat>";
+        case ValueType::DOCUMENT:
+            return document != nullptr ? "<belge, " + std::to_string(document->pageCount()) + " sayfa>" : std::string("<belge yok>");
+        case ValueType::PAGE: {
+            if (document == nullptr) return "<sayfa>";
+            const int id = static_cast<int>(value.number);
+            return "<sayfa " + std::to_string(document->pageNumber(id)) + " \"" + document->pageName(id) + "\">";
+        }
+        default: return {};
+    }
+}
+
+bool Interpreter::binary(const Expression& expression, Value& out) {
+    using Op = Expression::Operator;
+    const Op op = expression.op;
+    Value left;
+    if (!evaluate(*expression.target, left)) return false;
+
+    // ve / veya kısa devre: sağ taraf gerekmedikçe değerlendirilmez.
+    if (op == Op::AND || op == Op::OR) {
+        const bool leftTrue = truthy(left);
+        out = Value{};
+        out.type = ValueType::NUMBER;
+        if ((op == Op::AND && !leftTrue) || (op == Op::OR && leftTrue)) {
+            out.number = leftTrue ? 1.0 : 0.0;
+            return true;
+        }
+        Value right;
+        if (!evaluate(*expression.arguments.front(), right)) return false;
+        out.number = truthy(right) ? 1.0 : 0.0;
+        return true;
+    }
+
+    Value right;
+    if (!evaluate(*expression.arguments.front(), right)) return false;
+    out = Value{};
+    out.type = ValueType::NUMBER;
+
+    if (op == Op::EQUAL || op == Op::NOT_EQUAL) {
+        bool equal = false;
+        if (left.type != right.type) {
+            equal = false;
+        } else if (left.type == ValueType::NUMBER || left.type == ValueType::PAGE) {
+            equal = left.number == right.number;
+        } else if (left.type == ValueType::STRING) {
+            equal = left.text == right.text;
+        } else {
+            return fail(expression.nameRange, std::string("'") + (op == Op::EQUAL ? "==" : "!=") + "' " + typeName(left.type) +
+                                                  " karşılaştıramaz.");
+        }
+        out.number = (equal == (op == Op::EQUAL)) ? 1.0 : 0.0;
+        return true;
+    }
+
+    if (op == Op::ADD && (left.type == ValueType::STRING || right.type == ValueType::STRING)) {
+        const auto scalar = [](const Value& v) { return v.type == ValueType::NUMBER || v.type == ValueType::STRING; };
+        if (!scalar(left) || !scalar(right)) return fail(expression.nameRange, "'+' yazıyı yalnızca sayı ya da yazıyla birleştirir.");
+        out.type = ValueType::STRING;
+        out.text = describe(left) + describe(right);
+        return true;
+    }
+
+    if (left.type != ValueType::NUMBER || right.type != ValueType::NUMBER) {
+        return fail(expression.nameRange, std::string("Sayılar bekleniyor; ") + typeName(left.type) + " ve " + typeName(right.type) +
+                                              " verildi.");
+    }
+    const double a = left.number;
+    const double b = right.number;
+    switch (op) {
+        case Op::ADD:      out.number = a + b; break;
+        case Op::SUBTRACT: out.number = a - b; break;
+        case Op::MULTIPLY: out.number = a * b; break;
+        case Op::DIVIDE:
+            if (b == 0.0) return fail(expression.nameRange, "Sıfıra bölme.");
+            out.number = a / b;
+            break;
+        case Op::REMAINDER:
+            if (b == 0.0) return fail(expression.nameRange, "Sıfıra bölme.");
+            out.number = std::fmod(a, b);
+            if (out.number != 0.0 && ((out.number < 0.0) != (b < 0.0))) out.number += b;   // matematiksel kalan: -1 % 3 = 2
+            break;
+        case Op::LESS:          out.number = a < b ? 1.0 : 0.0; break;
+        case Op::LESS_EQUAL:    out.number = a <= b ? 1.0 : 0.0; break;
+        case Op::GREATER:       out.number = a > b ? 1.0 : 0.0; break;
+        case Op::GREATER_EQUAL: out.number = a >= b ? 1.0 : 0.0; break;
+        default: break;
+    }
+    return true;
 }
 
 bool Interpreter::callFunction(const Expression& expression, Value& out) {
@@ -359,27 +640,51 @@ bool Interpreter::callFunction(const Expression& expression, Value& out) {
     out = Value{};
     switch (command->id) {
         case CommandId::PRINT: {
-            const Value& value = values.front();
-            std::string text;
-            switch (value.type) {
-                case ValueType::NUMBER: text = formatNumber(value.number); break;
-                case ValueType::STRING: text = value.text; break;
-                case ValueType::IMAGE:  text = "<resim " + value.sourcePath + ">"; break;
-                case ValueType::TEXT:   text = "<metin \"" + value.textLayer->text + "\">"; break;
-                case ValueType::LIGHT:  text = std::string("<ışık ") + lightKindName(value.light->kind) + ">"; break;
-                case ValueType::MASK:   text = "<maske>"; break;
-                case ValueType::DEPTH:
-                    text = "<fiziksel " + (value.depth->spec.filePath.empty() ? std::string("tahmin") : value.depth->spec.filePath) +
-                           ", " + std::to_string(value.depth->spec.contours.size()) + " hat>";
-                    break;
-                default: break;
+            if (callbacks.print) callbacks.print(describe(values.front()));
+            return true;
+        }
+        case CommandId::SETTING: {
+            if (document == nullptr) return fail(expression.nameRange, "Ayarlar yalnızca eklenti betiklerinde kullanılır.");
+            double settingNumber = 0.0;
+            std::string settingText;
+            bool isText = false;
+            if (!document->readSetting(values.front().text, settingNumber, settingText, isText)) {
+                return fail(expression.nameRange, "Ayar bulunamadı: '" + values.front().text + "'.");
             }
-            if (callbacks.print) callbacks.print(text);
+            out.type = isText ? ValueType::STRING : ValueType::NUMBER;
+            out.number = settingNumber;
+            out.text = settingText;
+            return true;
+        }
+        case CommandId::SETTING_WRITE: {
+            if (document == nullptr) return fail(expression.nameRange, "Ayarlar yalnızca eklenti betiklerinde kullanılır.");
+            const Value& value = values[1];
+            if (value.type != ValueType::NUMBER && value.type != ValueType::STRING) {
+                return fail(expression.arguments[1]->range, "Ayar değeri sayı ya da yazı olmalı.");
+            }
+            document->writeSetting(values.front().text, value.number, value.text, value.type == ValueType::STRING);
+            return true;
+        }
+        case CommandId::PICK_OPEN:
+        case CommandId::PICK_SAVE: {
+            if (document == nullptr) return fail(expression.nameRange, "Dosya penceresi yalnızca eklenti betiklerinde kullanılır.");
+            out.type = ValueType::STRING;
+            out.text = document->pickFile(values.front().text, values.size() > 1 ? values[1].text : std::string(),
+                                          command->id == CommandId::PICK_SAVE);
+            return true;
+        }
+        case CommandId::NOTIFY: {
+            if (document != nullptr) {
+                document->notify(values.front().text);
+            } else if (callbacks.print) {
+                callbacks.print(values.front().text);
+            }
             return true;
         }
         case CommandId::READ: {
             if (values.front().type != ValueType::STRING) return fail(expression.range, "oku bir dosya yolu ister.");
-            const std::string path = values.front().text;
+            std::string path = values.front().text;
+            if (!resolve(path, false, expression.range)) return false;
             if (hasExtension(path, ".kdepth")) {
                 std::error_code error;
                 if (!fs::is_regular_file(fromUtf8(path), error)) return fail(expression.range, "Fiziksel katman dosyası bulunamadı: " + path);
@@ -525,6 +830,88 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
     const auto given = [&](std::size_t index) { return index < parameterCount && byParameter[index] != nullptr; };
     const auto f = [&](std::size_t index) { return static_cast<float>(number(index)); };
 
+    // ------------------------------------------------------------------ belge / sayfa
+    if (target.type == ValueType::DOCUMENT || target.type == ValueType::PAGE) {
+        if (document == nullptr) return fail(expression.nameRange, "Açık belge yok (belge komutları yalnızca eklenti betiklerinde).");
+        std::string error;
+        out = Value{};
+        const auto page = [&](int id) {
+            out = Value{};
+            out.type = ValueType::PAGE;
+            out.number = id;
+        };
+        const auto wholeNumber = [&](std::size_t index, int& result) {
+            const double value = number(index);
+            if (std::floor(value) != value) return fail(expression.arguments[index]->range, "Sayfa numarası tam sayı olmalı.");
+            result = static_cast<int>(value);
+            return true;
+        };
+        const int pageId = target.type == ValueType::PAGE ? static_cast<int>(target.number) : -1;
+        if (target.type == ValueType::PAGE && document->pageNumber(pageId) <= 0) {
+            return fail(expression.nameRange, "Sayfa artık yok (silinmiş olabilir).");
+        }
+        int numberValue = 0;
+        switch (command.id) {
+            case CommandId::DOC_PAGE_COUNT:
+                out.type = ValueType::NUMBER;
+                out.number = document->pageCount();
+                return true;
+            case CommandId::DOC_ACTIVE_PAGE: {
+                const int id = document->activePageId();
+                if (id < 0) return fail(expression.nameRange, "Açık belge yok.");
+                page(id);
+                return true;
+            }
+            case CommandId::DOC_PAGE: {
+                if (!wholeNumber(0, numberValue)) return false;
+                const int id = document->pageIdAt(numberValue);
+                if (id < 0) {
+                    return fail(expression.arguments[0]->range, "Sayfa " + std::to_string(numberValue) + " yok (1 – " +
+                                                                    std::to_string(document->pageCount()) + ").");
+                }
+                page(id);
+                return true;
+            }
+            case CommandId::DOC_ADD_PAGE: {
+                std::string image = string(0);
+                if (!image.empty() && !resolve(image, false, expression.arguments[0]->range)) return false;
+                const int id = document->addPage(image, error);
+                if (id < 0) return fail(expression.nameRange, "Sayfa eklenemedi: " + error);
+                page(id);
+                return true;
+            }
+            case CommandId::DOC_GO:
+                if (!wholeNumber(0, numberValue)) return false;
+                if (!document->goTo(numberValue, error)) return fail(expression.nameRange, error);
+                return true;
+            case CommandId::DOC_EXPORT: {
+                std::string destination = string(0);
+                if (!resolve(destination, true, expression.arguments[0]->range)) return false;
+                if (!document->exportDocument(destination, string(1), error)) return fail(expression.nameRange, "Dışa aktarılamadı: " + error);
+                return true;
+            }
+            case CommandId::PAGE_NAME:
+                out.type = ValueType::STRING;
+                out.text = document->pageName(pageId);
+                return true;
+            case CommandId::PAGE_INDEX:
+                out.type = ValueType::NUMBER;
+                out.number = document->pageNumber(pageId);
+                return true;
+            case CommandId::PAGE_MOVE:
+                if (!wholeNumber(0, numberValue)) return false;
+                if (!document->movePage(pageId, numberValue, error)) return fail(expression.nameRange, error);
+                out = target;
+                return true;
+            case CommandId::PAGE_RENAME:
+                if (!document->renamePage(pageId, string(0), error)) return fail(expression.nameRange, error);
+                out = target;
+                return true;
+            default:
+                return fail(expression.nameRange, "'" + expression.text + "' " + typeName(target.type) + " üzerinde çağrılamaz.");
+        }
+    }
+
     // ------------------------------------------------------------------ metin
     if (target.type == ValueType::TEXT) {
         TextSpec& text = *target.textLayer;
@@ -633,7 +1020,9 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
     switch (command.id) {
         case CommandId::SAVE: {
             const std::string format = !string(1).empty() ? string(1) : "png";
-            fs::path destination = fromUtf8(string(0));
+            std::string savePath = string(0);
+            if (!resolve(savePath, true, expression.arguments.front()->range)) return false;
+            fs::path destination = fromUtf8(savePath);
             if (!destination.has_extension()) {
                 // Klasör: kaynağın adı + formatın uzantısı
                 std::error_code ignored;

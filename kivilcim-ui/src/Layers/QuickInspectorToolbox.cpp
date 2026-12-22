@@ -1,5 +1,6 @@
 #include "Layers/QuickInspectorToolbox.h"
 #include "Plugins/PluginIcons.h"
+#include "Plugins/PluginUi.h"
 #include "Layers/QuickContextToolbox.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
@@ -217,8 +218,13 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
         activeLayer = &state->layers.layers[state->layers.activeLayerIndex];
     }
 
+    const Kplugin::UiItem* pluginPanel = Kui::PluginUi::find(state->tools.activePluginPanel);
     if (state->tools.isAdjustmentActive()) {
         renderAdjustment(state);
+    } else if (pluginPanel != nullptr) {
+        Kui::PluginUi::panel(*pluginPanel);
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        if (ImGui::Button("Kapat##EklentiPaneli")) state->tools.activePluginPanel.clear();
     } else if (activeLayer != nullptr && activeLayer->type == Kdata::LayerType::MATERIAL) {
         renderMaterialLayer(state, *activeLayer);
     } else {

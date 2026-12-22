@@ -4,6 +4,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
+#include "Plugins/PluginUi.h"
 #include "Export/ImageExporter.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
@@ -60,6 +61,12 @@ std::string ExportDialog::outputPath(const Kdata::WorkspaceStateData& state, int
         char suffix[16];
         std::snprintf(suffix, sizeof(suffix), "_%02d", pageNumber);
         name += suffix;
+    }
+    // Eklenti biçimi: uzantı eklentinin, tek dosya (sayfa eki yok).
+    if (const Kplugin::UiItem* plugin = PluginUi::find(context.pluginFormat)) {
+        const std::filesystem::path path = FileDialogs::fromUtf8(context.folder) /
+                                           FileDialogs::fromUtf8(FileDialogs::sanitizeFileName(context.fileName) + "." + plugin->extension);
+        return FileDialogs::toUtf8(path);
     }
     const std::filesystem::path path = FileDialogs::fromUtf8(context.folder) /
                                        FileDialogs::fromUtf8(name + Kio::ImageExporter::extension(context.format));
@@ -134,24 +141,58 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     static const char* const documentFormats[] = {"PDF", "PPTX", "ODP"};
     static const Kdata::ExportFormat documentValues[] = {Kdata::ExportFormat::PDF, Kdata::ExportFormat::PPTX,
                                                          Kdata::ExportFormat::ODP};
+    // Eklenti biçimleri (DISA_AKTAR): seçiliyse yerleşik biçimler seçili görünmez.
+    const std::vector<Kplugin::UiItem>& pluginFormats = PluginUi::visible(Kplugin::UiPoint::EXPORT);
+    const Kplugin::UiItem* pluginFormat = PluginUi::find(context.pluginFormat);
+    if (pluginFormat == nullptr) context.pluginFormat.clear();
     int imageFormat = -1;
-    for (int i = 0; i < 5; ++i) if (context.format == imageValues[i]) imageFormat = i;
+    if (pluginFormat == nullptr) for (int i = 0; i < 5; ++i) if (context.format == imageValues[i]) imageFormat = i;
     if (DialogFrame::segmented("##ExportImageFormat", &imageFormat, imageFormats, 5, fieldWidth)) {
         context.format = imageValues[imageFormat];
+        context.pluginFormat.clear();
+        pluginFormat = nullptr;
     }
     DialogFrame::fieldLabel("Belge ve sunum");
     int documentFormat = -1;
-    for (int i = 0; i < 3; ++i) if (context.format == documentValues[i]) documentFormat = i;
+    if (pluginFormat == nullptr) for (int i = 0; i < 3; ++i) if (context.format == documentValues[i]) documentFormat = i;
     if (DialogFrame::segmented("##ExportDocumentFormat", &documentFormat, documentFormats, 3, fieldWidth)) {
         context.format = documentValues[documentFormat];
+        context.pluginFormat.clear();
+        pluginFormat = nullptr;
     }
-    if (Kio::ImageExporter::supportsHighBitDepth(context.format)) {
+    if (!pluginFormats.empty()) {
+        DialogFrame::fieldLabel("Eklentiler");
+        std::vector<std::string> names;
+        std::vector<const char*> labels;
+        int selected = -1;
+        for (std::size_t i = 0; i < pluginFormats.size(); ++i) {
+            names.push_back(pluginFormats[i].displayName());
+            if (pluginFormat != nullptr && pluginFormats[i].id == pluginFormat->id) selected = static_cast<int>(i);
+        }
+        for (const std::string& name : names) labels.push_back(name.c_str());
+        if (DialogFrame::segmented("##ExportPluginFormat", &selected, labels.data(), static_cast<int>(labels.size()), fieldWidth)) {
+            context.pluginFormat = pluginFormats[selected].id;
+            pluginFormat = &pluginFormats[selected];
+        }
+    }
+    const bool pluginSelected = pluginFormat != nullptr;
+    if (pluginSelected) {
+        // Eklenti kendi biçimini yazar: boyut / kalite seçenekleri ona aittir.
+        SircaTheme::pushFont(FontRole::SMALL);
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
+        ImGui::TextWrapped("Dosyayı eklenti yazar; yalnızca seçilen dosyaya yazabilir.");
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        SircaTheme::popFont();
+    }
+    if (!pluginSelected && Kio::ImageExporter::supportsHighBitDepth(context.format)) {
         DialogFrame::fieldLabel("Bit derinliği");
         static const char* const depths[] = {"8 bit", "16 bit"};
         int depth = context.bitDepth == 16 ? 1 : 0;
         if (DialogFrame::segmented("##ExportBitDepth", &depth, depths, 2, fieldWidth)) context.bitDepth = depth == 1 ? 16 : 8;
     }
-    if (Kio::ImageExporter::supportsIcc(context.format)) {
+    if (!pluginSelected && Kio::ImageExporter::supportsIcc(context.format)) {
         DialogFrame::fieldLabel("Renk profili");
         static const char* const profiles[] = {"sRGB", "Display P3", "Adobe RGB"};
         int profile = std::clamp(context.outputProfile, 0, 2);
@@ -160,12 +201,13 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     // Sayfalar: birden çok sayfa varsa hepsi tek seferde aktarılabilir.
     const int pageCount = state.pages.count();
     const bool allPages = exportsAllPages(state);
-    if (pageCount > 1) {
+    if (pageCount > 1 && !pluginSelected) {
         char label[48];
         std::snprintf(label, sizeof(label), "Tüm sayfalar (%d)", pageCount);
         SircaWidgets::toggle(label, &context.allPages);
     }
     const bool document = Kio::ImageExporter::isDocumentFormat(context.format);
+    if (!pluginSelected) {
     const char* note = nullptr;
     char noteBuffer[160];
     if (context.format == Kdata::ExportFormat::PPTX || context.format == Kdata::ExportFormat::ODP) {
@@ -253,6 +295,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
             if (context.lockAspect) context.customWidth = std::max(1, static_cast<int>(std::lround(context.customHeight * aspect)));
         }
     }
+    }   // eklenti biçimi değilse
 
     int outputWidth = 0, outputHeight = 0;
     outputSize(state, outputWidth, outputHeight);
@@ -275,7 +318,8 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     context.fileName = nameBuffer;
     ImGui::SameLine(0.0f, 6.0f);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(palette.textMuted, "%s", Kio::ImageExporter::extension(context.format));
+    ImGui::TextColored(palette.textMuted, "%s", pluginSelected ? ("." + pluginFormat->extension).c_str()
+                                                                : Kio::ImageExporter::extension(context.format));
 
     DialogFrame::fieldLabel("Klasör");
     const float buttonWidth = 92.0f;
@@ -313,7 +357,8 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
 
     const bool valid = !context.fileName.empty() && !context.folder.empty();
     char info[64];
-    if (allPages) std::snprintf(info, sizeof(info), "%d sayfa · %d × %d px", pageCount, outputWidth, outputHeight);
+    if (pluginSelected) std::snprintf(info, sizeof(info), "Eklenti: %s", pluginFormat->displayName().c_str());
+    else if (allPages) std::snprintf(info, sizeof(info), "%d sayfa · %d × %d px", pageCount, outputWidth, outputHeight);
     else std::snprintf(info, sizeof(info), "%d × %d px", outputWidth, outputHeight);
     bool cancelled = false;
     const bool confirmed = DialogFrame::footer(info, "Dışa aktar", valid, cancelled, lastSuccess ? "Kapat" : "Vazgeç") ||

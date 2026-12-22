@@ -31,9 +31,14 @@ target_include_directories(kivilcim-plugin
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
+find_package(Threads REQUIRED)
+
+# Betik kademesi (ScriptHost) eklenti betiklerini kivilcim-script yorumlayıcısıyla çalıştırır.
 target_link_libraries(kivilcim-plugin
         PUBLIC
         kivilcim-core
+        kivilcim-script
+        Threads::Threads
 )
 
 if(MSVC)

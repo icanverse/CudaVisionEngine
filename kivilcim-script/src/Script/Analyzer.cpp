@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 namespace Kscript {
 
@@ -20,7 +21,32 @@ bool endsWith(const std::string& text, const char* suffix) {
 int lastLine(const Statement& statement) {
     int line = statement.range.line;
     for (const auto& inner : statement.body) line = std::max(line, lastLine(*inner) + 1);
+    for (const auto& inner : statement.elseBody) line = std::max(line, lastLine(*inner) + 1);
     return line;
+}
+
+const char* operatorText(Expression::Operator op) {
+    switch (op) {
+        case Expression::Operator::ADD:           return "+";
+        case Expression::Operator::SUBTRACT:      return "-";
+        case Expression::Operator::MULTIPLY:      return "*";
+        case Expression::Operator::DIVIDE:        return "/";
+        case Expression::Operator::REMAINDER:     return "%";
+        case Expression::Operator::EQUAL:         return "==";
+        case Expression::Operator::NOT_EQUAL:     return "!=";
+        case Expression::Operator::LESS:          return "<";
+        case Expression::Operator::LESS_EQUAL:    return "<=";
+        case Expression::Operator::GREATER:       return ">";
+        case Expression::Operator::GREATER_EQUAL: return ">=";
+        case Expression::Operator::AND:           return "ve";
+        case Expression::Operator::OR:            return "veya";
+    }
+    return "?";
+}
+
+// Değer olarak koşulda kullanılabilir mi (doğruluk: sıfır olmayan sayı, boş olmayan yazı, var olan nesne).
+bool isScalar(ValueType type) {
+    return type == ValueType::NUMBER || type == ValueType::STRING || type == ValueType::ANY;
 }
 
 class Checker {
@@ -28,6 +54,36 @@ public:
     Checker(Analysis& result, Language scriptLanguage) : analysis(result), language(scriptLanguage) {}
 
     void run() {
+        // Eklenti betiklerinde açık belge hazır gelir (başka yerde çalışırken kullanılırsa hata verir).
+        globals[DOCUMENT_VARIABLE] = ValueType::DOCUMENT;
+        globals[DOCUMENT_VARIABLE_ENGLISH] = ValueType::DOCUMENT;
+        {
+            SourceRange before;
+            before.line = -1;   // her satırda görünür (tamamlama, tür sorgusu)
+            const char* name = language == Language::ENGLISH ? DOCUMENT_VARIABLE_ENGLISH : DOCUMENT_VARIABLE;
+            analysis.symbols.push_back({name, ValueType::DOCUMENT, Symbol::Kind::VARIABLE, before, {}, {}});
+        }
+
+        // Olaylar: adı bilinen bir olay, parametre sayısı tutmalı, her olay bir kez.
+        for (auto& statement : analysis.program.statements) {
+            if (statement->kind != Statement::Kind::EVENT) continue;
+            const EventInfo* event = findEvent(statement->name);
+            if (event == nullptr) {
+                std::string known;
+                for (const EventInfo& info : events()) known += (known.empty() ? "" : ", ") + std::string(info.name(language));
+                report(statement->nameRange, "Bilinmeyen olay '" + statement->name + "' (olaylar: " + known + ").");
+                continue;
+            }
+            statement->name = event->turkish;   // çalışırken Türkçe adla aranır
+            if (static_cast<int>(statement->parameters.size()) != event->parameterCount) {
+                report(statement->nameRange, std::string("'") + event->name(language) + "' olayı " +
+                                                 std::to_string(event->parameterCount) + " parametre alır.");
+            }
+            if (!seenEvents.insert(event->turkish).second) {
+                report(statement->nameRange, std::string("'") + event->name(language) + "' olayı zaten tanımlı.");
+            }
+        }
+
         // İşlemler önce toplanır: tanımdan önce de çağrılabilir.
         for (auto& statement : analysis.program.statements) {
             if (statement->kind != Statement::Kind::PROCEDURE) continue;
@@ -35,7 +91,7 @@ public:
                 report(statement->nameRange, "'" + statement->name + "' işlemi zaten tanımlı.");
                 continue;
             }
-            if (CommandRegistry::findAny(statement->name) != nullptr || typeFromKeyword(statement->name) != ValueType::NONE) {
+            if (CommandRegistry::findFunction(statement->name) != nullptr || typeFromKeyword(statement->name) != ValueType::NONE) {
                 report(statement->nameRange, "'" + statement->name + "' bir komut / tür adı; işleme başka ad verin.");
             }
             procedures[statement->name] = statement.get();
@@ -52,7 +108,9 @@ private:
     std::map<std::string, ValueType> globals;
     std::vector<std::map<std::string, ValueType>> locals;     // işlem gövdeleri
     std::map<std::string, const Statement*> procedures;
+    std::set<std::string> seenEvents;
     const Statement* currentProcedure = nullptr;
+    int blockDepth = 0;      // döngü / koşul içinde (işlem ve olay yalnızca en dışta tanımlanır)
 
     void report(const SourceRange& range, std::string message, Severity severity = Severity::FAILURE) {
         analysis.diagnostics.push_back({severity, range, std::move(message)});
@@ -70,8 +128,11 @@ private:
     }
 
     void define(const std::string& name, ValueType type, const SourceRange& range, Symbol::Kind kind, const SourceRange& blockScope = {}) {
-        if (CommandRegistry::findAny(name) != nullptr) {
+        if (CommandRegistry::findFunction(name) != nullptr) {
             report(range, "'" + name + "' bir komut adı; değişken adı olarak kafa karıştırır.", Severity::WARNING);
+        }
+        if (name == DOCUMENT_VARIABLE || name == DOCUMENT_VARIABLE_ENGLISH) {
+            report(range, "'" + name + "' açık belgenin adı; değişkene başka ad verin.");
         }
         if (procedures.count(name) > 0) report(range, "'" + name + "' bir işlem adı.");
         scope()[name] = type;
@@ -90,6 +151,14 @@ private:
                     }
                     type = statement.declaredType;
                 }
+                // İşlem / olay içinde, en dışta aynı adlı değişken varsa o güncellenir (eklenti durumu olaylar
+                // arasında korunur); yoksa yerel değişken tanımlanır.
+                if (!locals.empty() && locals.back().count(statement.name) == 0 && globals.count(statement.name) > 0 &&
+                    statement.name != DOCUMENT_VARIABLE && statement.name != DOCUMENT_VARIABLE_ENGLISH) {
+                    globals[statement.name] = type;
+                    analysis.symbols.push_back({statement.name, type, Symbol::Kind::VARIABLE, statement.nameRange, {}, {}});
+                    break;
+                }
                 define(statement.name, type, statement.nameRange, Symbol::Kind::VARIABLE, currentScopeRange());
                 break;
             }
@@ -102,17 +171,37 @@ private:
                 SourceRange body = statement.range;
                 body.length = lastLine(statement) - statement.range.line + 1;
                 define(statement.name, ValueType::IMAGE, statement.nameRange, Symbol::Kind::LOOP_VARIABLE, body);
+                ++blockDepth;
                 for (auto& inner : statement.body) checkStatement(*inner);
+                --blockDepth;
                 break;
             }
+            case Statement::Kind::IF: {
+                const ValueType condition = checkExpression(*statement.value);
+                if (!isScalar(condition)) {
+                    report(statement.value->range, std::string("Koşul sayı ya da yazı olmalı; ") + typeName(condition) + " verildi.");
+                }
+                ++blockDepth;
+                for (auto& inner : statement.body) checkStatement(*inner);
+                for (auto& inner : statement.elseBody) checkStatement(*inner);
+                --blockDepth;
+                break;
+            }
+            case Statement::Kind::EVENT:
             case Statement::Kind::PROCEDURE: {
-                if (currentProcedure != nullptr) break;
+                const bool event = statement.kind == Statement::Kind::EVENT;
+                if (currentProcedure != nullptr || blockDepth > 0) {
+                    report(statement.nameRange, event ? "Olay yalnızca en dışta tanımlanır." : "İşlem yalnızca en dışta tanımlanır.");
+                    break;
+                }
                 currentProcedure = &statement;
                 locals.emplace_back();
                 SourceRange body = statement.range;
                 body.length = lastLine(statement) - statement.range.line + 1;
+                const EventInfo* info = event ? findEvent(statement.name) : nullptr;
                 for (std::size_t i = 0; i < statement.parameters.size(); ++i) {
-                    define(statement.parameters[i], ValueType::ANY, statement.parameterRanges[i], Symbol::Kind::PARAMETER, body);
+                    const ValueType type = info != nullptr && info->parameterCount > 0 ? info->parameterType : ValueType::ANY;
+                    define(statement.parameters[i], type, statement.parameterRanges[i], Symbol::Kind::PARAMETER, body);
                 }
                 for (auto& inner : statement.body) checkStatement(*inner);
                 locals.pop_back();
@@ -196,6 +285,64 @@ private:
                 const ValueType type = checkExpression(*expression.target);
                 if (type != ValueType::NUMBER && type != ValueType::ANY) report(expression.range, "'-' yalnızca sayılara uygulanır.");
                 return ValueType::NUMBER;
+            }
+            case Expression::Kind::NOT: {
+                const ValueType type = checkExpression(*expression.target);
+                if (!isScalar(type)) report(expression.range, std::string("'degil' sayı ya da yazıya uygulanır; ") + typeName(type) + " verildi.");
+                return ValueType::NUMBER;
+            }
+            case Expression::Kind::BINARY: {
+                const ValueType left = checkExpression(*expression.target);
+                const ValueType right = checkExpression(*expression.arguments.front());
+                const Expression::Operator op = expression.op;
+                const std::string symbol = operatorText(op);
+                const auto mismatch = [&](const char* need) {
+                    report(expression.nameRange, "'" + symbol + "' " + need + "; " + typeName(left) + " ve " + typeName(right) + " verildi.");
+                };
+                switch (op) {
+                    case Expression::Operator::ADD:
+                        // yazı + herhangi bir sayı / yazı: birleştirme
+                        if (left == ValueType::STRING || right == ValueType::STRING) {
+                            if (!isScalar(left) || !isScalar(right)) mismatch("yazıyı yalnızca sayı ya da yazıyla birleştirir");
+                            return ValueType::STRING;
+                        }
+                        if (left == ValueType::ANY || right == ValueType::ANY) {
+                            if (!isScalar(left) || !isScalar(right)) mismatch("sayılar ya da yazılar ister");
+                            return ValueType::ANY;
+                        }
+                        if (left != ValueType::NUMBER || right != ValueType::NUMBER) mismatch("sayılar ya da yazılar ister");
+                        return ValueType::NUMBER;
+                    case Expression::Operator::SUBTRACT:
+                    case Expression::Operator::MULTIPLY:
+                    case Expression::Operator::DIVIDE:
+                    case Expression::Operator::REMAINDER:
+                    case Expression::Operator::LESS:
+                    case Expression::Operator::LESS_EQUAL:
+                    case Expression::Operator::GREATER:
+                    case Expression::Operator::GREATER_EQUAL:
+                        if ((left != ValueType::NUMBER && left != ValueType::ANY) || (right != ValueType::NUMBER && right != ValueType::ANY)) {
+                            mismatch("sayılar ister");
+                        }
+                        if (op == Expression::Operator::DIVIDE || op == Expression::Operator::REMAINDER) {
+                            const Expression& divisor = *expression.arguments.front();
+                            if (divisor.kind == Expression::Kind::NUMBER && divisor.number == 0.0) report(divisor.range, "Sıfıra bölme.");
+                        }
+                        return ValueType::NUMBER;
+                    case Expression::Operator::EQUAL:
+                    case Expression::Operator::NOT_EQUAL:
+                        if (left != ValueType::ANY && right != ValueType::ANY && left != right) {
+                            mismatch("aynı türden iki değeri karşılaştırır");
+                        } else if (left == ValueType::IMAGE || left == ValueType::TEXT || left == ValueType::DEPTH ||
+                                   left == ValueType::LIGHT || left == ValueType::MASK || left == ValueType::DOCUMENT) {
+                            mismatch("sayı, yazı ya da sayfaları karşılaştırır");
+                        }
+                        return ValueType::NUMBER;
+                    case Expression::Operator::AND:
+                    case Expression::Operator::OR:
+                        if (!isScalar(left) || !isScalar(right)) mismatch("sayı ya da yazı ister (doğruluk değeri)");
+                        return ValueType::NUMBER;
+                }
+                return ValueType::ANY;
             }
             case Expression::Kind::VARIABLE: {
                 if (const ValueType* type = lookup(expression.text)) return *type;

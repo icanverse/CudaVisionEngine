@@ -82,7 +82,7 @@ bool tokenize(const char* begin, const char* end, const char*& outBegin, const c
         while (p < end && Kscript::Lexer::isIdentifierPart(static_cast<unsigned char>(*p))) ++p;
         color = TextEditor::PaletteIndex::Identifier;   // anahtar kelime / komut editör tarafından ayrılır
     } else if (c == '=' || c == '.' || c == ',' || c == ':' || c == '(' || c == ')' || c == '{' || c == '}' ||
-               c == ';' || c == '-') {
+               c == ';' || c == '-' || c == '+' || c == '*' || c == '/' || c == '%' || c == '<' || c == '>' || c == '!') {
         ++p;
         color = TextEditor::PaletteIndex::Punctuation;
     } else {
@@ -96,9 +96,22 @@ bool tokenize(const char* begin, const char* end, const char*& outBegin, const c
 TextEditor::LanguageDefinition makeLanguage(Language language) {
     TextEditor::LanguageDefinition definition;
     definition.mName = "Kivilcim";
-    // Anahtar kelimeler: döngü, işlem ve tür adları (resim, metin, fiziksel, ışık, maske …)
+    // Anahtar kelimeler: döngü, işlem, koşul, olay, mantık, doğruluk ve tür adları (resim, metin, fiziksel, ışık, maske …)
     definition.mKeywords = {Kscript::Keywords::LOOP_TURKISH, Kscript::Keywords::LOOP_ENGLISH,
-                            Kscript::Keywords::PROCEDURE_TURKISH, Kscript::Keywords::PROCEDURE_ENGLISH};
+                            Kscript::Keywords::PROCEDURE_TURKISH, Kscript::Keywords::PROCEDURE_ENGLISH,
+                            Kscript::Keywords::IF_TURKISH, Kscript::Keywords::IF_ENGLISH, "eğer",
+                            Kscript::Keywords::ELSE_TURKISH, Kscript::Keywords::ELSE_ENGLISH, "değilse",
+                            Kscript::Keywords::EVENT_TURKISH, Kscript::Keywords::EVENT_ENGLISH,
+                            "ve", "and", "veya", "or", "degil", "değil", "not",
+                            "dogru", "doğru", "true", "yanlis", "yanlış", "false"};
+    // Olay adları: üstüne gelince açıklama
+    for (const Kscript::EventInfo& event : Kscript::events()) {
+        for (const char* name : {event.turkish, event.english}) {
+            definition.mIdentifiers[name].mDeclaration = std::string(Kscript::Keywords::EVENT_TURKISH) + " " + event.name(language) +
+                                                         (event.parameterCount > 0 ? "(…)" : "()") + "\n" +
+                                                         (language == Language::ENGLISH ? event.docEnglish : event.docTurkish);
+        }
+    }
     for (const Kscript::TypeKeyword& keyword : Kscript::TYPE_KEYWORDS) {
         definition.mKeywords.insert(keyword.turkish);
         definition.mKeywords.insert(keyword.english);

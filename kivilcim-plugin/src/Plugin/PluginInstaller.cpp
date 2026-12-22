@@ -279,6 +279,9 @@ PackagePreview PluginInstaller::inspect(const fs::path& source) {
 
     if (manifest.tier == Tier::KERNEL) {
         preview.warning = "Ekran kartında çalışan CUDA kodu içerir. Yalnızca güvendiğin kaynaklardan kur.";
+    } else if (manifest.tier == Tier::SCRIPT) {
+        preview.warning = "Betik çalıştırır: açık belgeyi okuyup değiştirebilir, kendi klasöründen okur. Başka dosyalara "
+                          "yalnızca senin seçtiklerin üzerinden erişir; internete çıkamaz.";
     }
     if (manifest.signature.empty()) {
         if (!preview.warning.empty()) preview.warning += " ";

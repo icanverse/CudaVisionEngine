@@ -464,7 +464,7 @@ int MainUI::addPagesFromImages(const std::vector<std::string>& paths, int insert
 }
 
 // Boş sayfa: sunumun slayt boyutunda (ayarlanmadıysa etkin sayfanınkinde), beyaz.
-void MainUI::addBlankPage(int insertAt) {
+void MainUI::addBlankPage(int insertAt, bool activate) {
     Kdata::PagesData& pages = appState.pages;
     insertAt = std::clamp(insertAt, 0, pages.count());
     Kdata::PageData page;
@@ -488,7 +488,7 @@ void MainUI::addBlankPage(int insertAt) {
     setPageThumbnail(pages.pages[insertAt], std::move(pixels));
     previewsToWrite.insert(page.id);
     pages.structureModified = true;
-    switchPage(insertAt);
+    if (activate) switchPage(insertAt);
 }
 
 void MainUI::duplicatePage(int index) {
