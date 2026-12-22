@@ -6,6 +6,11 @@
 //   KivilcimHeadless --eklenti-kur <klasör|zip> kullanıcı eklentisi olarak kurar
 //   KivilcimHeadless --eklenti-kaldir <kimlik>  kullanıcı eklentisini çöp kutusuna taşır
 //   KivilcimHeadless --eklenti-kapat <kimlik>   açılışta yüklenmesin (--eklenti-ac geri alır)
+//   KivilcimHeadless --katalog-uret <eklentiler> <çıktı>
+//                                               her eklentiyi zip'ler, katalog.kvlcm yazar (yayımlama)
+//   KivilcimHeadless --katalog-oku [adres|dosya] katalogu indirip listeler (Keşfet'in gördüğü)
+//   KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]
+//                                               katalogdan indirir, özetleri denetler, kurar
 //
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
@@ -14,6 +19,7 @@
 // Çıkış kodları: 0 başarı, 2 kullanım ya da betik hatası, 3 uygun GPU yok.
 
 #include "Cuda/GpuCheck.h"
+#include "Plugin/Catalog.h"
 #include "Headless/ScriptRunner.h"
 #include "Plugin/ContentRegistry.h"
 #include "Plugin/PluginInstaller.h"
@@ -149,6 +155,68 @@ int listPlugins() {
     return 0;
 }
 
+std::filesystem::path pathFromUtf8(const std::string& text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+// Yayımlama: eklentiler klasöründen zip'ler ve katalog (GPU gerekmez).
+int buildCatalog(const std::string& plugins, const std::string& output) {
+    std::string report;
+    std::string error;
+    if (!Kplugin::buildCatalog(pathFromUtf8(plugins), pathFromUtf8(output), report, error)) {
+        std::cerr << "Katalog üretilemedi: " << error << "\n";
+        return 2;
+    }
+    std::cout << report;
+    return 0;
+}
+
+// Katalogu Keşfet'in okuduğu gibi okur; kaynak verilmezse varsayılan (KIVILCIM_KATALOG ya da depo).
+int readCatalog(const std::string& source) {
+    Kplugin::Catalog catalog;
+    std::string error;
+    std::vector<std::string> skipped;
+    const std::string from = source.empty() ? Kplugin::catalogSource() : source;
+    if (!Kplugin::fetchCatalog(from, catalog, error, &skipped)) {
+        std::cerr << error << "\n";
+        return 2;
+    }
+    std::cout << "Katalog: " << from << "\n";
+    for (const Kplugin::CatalogEntry& entry : catalog.entries) {
+        std::cout << "  " << entry.id << " " << entry.version.text() << "  " << entry.displayName() << "  ("
+                  << Kplugin::tierKeyword(entry.tier) << ", " << entry.size << " bayt)\n";
+        std::cout << "    " << Kplugin::resolveArchive(from, entry.archive) << "\n";
+    }
+    for (const std::string& line : skipped) std::cout << "  atlandı: " << line << "\n";
+    std::cout << catalog.entries.size() << " eklenti\n";
+    return 0;
+}
+
+// Keşfet'teki "Kur"un başsız karşılığı: indir, doğrula, kur.
+int installFromCatalog(const std::string& id, const std::string& source) {
+    Krender::loadPlugins();
+    Kplugin::Catalog catalog;
+    std::string error;
+    const std::string from = source.empty() ? Kplugin::catalogSource() : source;
+    if (!Kplugin::fetchCatalog(from, catalog, error)) {
+        std::cerr << "Hata: " << error << "\n";
+        return 2;
+    }
+    const Kplugin::CatalogEntry* entry = catalog.find(id);
+    if (entry == nullptr) {
+        std::cerr << "Hata: katalogda yok: " << id << "\n";
+        return 2;
+    }
+    Kplugin::PackagePreview preview = Kplugin::fetchPackage(from, *entry, nullptr);
+    if (!preview.valid) {
+        std::cerr << "Hata: " << preview.error << "\n";
+        return 2;
+    }
+    const Kplugin::InstallResult result = Kplugin::PluginInstaller::install(preview);
+    (result.ok ? std::cout : std::cerr) << (result.ok ? "" : "Hata: ") << result.message << "\n";
+    return result.ok ? 0 : 2;
+}
+
 // Eklenti yönetimi komutları (GPU gerekmez). Kaynağı bekleyen komut eksikse 2.
 int managePlugin(const std::string& command, const std::string& value) {
     Krender::loadPlugins();
@@ -198,6 +266,23 @@ int main(int argc, char** argv) {
             }
             return managePlugin(argument, arguments[i + 1]);
         }
+        else if (argument == "--katalog-uret") {
+            if (i + 2 >= arguments.size()) {
+                std::cerr << "--katalog-uret bir eklentiler klasörü ve bir çıktı klasörü bekler.\n";
+                return 2;
+            }
+            return buildCatalog(arguments[i + 1], arguments[i + 2]);
+        }
+        else if (argument == "--katalog-kur") {
+            if (i + 1 >= arguments.size()) {
+                std::cerr << "--katalog-kur bir eklenti kimliği bekler.\n";
+                return 2;
+            }
+            return installFromCatalog(arguments[i + 1], i + 2 < arguments.size() ? arguments[i + 2] : "");
+        }
+        else if (argument == "--katalog-oku") {
+            return readCatalog(i + 1 < arguments.size() ? arguments[i + 1] : "");
+        }
         else if (argument == "--eklentiler") listOnly = true;
         else if (argument == "--gpu") {
             const std::string value = i + 1 < arguments.size() ? arguments[++i] : "";
@@ -216,7 +301,10 @@ int main(int argc, char** argv) {
                      "          KivilcimHeadless --eklentiler\n"
                      "          KivilcimHeadless --eklenti-ozet <paket klasoru>\n"
                      "          KivilcimHeadless --eklenti-kur <klasor|zip>\n"
-                     "          KivilcimHeadless --eklenti-kaldir|--eklenti-kapat|--eklenti-ac <kimlik>\n";
+                     "          KivilcimHeadless --eklenti-kaldir|--eklenti-kapat|--eklenti-ac <kimlik>\n"
+                     "          KivilcimHeadless --katalog-uret <eklentiler klasoru> <cikti klasoru>\n"
+                     "          KivilcimHeadless --katalog-oku [adres|dosya]\n"
+                     "          KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]\n";
         return 2;
     }
 

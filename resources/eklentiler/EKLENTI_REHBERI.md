@@ -23,6 +23,9 @@ alanında Filtreler › Eklentileri yönet.
 - **Kaldırma:** Yalnızca kullanıcı eklentileri kaldırılabilir. Klasör Geri Dönüşüm Kutusu'na
   taşınır; ayarlar yeniden başlatınca kalkar.
 - **Yeniden tara:** Klasöre elle kopyalanan paketleri yükler.
+- **Keşfet:** Eklenti deposunun katalogundan kurma ve güncelleme. Ağa yalnızca Keşfet açılınca ve
+  "Yenile"ye basınca çıkılır (yalnızca https). İndirilen zip ve açılan paket katalogdaki özetlerle
+  doğrulanır. `KIVILCIM_KATALOG` ortam değişkeni başka bir katalog adresi ya da yerel dosya gösterir.
 
 Başsız motordan:
 
@@ -31,6 +34,9 @@ KivilcimHeadless --eklenti-kur <klasör|zip>
 KivilcimHeadless --eklenti-kaldir <kimlik>
 KivilcimHeadless --eklenti-kapat <kimlik>
 KivilcimHeadless --eklenti-ac <kimlik>
+KivilcimHeadless --katalog-oku [adres|dosya]             # Keşfet'in göreceği liste
+KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]    # katalogdan indir, doğrula, kur
+KivilcimHeadless --katalog-uret <eklentiler> <çıktı>     # yayımlama: zip'ler + katalog.kvlcm
 ```
 
 ## Kademeler

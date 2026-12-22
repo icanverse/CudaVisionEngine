@@ -48,4 +48,6 @@ endif()
 # Kaldırılan eklenti Geri Dönüşüm Kutusu'na taşınır (SHFileOperationW).
 if(WIN32)
     target_link_libraries(kivilcim-plugin PRIVATE shell32)
+    # Keşfet sekmesi: katalog ve paket indirme (Download.cpp).
+    target_link_libraries(kivilcim-plugin PRIVATE winhttp)
 endif()

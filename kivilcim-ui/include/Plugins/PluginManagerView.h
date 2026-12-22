@@ -1,8 +1,10 @@
 #ifndef KIVILCIM_UI_PLUGINS_PLUGINMANAGERVIEW_H
 #define KIVILCIM_UI_PLUGINS_PLUGINMANAGERVIEW_H
 
+#include "Plugin/Catalog.h"
 #include "Plugin/PluginInstaller.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,6 +14,8 @@ namespace Kui {
     // ayrıntı kartı (açıklama, kaynak, özet / imza, getirdikleri, hata), klasörden / zip'ten
     // kurma, kaldırma ve yeniden tarama. Karşılama ekranının "Eklentiler" sekmesi ile
     // Tercihler › Eklentiler aynı örneği çizer (seçim ve iletiler ortak).
+    // "Keşfet" sekmesi eklenti deposunun katalogunu gösterir: kurma, güncelleme. Ağa yalnızca
+    // kullanıcı Keşfet'i ilk açtığında ve "Yenile"ye bastığında çıkılır; indirme arka planda.
     class PluginManagerView {
     public:
         static PluginManagerView& instance();
@@ -37,6 +41,18 @@ namespace Kui {
         bool statusError = false;
         double statusUntil = 0.0;
 
+        // Keşfet
+        struct CatalogJob;
+        struct PackageJob;
+        int tab = 0;                                // 0: Kurulu, 1: Keşfet
+        Kplugin::Catalog catalog;
+        std::string catalogFrom;
+        std::string catalogError;
+        std::vector<std::string> catalogSkipped;
+        bool catalogLoaded = false;
+        std::shared_ptr<CatalogJob> catalogJob;     // katalog alınırken
+        std::shared_ptr<PackageJob> packageJob;     // paket indirilirken
+
         Kplugin::PackagePreview preview;
         bool installRequested = false;
         std::string uninstallId;
@@ -53,6 +69,12 @@ namespace Kui {
         void renderDetail(const Kplugin::PluginInfo& plugin);
         void renderStatus();
         void renderPopups();
+
+        void startCatalog();
+        void startPackage(const Kplugin::CatalogEntry& entry);
+        void pollJobs();
+        void renderDiscover(float width, float height);
+        void renderCatalogRow(const Kplugin::CatalogEntry& entry, float width);
     };
 
 } // namespace Kui

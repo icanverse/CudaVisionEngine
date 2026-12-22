@@ -13,6 +13,7 @@
 #include <cctype>
 #include <filesystem>
 #include <system_error>
+#include <thread>
 
 namespace Kui {
 
@@ -28,6 +29,8 @@ constexpr float ROW_ICON = 28.0f;
 constexpr float ROW_ROUNDING = 8.0f;
 constexpr float DETAIL_WIDTH = 360.0f;
 constexpr double STATUS_SECONDS = 6.0;
+constexpr float CATALOG_ROW_HEIGHT = 74.0f;
+constexpr float CATALOG_ACTION_WIDTH = 150.0f;
 
 const ThemePalette& pal() {
     return SircaTheme::palette();
@@ -105,7 +108,36 @@ bool textButton(const char* id, Icon icon, const char* label) {
     return pressed;
 }
 
+std::string sizeText(std::uint64_t bytes) {
+    if (bytes < 1024) return std::to_string(bytes) + " B";
+    if (bytes < 1024 * 1024) return std::to_string((bytes + 512) / 1024) + " KB";
+    const std::uint64_t tenths = (bytes * 10 + 512 * 1024) / (1024 * 1024);
+    return std::to_string(tenths / 10) + "," + std::to_string(tenths % 10) + " MB";
+}
+
+// Kataloğun nereden geldiği, kısaca (tam adres ipucunda).
+std::string sourceLabel(const std::string& source) {
+    if (source.find("github.com/icanverse/K-v-lc-m-Plugins/") != std::string::npos) return "Kıvılcım eklenti deposu";
+    return source;
+}
+
 } // namespace
+
+struct PluginManagerView::CatalogJob {
+    std::string source;
+    Kplugin::Catalog catalog;
+    std::string error;
+    std::vector<std::string> skipped;
+    std::atomic<bool> done{false};
+};
+
+struct PluginManagerView::PackageJob {
+    std::string source;
+    Kplugin::CatalogEntry entry;
+    Kplugin::DownloadProgress progress;
+    Kplugin::PackagePreview preview;
+    std::atomic<bool> done{false};
+};
 
 PluginManagerView& PluginManagerView::instance() {
     static PluginManagerView view;
@@ -189,7 +221,21 @@ void PluginManagerView::renderActions() {
 // ---------------------------------------------------------------- liste ve ayrıntı
 void PluginManagerView::render(bool wide) {
     refresh();
+    pollJobs();
     hostViewport = ImGui::GetWindowViewport()->ID;
+
+    static const char* const TABS[] = {"Kurulu", "Keşfet"};
+    const int previousTab = tab;
+    DialogFrame::segmented("##PluginTabs", &tab, TABS, 2, 220.0f);
+    if (tab == 1 && previousTab != 1 && !catalogLoaded && !catalogJob) startCatalog();
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    if (tab == 1) {
+        renderStatus();
+        const ImVec2 area = ImGui::GetContentRegionAvail();
+        renderDiscover(area.x, area.y);
+        renderPopups();
+        return;
+    }
     if (selected() == nullptr && !plugins.empty()) {
         selectedId = plugins.front().manifest.id;
         selectedFolder = utf8(plugins.front().folder);
@@ -423,6 +469,194 @@ void PluginManagerView::renderDetail(const PluginInfo& plugin) {
                                                        ? "Yerleşik eklenti: kapatılamaz ve kaldırılamaz."
                                                        : "Programla gelir: kaldırılamaz, kapatılabilir.");
     }
+}
+
+// ---------------------------------------------------------------- Keşfet
+void PluginManagerView::startCatalog() {
+    auto job = std::make_shared<CatalogJob>();
+    job->source = Kplugin::catalogSource();
+    catalogJob = job;
+    std::thread([job]() {
+        Kplugin::fetchCatalog(job->source, job->catalog, job->error, &job->skipped);
+        job->done = true;
+    }).detach();
+}
+
+void PluginManagerView::startPackage(const Kplugin::CatalogEntry& entry) {
+    auto job = std::make_shared<PackageJob>();
+    job->source = catalogFrom;
+    job->entry = entry;
+    packageJob = job;
+    std::thread([job]() {
+        job->preview = Kplugin::fetchPackage(job->source, job->entry, &job->progress);
+        job->done = true;
+    }).detach();
+}
+
+void PluginManagerView::pollJobs() {
+    if (catalogJob && catalogJob->done) {
+        catalogFrom = catalogJob->source;
+        catalogError = catalogJob->error;
+        catalogSkipped = catalogJob->skipped;
+        if (catalogError.empty()) catalog = std::move(catalogJob->catalog);
+        catalogLoaded = true;
+        catalogJob.reset();
+    }
+    if (packageJob && packageJob->done) {
+        Kplugin::PackagePreview fetched = std::move(packageJob->preview);
+        const bool cancelled = packageJob->progress.cancel;
+        packageJob.reset();
+        if (!fetched.valid) {
+            if (!cancelled) showStatus("Kurulamadı: " + fetched.error, true);
+            Kplugin::PluginInstaller::discard(fetched);
+        } else {
+            Kplugin::PluginInstaller::discard(preview);
+            preview = std::move(fetched);
+            installRequested = true;   // her zamanki kurma onayı (özet "Doğrulandı" görünür)
+        }
+    }
+}
+
+void PluginManagerView::renderDiscover(float width, float height) {
+    // Üst satır: katalog durumu + Yenile
+    const float rowY = ImGui::GetCursorPosY();
+    if (catalogJob) {
+        ImGui::TextColored(pal().textMuted, "Katalog alınıyor…");
+    } else if (!catalogError.empty()) {
+        ImGui::TextColored(pal().danger, "%s", catalogError.c_str());
+    } else if (catalogLoaded) {
+        ImGui::TextColored(pal().textMuted, "%d eklenti  ·  %s", static_cast<int>(catalog.entries.size()),
+                           sourceLabel(catalogFrom).c_str());
+        ImGui::SetItemTooltip("%s", catalogFrom.c_str());
+    }
+    ImGui::SameLine(0.0f, 12.0f);
+    ImGui::SetCursorPosY(rowY - 3.0f);
+    ImGui::BeginDisabled(catalogJob != nullptr);
+    if (textButton("CatalogRefresh", Icon::Refresh, "Yenile")) startCatalog();
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Katalogu yeniden indirir");
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+
+    ImGui::BeginChild("##CatalogList", ImVec2(width, std::max(80.0f, height - (ImGui::GetCursorPosY() - rowY))),
+                      ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    const std::string query = lowerAscii(search);
+    int shown = 0;
+    for (const Kplugin::CatalogEntry& entry : catalog.entries) {
+        if (!query.empty()) {
+            const std::string haystack = lowerAscii(entry.nameTr + " " + entry.nameEn + " " + entry.id + " " +
+                                                    entry.publisher + " " + entry.descriptionTr);
+            if (haystack.find(query) == std::string::npos) continue;
+        }
+        renderCatalogRow(entry, ImGui::GetContentRegionAvail().x);
+        ++shown;
+    }
+    if (shown == 0 && catalogLoaded && catalogError.empty() && !catalogJob) {
+        ImGui::Dummy(ImVec2(0.0f, 12.0f));
+        ImGui::TextColored(pal().textMuted, "%s", catalog.entries.empty() ? "Katalogda eklenti yok." : "Aramayla eşleşen eklenti yok.");
+    }
+    if (!catalogSkipped.empty() && !catalogJob) {
+        ImGui::Dummy(ImVec2(0.0f, 8.0f));
+        ImGui::TextColored(pal().textFaint, "%d kayıt okunamadığı için gösterilmiyor.", static_cast<int>(catalogSkipped.size()));
+        if (ImGui::IsItemHovered()) {
+            std::string lines;
+            for (const std::string& line : catalogSkipped) lines += line + "\n";
+            ImGui::SetTooltip("%s", lines.c_str());
+        }
+    }
+    ImGui::EndChild();
+}
+
+void PluginManagerView::renderCatalogRow(const Kplugin::CatalogEntry& entry, float width) {
+    ImGui::PushID(entry.id.c_str());
+    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+    const ImVec2 rowMax(rowMin.x + width, rowMin.y + CATALOG_ROW_HEIGHT);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(rowMin, rowMax, col(pal().surface), ROW_ROUNDING);
+
+    // Kurulu sürüm (aynı kimlikli, kaldırılmamış ilk kayıt)
+    const PluginInfo* installed = nullptr;
+    for (const PluginInfo& plugin : plugins) {
+        if (plugin.manifest.id == entry.id && !plugin.removed) {
+            installed = &plugin;
+            break;
+        }
+    }
+
+    PluginInfo look;
+    look.manifest.tier = entry.tier;
+    const ImVec2 iconMin(rowMin.x + 12.0f, rowMin.y + 14.0f);
+    PluginIcons::draw(drawList, 0, PluginIcons::fallback(look), iconMin, ImVec2(iconMin.x + ROW_ICON, iconMin.y + ROW_ICON),
+                      col(pal().iconTint));
+
+    const float textX = iconMin.x + ROW_ICON + 12.0f;
+    const float textRight = rowMax.x - CATALOG_ACTION_WIDTH - 8.0f;
+    ImGui::PushClipRect(ImVec2(textX, rowMin.y), ImVec2(std::max(textX, textRight), rowMax.y), true);
+    SircaTheme::pushFont(FontRole::MEDIUM);
+    const std::string& title = entry.displayName();
+    drawList->AddText(ImVec2(textX, rowMin.y + 9.0f), col(pal().text), title.c_str());
+    const float titleWidth = ImGui::CalcTextSize(title.c_str()).x;
+    SircaTheme::popFont();
+    SircaTheme::pushFont(FontRole::SMALL);
+    drawList->AddText(ImVec2(textX + titleWidth + 8.0f, rowMin.y + 11.0f), col(pal().textMuted), entry.version.text().c_str());
+    std::string meta = std::string(Kplugin::tierName(entry.tier)) + "  ·  " +
+                       (entry.publisher.empty() ? "yayıncı belirtilmemiş" : entry.publisher) + "  ·  " +
+                       (entry.license.empty() ? "lisans belirtilmemiş" : entry.license) + "  ·  " + sizeText(entry.size);
+    drawList->AddText(ImVec2(textX, rowMin.y + 31.0f), col(pal().textMuted), meta.c_str());
+    if (!entry.descriptionTr.empty()) {
+        drawList->AddText(ImVec2(textX, rowMin.y + 50.0f), col(pal().textFaint), entry.descriptionTr.c_str());
+    }
+    SircaTheme::popFont();
+    ImGui::PopClipRect();
+
+    // Sağda durum ya da eylem
+    const float buttonHeight = ImGui::GetFrameHeight();
+    const ImVec2 actionMin(rowMax.x - CATALOG_ACTION_WIDTH, rowMin.y + (CATALOG_ROW_HEIGHT - buttonHeight) * 0.5f);
+    const auto note = [&](const char* text, const ImVec4& color, const char* tooltip) {
+        SircaTheme::pushFont(FontRole::SMALL);
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        drawList->AddText(ImVec2(rowMax.x - 14.0f - size.x, rowMin.y + (CATALOG_ROW_HEIGHT - size.y) * 0.5f), col(color), text);
+        SircaTheme::popFont();
+        if (tooltip != nullptr && ImGui::IsMouseHoveringRect(ImVec2(rowMax.x - 14.0f - size.x, rowMin.y), rowMax)) {
+            ImGui::SetTooltip("%s", tooltip);
+        }
+    };
+    const bool compatible = entry.engineApi >= Kplugin::MIN_ENGINE_API_VERSION &&
+                            entry.engineApi <= Kplugin::ENGINE_API_VERSION && entry.tier != Kplugin::Tier::NATIVE;
+    const bool downloading = packageJob && packageJob->entry.id == entry.id;
+    const char* action = nullptr;
+    if (downloading) {
+        const std::uint64_t total = packageJob->progress.total;
+        const std::uint64_t received = packageJob->progress.received;
+        const std::string text = total > 0 ? "İndiriliyor %" + std::to_string(received * 100 / total) : "İndiriliyor…";
+        ImGui::SetCursorScreenPos(actionMin);
+        if (DialogFrame::secondaryButton("İptal##CatalogCancel", ImVec2(60.0f, buttonHeight))) packageJob->progress.cancel = true;
+        note(text.c_str(), pal().accent, nullptr);
+    } else if (!compatible) {
+        note("Uyumsuz", pal().textFaint, entry.tier == Kplugin::Tier::NATIVE
+                                             ? "Yerel (DLL) eklentiler bu sürümde desteklenmiyor."
+                                             : "Bu eklenti Sırça'nın başka bir motor API sürümü için yazılmış.");
+    } else if (installed != nullptr && installed->updatePending) {
+        note("Yeniden başlatınca güncellenecek", pal().accent, nullptr);
+    } else if (installed != nullptr && installed->origin != Origin::USER) {
+        note(installed->origin == Origin::BUILTIN ? "Yerleşik" : "Programla gelir", pal().textMuted, nullptr);
+    } else if (installed != nullptr && !(entry.version > installed->manifest.version)) {
+        note("Kurulu", pal().textMuted, nullptr);
+    } else {
+        action = installed != nullptr ? "Güncelle" : "Kur";
+    }
+    if (action != nullptr) {
+        const std::string label = std::string(action) + "##CatalogInstall";
+        const float buttonWidth = 96.0f;
+        ImGui::SetCursorScreenPos(ImVec2(rowMax.x - 14.0f - buttonWidth, actionMin.y));
+        ImGui::BeginDisabled(packageJob != nullptr);
+        if (DialogFrame::accentButton(label.c_str(), ImVec2(buttonWidth, buttonHeight))) startPackage(entry);
+        ImGui::EndDisabled();
+        if (installed != nullptr) ImGui::SetItemTooltip("Kurulu: %s", installed->manifest.version.text().c_str());
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2(rowMin.x, rowMax.y + 6.0f));
+    ImGui::Dummy(ImVec2(width, 0.0f));
+    ImGui::PopID();
 }
 
 // ---------------------------------------------------------------- açılır pencereler
