@@ -6,6 +6,7 @@
 #include "Plugin/ContentRegistry.h"
 #include "Plugins/PluginIcons.h"
 #include "Render/AdjustmentRegistry.h"
+#include "Render/TransitionRegistry.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
 
@@ -437,6 +438,11 @@ void PluginManagerView::renderDetail(const PluginInfo& plugin) {
                               static_cast<int>(definition->parameters.size()));
             ++contributions;
         }
+        for (const Krender::TransitionDefinition* transition : Krender::TransitionRegistry::all()) {
+            if (transition->pluginId != manifest.id) continue;
+            ImGui::BulletText("Sayfa geçişi: %s", transition->nameTr.c_str());
+            ++contributions;
+        }
         for (const Kplugin::ContentItem& item : Kplugin::ContentRegistry::all()) {
             if (item.pluginId != manifest.id) continue;
             ImGui::BulletText("%s: %s", contentKindName(item.kind), item.nameTr.c_str());
@@ -446,7 +452,7 @@ void PluginManagerView::renderDetail(const PluginInfo& plugin) {
         for (const Kplugin::Contribution& contribution : manifest.contributions) {
             const std::string name = contribution.arguments.size() > 1 ? contribution.arguments[1]
                                      : contribution.arguments.empty() ? std::string() : contribution.arguments[0];
-            ImGui::BulletText("%s %s", contribution.point == "AYAR" ? "Ayar:" : "İçerik:", name.c_str());
+            ImGui::BulletText("%s %s", contribution.point == "AYAR" ? "Ayar:" : contribution.point == "GECIS" ? "Sayfa geçişi:" : "İçerik:", name.c_str());
             ++contributions;
         }
     }

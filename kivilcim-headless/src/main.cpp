@@ -11,6 +11,8 @@
 //   KivilcimHeadless --katalog-oku [adres|dosya] katalogu indirip listeler (Keşfet'in gördüğü)
 //   KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]
 //                                               katalogdan indirir, özetleri denetler, kurar
+//   KivilcimHeadless --gecis-dene <eski görsel> <yeni görsel> <çıktı klasörü> [geçiş kimliği]
+//                                               sayfa geçişlerini kare kare PNG yazar, uç kareleri denetler
 //
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
@@ -28,15 +30,24 @@
 #include "Plugin/Sha256.h"
 #include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
+#include "Render/TransitionRegistry.h"
+#include "Export/ImageExporter.h"
+#include "Import/ImageReader.h"
 
-#include <filesystem>
-
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <shellapi.h>
 #endif
@@ -105,6 +116,12 @@ int listPlugins() {
         std::cout << "  " << definition->id << " (" << definition->nameTr << "):";
         for (const Krender::ParameterDefinition& parameter : definition->parameters) std::cout << " " << parameter.key;
         std::cout << "\n";
+    }
+    std::cout << "Geçişler:\n";
+    for (const Krender::TransitionDefinition* transition : Krender::TransitionRegistry::all()) {
+        std::cout << "  " << transition->id << " (" << transition->nameTr << ") " << transition->duration << " sn"
+                  << (transition->directional ? ", yönlü" : "") << ", PPTX: "
+                  << (transition->powerPoint.empty() ? "fade (karşılığı yok)" : transition->powerPoint) << "\n";
     }
     std::cout << "İçerik:\n";
     for (const Kplugin::ContentItem& item : Kplugin::ContentRegistry::all()) {
@@ -235,6 +252,108 @@ int managePlugin(const std::string& command, const std::string& value) {
     return result.ok ? 0 : 2;
 }
 
+// Geçişleri iki görsel arasında çizer: 0, 0.1 ... 1 kareleri PNG olur. Uç kareler sayfaların kendisi olmalıdır
+// (yoksa gösterimde geçiş başlarken ya da biterken görüntü sıçrar).
+int tryTransitions(const std::string& fromPath, const std::string& toPath, const std::string& folderUtf8, const std::string& only) {
+    Krender::loadPlugins();
+    std::string error;
+    std::vector<unsigned char> images[2];
+    int widths[2]{};
+    int heights[2]{};
+    Krender::TransitionRenderer renderer;
+    for (int i = 0; i < 2; ++i) {
+        Kio::FloatImage image;
+        if (!Kio::ImageReader::read(i == 0 ? fromPath : toPath, 4, true, image, error)) {
+            std::cerr << "Görsel açılamadı: " << error << "\n";
+            return 2;
+        }
+        images[i].resize(image.pixels.size());
+        std::transform(image.pixels.begin(), image.pixels.end(), images[i].begin(), [](float value) {
+            return static_cast<unsigned char>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+        });
+        widths[i] = image.width;
+        heights[i] = image.height;
+        const auto slot = i == 0 ? Krender::TransitionRenderer::Slot::FROM : Krender::TransitionRenderer::Slot::TO;
+        if (!renderer.setImage(slot, images[i].data(), image.width, image.height)) return 3;
+    }
+    const std::filesystem::path folder(std::u8string(folderUtf8.begin(), folderUtf8.end()));
+    std::error_code code;
+    std::filesystem::create_directories(folder, code);
+
+    const auto milliseconds = [](std::chrono::steady_clock::time_point start) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    int tried = 0;
+    int failed = 0;
+    for (const Krender::TransitionDefinition* transition : Krender::TransitionRegistry::all()) {
+        if (!only.empty() && transition->id != only) continue;
+        ++tried;
+        const auto compileStart = std::chrono::steady_clock::now();
+        if (!transition->prepare()) {
+            const std::optional<Kplugin::PluginInfo> plugin = Kplugin::PluginRegistry::find(transition->pluginId);
+            std::cout << transition->id << ": HATA " << (plugin ? plugin->message : "") << "\n";
+            ++failed;
+            continue;
+        }
+        const double compile = milliseconds(compileStart);
+
+        Krender::TransitionFrame frame;
+        frame.values = transition->defaultValues();
+        std::vector<unsigned char> pixels;
+        // Uç kareler: kare boyutu sayfanınkiyle aynıyken birebir çıkmalı.
+        double difference[2]{};
+        bool ok = true;
+        for (int i = 0; i < 2 && ok; ++i) {
+            for (int direction = 0; direction < (transition->directional ? 4 : 1) && ok; ++direction) {
+                frame.width = widths[i];
+                frame.height = heights[i];
+                frame.progress = static_cast<float>(i);
+                frame.seconds = frame.progress * transition->duration;
+                frame.direction = static_cast<Krender::TransitionDirection>(direction);
+                ok = renderer.renderToMemory(*transition, frame, pixels);
+                double sum = 0.0;
+                for (std::size_t p = 0; ok && p < pixels.size(); ++p) {
+                    if (p % 4 != 3) sum += std::abs(static_cast<int>(pixels[p]) - static_cast<int>(images[i][p]));
+                }
+                difference[i] = std::max(difference[i], sum / (static_cast<double>(pixels.size()) * 0.75));
+            }
+        }
+        frame.width = widths[0];
+        frame.height = heights[0];
+        frame.direction = Krender::TransitionDirection::LEFT;
+        double slowest = 0.0;
+        // PNG'ler bakmak içindir: uzun kenar en çok 960 (tam boy yazmak denemeyi dakikaya çıkarır).
+        const double shrink = std::min(1.0, 960.0 / std::max(frame.width, frame.height));
+        const int outputWidth = std::max(1, static_cast<int>(std::lround(frame.width * shrink)));
+        const int outputHeight = std::max(1, static_cast<int>(std::lround(frame.height * shrink)));
+        const std::string name = transition->id.substr(transition->id.find('/') + 1);
+        for (int step = 0; step <= 10 && ok; ++step) {
+            frame.progress = static_cast<float>(step) / 10.0f;
+            frame.seconds = frame.progress * transition->duration;
+            double gpu = 0.0;
+            ok = renderer.renderToMemory(*transition, frame, pixels, &gpu);
+            slowest = std::max(slowest, gpu);
+            if (!ok) break;
+            std::vector<float> rgba(pixels.size());
+            std::transform(pixels.begin(), pixels.end(), rgba.begin(), [](unsigned char value) { return value / 255.0f; });
+            const std::u8string file = (folder / (name + (step < 10 ? "_0" : "_") + std::to_string(step) + ".png")).u8string();
+            ok = Kio::ImageExporter::exportImage(rgba, frame.width, frame.height, {}, Kio::ExportFormat::PNG, outputWidth,
+                                                 outputHeight, 95, false, 72, std::string(file.begin(), file.end()), error);
+            if (!ok) std::cerr << error << "\n";
+        }
+        const bool endpoints = difference[0] < 1.0 && difference[1] < 1.0;
+        if (!ok || !endpoints) ++failed;
+        std::cout << transition->id << ": " << (!ok ? "HATA" : endpoints ? "tamam" : "UÇ KARE FARKLI") << " (derleme "
+                  << static_cast<int>(compile) << " ms, en yavaş kare " << slowest << " ms, uç farkı "
+                  << difference[0] << " / " << difference[1] << ")\n";
+    }
+    if (tried == 0) {
+        std::cerr << (only.empty() ? std::string("Kurulu geçiş yok.") : "Geçiş bulunamadı: " + only) << "\n";
+        return 2;
+    }
+    return failed == 0 ? 0 : 2;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -284,6 +403,19 @@ int main(int argc, char** argv) {
             return readCatalog(i + 1 < arguments.size() ? arguments[i + 1] : "");
         }
         else if (argument == "--eklentiler") listOnly = true;
+        else if (argument == "--gecis-dene") {
+            if (i + 3 >= arguments.size()) {
+                std::cerr << "--gecis-dene iki görsel ve bir çıktı klasörü bekler.\n";
+                return 2;
+            }
+            const Kcore::GpuSelection selection = Kcore::GpuCheck::select(Kcore::GpuPolicy::MOST_CAPABLE, gpu);
+            if (!selection.ok()) {
+                std::cerr << Kcore::GpuCheck::message(selection, false) << "\n";
+                return 3;
+            }
+            return tryTransitions(arguments[i + 1], arguments[i + 2], arguments[i + 3],
+                                  i + 4 < arguments.size() ? arguments[i + 4] : "");
+        }
         else if (argument == "--gpu") {
             const std::string value = i + 1 < arguments.size() ? arguments[++i] : "";
             char* end = nullptr;
@@ -304,7 +436,8 @@ int main(int argc, char** argv) {
                      "          KivilcimHeadless --eklenti-kaldir|--eklenti-kapat|--eklenti-ac <kimlik>\n"
                      "          KivilcimHeadless --katalog-uret <eklentiler klasoru> <cikti klasoru>\n"
                      "          KivilcimHeadless --katalog-oku [adres|dosya]\n"
-                     "          KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]\n";
+                     "          KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]\n"
+                     "          KivilcimHeadless --gecis-dene <eski gorsel> <yeni gorsel> <cikti klasoru> [gecis kimligi]\n";
         return 2;
     }
 

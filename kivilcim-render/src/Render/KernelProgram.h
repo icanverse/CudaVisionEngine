@@ -26,6 +26,11 @@ namespace Krender {
         KernelProgram(const KernelProgram&) = delete;
         KernelProgram& operator=(const KernelProgram&) = delete;
 
+        // Derler ve yükler (ilk çağrıda). Hata: false, eklenti "hatalı".
+        bool prepare();
+        // Çekirdeği width x height ızgarasında verilen bağımsız değişkenlerle başlatır (GECIS).
+        bool launch(int width, int height, void** arguments);
+
         void run(EngineFactory& engine, const AdjustmentValues& values, int parameterCount);
 
         // Eklentilere verilen başlığın metni (belgeleme ve test için).
@@ -33,6 +38,7 @@ namespace Krender {
 
     private:
         bool ensureLoaded();
+        bool launchLocked(int width, int height, void** arguments);
 
         std::string pluginId;
         std::string adjustmentId;

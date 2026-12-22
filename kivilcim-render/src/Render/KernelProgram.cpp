@@ -23,7 +23,7 @@ constexpr const char* HEADER_NAME = "kivilcim_eklenti.cuh";
 
 constexpr const char* HEADER_SOURCE = R"CUDA(#pragma once
 // Sırça çekirdek eklentisi sözleşmesi (motor API 1).
-// Çekirdek: extern "C" __global__ void <GIRIS>(KvImage image, KvParams params)
+// AYAR çekirdeği: extern "C" __global__ void <GIRIS>(KvImage image, KvParams params)
 
 struct KvImage {
     float* data;           // yazılacak görüntü: float RGB, satır 0 alt kenar, 0-1 (sınırlanmamış)
@@ -68,6 +68,64 @@ __device__ inline float kvHash(int x, int y, unsigned seed) {
     h = (h ^ (h >> 13)) * 1274126177u;
     h ^= h >> 16;
     return (h & 0x00FFFFFFu) / 16777216.0f;
+}
+
+// ---- Sayfa geçişi (GECIS) ----
+// Çekirdek: extern "C" __global__ void <GIRIS>(KvTransition t, KvParams params)
+// Koordinatlar normalize: u soldan sağa, v aşağıdan yukarı (0-1). progress 0 iken eski sayfa,
+// 1 iken yeni sayfa aynen görünmelidir.
+struct KvTransition {
+    cudaTextureObject_t from;
+    cudaTextureObject_t to;
+    cudaSurfaceObject_t out;
+    int width;
+    int height;
+    float fromFrame[4];    // sayfanın karedeki yeri ve dokudaki bölgesi (kvFrom / kvTo kullanır)
+    float fromSource[4];
+    float toFrame[4];
+    float toSource[4];
+    float progress;        // 0-1, doğrusal
+    float seconds;         // geçişin başından beri
+    int direction;         // 0 sol, 1 sağ, 2 yukarı, 3 aşağı
+};
+
+__device__ inline bool kvPixel(const KvTransition& t, int& x, int& y, float& u, float& v) {
+    x = blockIdx.x * blockDim.x + threadIdx.x;
+    y = blockIdx.y * blockDim.y + threadIdx.y;
+    u = (x + 0.5f) / t.width;
+    v = (y + 0.5f) / t.height;
+    return x < t.width && y < t.height;
+}
+
+__device__ inline float3 kvSampleFit(cudaTextureObject_t texture, const float* frame, const float* source, float u, float v) {
+    const float s = (u - frame[0]) / (frame[2] - frame[0]);
+    const float r = (v - frame[1]) / (frame[3] - frame[1]);
+    if (s < 0.0f || s > 1.0f || r < 0.0f || r > 1.0f) return make_float3(0.0f, 0.0f, 0.0f);
+    const float4 c = tex2D<float4>(texture, source[0] + (source[2] - source[0]) * s, source[1] + (source[3] - source[1]) * r);
+    return make_float3(c.x, c.y, c.z);
+}
+
+// Eski / yeni sayfanın rengi; sayfa kareye sığdırılmıştır, dışı siyahtır.
+__device__ inline float3 kvFrom(const KvTransition& t, float u, float v) { return kvSampleFit(t.from, t.fromFrame, t.fromSource, u, v); }
+__device__ inline float3 kvTo(const KvTransition& t, float u, float v) { return kvSampleFit(t.to, t.toFrame, t.toSource, u, v); }
+
+__device__ inline void kvStore(const KvTransition& t, int x, int y, float3 c) {
+    surf2Dwrite(make_float4(c.x, c.y, c.z, 1.0f), t.out, x * static_cast<int>(sizeof(float4)), y);
+}
+
+// Hareket yönü birim vektörü (v yukarı).
+__device__ inline float2 kvDirection(const KvTransition& t) {
+    return make_float2(t.direction == 0 ? -1.0f : t.direction == 1 ? 1.0f : 0.0f,
+                       t.direction == 2 ? 1.0f : t.direction == 3 ? -1.0f : 0.0f);
+}
+
+__device__ inline float kvClamp01(float x) { return fminf(fmaxf(x, 0.0f), 1.0f); }
+__device__ inline float kvSmooth(float a, float b, float x) {
+    const float s = kvClamp01((x - a) / (b - a));
+    return s * s * (3.0f - 2.0f * s);
+}
+__device__ inline float3 kvMix(float3 a, float3 b, float s) {
+    return make_float3(a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s);
 }
 )CUDA";
 
@@ -259,12 +317,28 @@ void KernelProgram::run(EngineFactory& engine, const AdjustmentValues& values, i
     std::copy(values.begin(), values.end(), params.values);
     params.count = parameterCount;
     void* arguments[] = {&image, &params};
+    launchLocked(width, height, arguments);
+}
+
+bool KernelProgram::prepare() {
+    std::lock_guard lock(mutex);
+    return ensureLoaded();
+}
+
+bool KernelProgram::launch(int width, int height, void** arguments) {
+    std::lock_guard lock(mutex);
+    return ensureLoaded() && launchLocked(width, height, arguments);
+}
+
+bool KernelProgram::launchLocked(int width, int height, void** arguments) {
     const CUresult result = cuLaunchKernel(static_cast<CUfunction>(function), (width + BLOCK - 1) / BLOCK,
                                            (height + BLOCK - 1) / BLOCK, 1, BLOCK, BLOCK, 1, 0, nullptr, arguments, nullptr);
     if (result != CUDA_SUCCESS) {
         ready = false;
         Kplugin::PluginRegistry::markFailed(pluginId, "çekirdek çalıştırılamadı: " + driverError(result));
+        return false;
     }
+    return true;
 }
 
 } // namespace Krender

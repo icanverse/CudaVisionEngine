@@ -1,6 +1,7 @@
 #include "Render/AdjustmentRegistry.h"
 
 #include "EngineFactory/EngineFactory.cuh"
+#include "ContributionParsing.h"
 #include "KernelProgram.h"
 #include "Plugin/PluginRegistry.h"
 
@@ -167,6 +168,10 @@ bool adjustmentId(const Kplugin::PluginInfo& plugin, const std::string& local, s
     return true;
 }
 
+} // namespace
+
+namespace ContributionParsing {
+
 bool parseParameter(const std::vector<std::string>& tokens, ParameterDefinition& out, std::string& error) {
     // PARAMETRE anahtar "Ad" "Name" nötr en_az en_çok ["%.2f"]
     if (tokens.size() != 7 && tokens.size() != 8) {
@@ -215,6 +220,38 @@ bool parseParameter(const std::vector<std::string>& tokens, ParameterDefinition&
     return true;
 }
 
+bool resolveKernel(const Kplugin::PluginInfo& plugin, const std::string& sourcePath, const std::string& entry,
+                   std::filesystem::path& file, std::string& error) {
+    if (sourcePath.empty() || entry.empty()) {
+        error = "KAYNAK (CUDA dosyası) ve GIRIS (çekirdek adı) satırları gerekli";
+        return false;
+    }
+    if (!Kplugin::isSafeRelativePath(sourcePath)) {
+        error = "KAYNAK paketin içinde ve göreli olmalı: " + sourcePath;
+        return false;
+    }
+    if (!isIdentifier(entry)) {
+        error = "GIRIS geçerli bir C tanımlayıcısı olmalı: " + entry;
+        return false;
+    }
+    std::error_code code;
+    file = plugin.file(sourcePath);
+    if (!std::filesystem::is_regular_file(file, code)) {
+        error = "KAYNAK bulunamadı: " + sourcePath;
+        return false;
+    }
+    return true;
+}
+
+std::string packageFile(const Kplugin::PluginInfo& plugin, const std::string& relative) {
+    const std::u8string text = plugin.file(relative).u8string();
+    return std::string(text.begin(), text.end());
+}
+
+} // namespace ContributionParsing
+
+namespace {
+
 bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugin::Contribution& contribution,
                                  std::string& error) {
     const std::vector<std::string>& args = contribution.arguments;
@@ -233,11 +270,8 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
     if (args.size() > 2) definition.nameEn = args[2];
     definition.pluginId = plugin.manifest.id;
 
-    // Paket içi dosyanın UTF-8 mutlak yolu (arayüz ikonu dokuya yükler).
-    const auto packageFile = [&](const std::string& relative) {
-        const std::u8string text = plugin.file(relative).u8string();
-        return std::string(text.begin(), text.end());
-    };
+    // Arayüz ikonu bu dosyadan dokuya yükler.
+    const auto packageFile = [&](const std::string& relative) { return ContributionParsing::packageFile(plugin, relative); };
     if (!plugin.manifest.icon.empty() && !plugin.folder.empty()) definition.iconFile = packageFile(plugin.manifest.icon);
 
     std::string builtinName;
@@ -252,7 +286,7 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
             if (count == 3) definition.descriptionEn = line.tokens[2];
         } else if (word == "PARAMETRE") {
             ParameterDefinition parameter;
-            if (!parseParameter(line.tokens, parameter, error)) {
+            if (!ContributionParsing::parseParameter(line.tokens, parameter, error)) {
                 error = where + error;
                 return false;
             }
@@ -299,24 +333,8 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
             error = "KAYNAK ile ayar yalnızca çekirdek eklentisinde (KADEME cekirdek)";
             return false;
         }
-        if (sourcePath.empty() || entry.empty()) {
-            error = "ayarın KAYNAK (CUDA dosyası) ve GIRIS (çekirdek adı) satırları gerekli";
-            return false;
-        }
-        if (!Kplugin::isSafeRelativePath(sourcePath)) {
-            error = "KAYNAK paketin içinde ve göreli olmalı: " + sourcePath;
-            return false;
-        }
-        if (!isIdentifier(entry)) {
-            error = "GIRIS geçerli bir C tanımlayıcısı olmalı: " + entry;
-            return false;
-        }
-        std::error_code code;
-        const std::filesystem::path file = plugin.file(sourcePath);
-        if (!std::filesystem::is_regular_file(file, code)) {
-            error = "KAYNAK bulunamadı: " + sourcePath;
-            return false;
-        }
+        std::filesystem::path file;
+        if (!ContributionParsing::resolveKernel(plugin, sourcePath, entry, file, error)) return false;
         // İlk kullanımda derlenir; parametreler tanımdaki sırayla KvParams'a geçer.
         auto program = std::make_shared<KernelProgram>(plugin.manifest.id, definition.id, file, entry);
         const std::vector<ParameterDefinition> parameters = definition.parameters;
@@ -345,19 +363,19 @@ void revertAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplug
     }
 }
 
-// AYAR işleyicisi ve yerleşik manifest (bir kez).
+} // namespace
+
 void installPluginSupport() {
     static std::once_flag once;
     std::call_once(once, [] {
         Kplugin::PluginRegistry::registerHandler("AYAR", {applyAdjustmentContribution, revertAdjustmentContribution});
+        registerTransitionHandler();
         std::string error;
         if (!Kplugin::PluginRegistry::loadBuiltin(BUILTIN_MANIFEST, error)) {
             std::cerr << "[Krender] Yerleşik ayarlar yüklenemedi: " << error << "\n";
         }
     });
 }
-
-} // namespace
 
 bool AdjustmentDefinition::isBuiltin() const {
     return pluginId == AdjustmentIds::BUILTIN_PLUGIN;

@@ -9,7 +9,7 @@ namespace Kplugin {
 namespace {
 
 // Gövdesi SON satırına kadar süren katkılar.
-constexpr std::array BLOCK_POINTS = {"AYAR", "PANEL"};
+constexpr std::array BLOCK_POINTS = {"AYAR", "PANEL", "GECIS"};
 
 bool isBlockPoint(const std::string& word) {
     return std::any_of(BLOCK_POINTS.begin(), BLOCK_POINTS.end(), [&](const char* point) { return word == point; });
