@@ -4,6 +4,8 @@
 #include "Data/WorkspaceStateData.h"
 #include "imgui.h"
 
+#include <vector>
+
 // Çalışma alanının altı: sayfa şeridi (küçük resimler, "+", sürükleyerek sıralama, sağ tık menüsü) ve
 // sağ alt bar (boyut ve araç ipucu, yakınlaştırma, "Sayfalar", sayfa sayacı, ızgara görünümü, odak modu,
 // kısayollar). Sayfa işlemleri state->pages.request'e yazılır; MainUI sonraki karenin başında işler.
@@ -24,6 +26,7 @@ private:
     void renderPopups(Kdata::WorkspaceStateData* state);
     static void renderTransferMenu(Kdata::WorkspaceStateData* state, int pageIndex);
     static void renderAudioMenu(Kdata::WorkspaceStateData* state, int pageIndex);
+    static void renderMusicLane(Kdata::WorkspaceStateData* state, const std::vector<ImVec2>& thumbSpans);
     static void toggleFocusMode(Kdata::WorkspaceStateData* state);
 
     int contextIndex = -1;          // sağ tık menüsünün sayfası

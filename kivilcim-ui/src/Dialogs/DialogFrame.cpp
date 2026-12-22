@@ -22,7 +22,8 @@ int backdropFrame = -1;
 float backdropTime = 0.0f;
 }
 
-void drawBackdrop(ImDrawList* drawList, const ImVec2& min, const ImVec2& max, float rounding) {
+void drawBackdrop(ImDrawList* drawList, const ImVec2& min, const ImVec2& max, float rounding, float opacity,
+                  ImDrawFlags corners) {
     const ThemePalette& palette = SircaTheme::palette();
     if (backdropTexture == nullptr) backdropTexture = new CudaDynamicTexture(BACKDROP_WIDTH, BACKDROP_HEIGHT);
 
@@ -37,12 +38,14 @@ void drawBackdrop(ImDrawList* drawList, const ImVec2& min, const ImVec2& max, fl
         backdropTexture->unmap();
     }
 
+    opacity = std::clamp(opacity, 0.0f, 1.0f);
+    const ImU32 tint = IM_COL32(255, 255, 255, static_cast<int>(opacity * 255.0f + 0.5f));
     drawList->AddImageRounded(static_cast<ImTextureID>(static_cast<intptr_t>(backdropTexture->getTextureID())), min, max,
-                              ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32_WHITE, rounding);
+                              ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), tint, rounding, corners);
     // Örtü: shader hissedilir ama metnin kontrastını yutmaz.
     const float scrim = SircaTheme::mode() == Kdata::UITheme::LIGHT ? 0.90f : 0.86f;
-    drawList->AddRectFilled(min, max, SircaTheme::u32(SircaTheme::withAlpha(palette.shaderScrim, scrim)), rounding);
-    drawList->AddRect(min, max, SircaTheme::u32(palette.panelOutline), rounding, 0, 1.0f);
+    drawList->AddRectFilled(min, max, SircaTheme::u32(SircaTheme::withAlpha(palette.shaderScrim, scrim * opacity)), rounding, corners);
+    drawList->AddRect(min, max, SircaTheme::u32(palette.panelOutline), rounding, corners, 1.0f);
 }
 
 void releaseBackdrop() {

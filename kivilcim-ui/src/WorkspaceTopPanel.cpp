@@ -78,12 +78,74 @@ bool barButton(const char* id, Icon icon, float width, const ImVec4& tint) {
     return pressed;
 }
 
-void toggleMaximize(GLFWwindow* window) {
-    if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0) {
-        glfwRestoreWindow(window);
-    } else {
-        glfwMaximizeWindow(window);
+// Büyütme kendimiz: Windows'un büyütmesi kenarlıksız pencereyi monitörün tamamına (görev çubuğunun üstüne de)
+// açar; monitörle aynı boyuttaki kenarlıksız OpenGL penceresi sürücüde tam ekran sunuma geçer ve görüntü eski
+// boyutta / bayat kalır (çevresi siyah). Pencere bunun yerine monitörün çalışma alanına (görev çubuğu hariç)
+// yerleştirilir; çalışma alanı monitörün tamamıysa (gizlenen görev çubuğu) bir piksel kısa tutulur.
+struct MaximizeState {
+    bool active = false;
+    int savedX = 0, savedY = 0, savedWidth = 0, savedHeight = 0;   // eski boyut
+    int x = 0, y = 0, width = 0, height = 0;                       // büyütülmüş dikdörtgen
+};
+MaximizeState maximizeState;
+
+GLFWmonitor* monitorOf(GLFWwindow* window) {
+    int x = 0, y = 0, width = 0, height = 0;
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    const int centerX = x + width / 2;
+    const int centerY = y + height / 2;
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    for (int i = 0; i < count; ++i) {
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(monitors[i], &mx, &my);
+        const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+        if (mode == nullptr) continue;
+        if (centerX >= mx && centerX < mx + mode->width && centerY >= my && centerY < my + mode->height) return monitors[i];
     }
+    return glfwGetPrimaryMonitor();
+}
+
+bool isMaximized(GLFWwindow* window) {
+    if (!maximizeState.active) return false;
+    int x = 0, y = 0, width = 0, height = 0;
+    glfwGetWindowPos(window, &x, &y);
+    glfwGetWindowSize(window, &width, &height);
+    // Pencere başka yoldan taşındı / boyutlandıysa artık büyütülmüş sayılmaz.
+    if (x != maximizeState.x || y != maximizeState.y || width != maximizeState.width || height != maximizeState.height) {
+        maximizeState.active = false;
+    }
+    return maximizeState.active;
+}
+
+void maximize(GLFWwindow* window) {
+    GLFWmonitor* monitor = monitorOf(window);
+    if (monitor == nullptr) return;
+    int x = 0, y = 0, width = 0, height = 0;
+    glfwGetMonitorWorkarea(monitor, &x, &y, &width, &height);
+    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+    if (mode != nullptr && width >= mode->width && height >= mode->height) height -= 1;
+    if (width <= 0 || height <= 0) return;
+
+    glfwGetWindowPos(window, &maximizeState.savedX, &maximizeState.savedY);
+    glfwGetWindowSize(window, &maximizeState.savedWidth, &maximizeState.savedHeight);
+    glfwSetWindowPos(window, x, y);
+    glfwSetWindowSize(window, width, height);
+    maximizeState = MaximizeState{true, maximizeState.savedX, maximizeState.savedY, maximizeState.savedWidth,
+                                  maximizeState.savedHeight, x, y, width, height};
+}
+
+void restore(GLFWwindow* window) {
+    maximizeState.active = false;
+    if (maximizeState.savedWidth <= 0 || maximizeState.savedHeight <= 0) return;
+    glfwSetWindowSize(window, maximizeState.savedWidth, maximizeState.savedHeight);
+    glfwSetWindowPos(window, maximizeState.savedX, maximizeState.savedY);
+}
+
+void toggleMaximize(GLFWwindow* window) {
+    if (isMaximized(window)) restore(window);
+    else maximize(window);
 }
 } // namespace
 
@@ -512,7 +574,12 @@ bool WorkspaceTopPanel::render(
     const float dragAreaStartX = ImGui::GetCursorPosX();
 
     // ------------------------------------------------ sağdaki kontroller
-    const bool isMaximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0;
+    // Windows'un kendi büyütmesi (Win+Yukarı, ekranın üstüne sürükleme) bizim büyütmemize çevrilir.
+    if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0) {
+        glfwRestoreWindow(window);
+        maximize(window);
+    }
+    const bool maximized = isMaximized(window);
     const float controlsWidth = SETTINGS_BUTTON_WIDTH * 2.0f + 1.0f + WINDOW_BUTTON_WIDTH * 3.0f;
     const float controlsStartX = displayWidth - controlsWidth;
 
@@ -526,7 +593,7 @@ bool WorkspaceTopPanel::render(
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
         toggleMaximize(window);
         isDragging = false;
-    } else if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0) && !isMaximized) {
+    } else if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0) && !maximized) {
         isDragging = true;
         double mouseX = 0.0;
         double mouseY = 0.0;
@@ -584,11 +651,11 @@ bool WorkspaceTopPanel::render(
     ImGui::SetItemTooltip("Küçült");
 
     ImGui::SameLine(0.0f, 0.0f);
-    if (barButton("##WorkspaceMaximize", isMaximized ? Icon::Window_Restore : Icon::Window_Maximize,
+    if (barButton("##WorkspaceMaximize", maximized ? Icon::Window_Restore : Icon::Window_Maximize,
                   WINDOW_BUTTON_WIDTH, palette.topBarIcon)) {
         toggleMaximize(window);
     }
-    ImGui::SetItemTooltip(isMaximized ? "Eski boyut" : "Büyüt");
+    ImGui::SetItemTooltip(maximized ? "Eski boyut" : "Büyüt");
 
     ImGui::PopStyleColor(2);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.1f, 0.15f, 1.0f));

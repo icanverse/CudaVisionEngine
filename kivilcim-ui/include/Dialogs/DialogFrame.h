@@ -22,7 +22,9 @@ namespace DialogFrame {
 
     // Zemin: likit shader + tema örtüsü + kenar. Doku tüm pencerelerde ortaktır ve
     // karede bir kez akar. releaseBackdrop() GL bağlamı kapanmadan çağrılır.
-    void drawBackdrop(ImDrawList* drawList, const ImVec2& min, const ImVec2& max, float rounding);
+    // opacity < 1: yarı saydam cam (arkası görünen pencerelerde, ör. çentik); corners: yuvarlanacak köşeler.
+    void drawBackdrop(ImDrawList* drawList, const ImVec2& min, const ImVec2& max, float rounding, float opacity = 1.0f,
+                      ImDrawFlags corners = ImDrawFlags_None);
     void releaseBackdrop();
 
     // Başlık: vurgu renkli ikon kutusu + başlık + açıklama, altında ince çizgi.

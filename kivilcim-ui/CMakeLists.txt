@@ -81,6 +81,9 @@ target_link_libraries(CudaVisionEngine PRIVATE
         glfw
         OpenGL::GL
 )
+if (WIN32)
+    target_link_libraries(CudaVisionEngine PRIVATE dwmapi)   # çentik penceresinin saydamlığı
+endif ()
 
 # NVRTC DLL'leri (Materyal grafiği) programın yanına
 knode_copy_runtime(CudaVisionEngine)

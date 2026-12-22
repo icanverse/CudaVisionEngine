@@ -6,6 +6,7 @@
 #include "Presentation/PresentationShow.h"
 #include <GLFW/glfw3.h>
 
+#include <cmath>
 #include <iostream>
 #include <string>
 
@@ -27,14 +28,11 @@ namespace {
         ImGui::SetWindowPos(actualWindowPosition, ImGuiCond_Always);
     }
 
-    // Pencere kare ortasında glfwSetWindowSize ile boyutlanınca (gösterime giriş / çıkış) olay eşzamanlı gelir
-    // ve ImGui isteği kare sonunda işlemeden siler; ImGui penceresi eski boyutta kalır. Boyut GLFW'den alınır.
-    void synchronizeWorkspaceSize(GLFWwindow* workspaceWindow, ImGuiViewport* workspaceViewport) {
-        if (workspaceWindow == nullptr || workspaceViewport == nullptr) return;
-        int width = 0;
-        int height = 0;
-        glfwGetWindowSize(workspaceWindow, &width, &height);
-        if (width <= 0 || height <= 0) return;
+    // Pencere kare ortasında boyutlanınca (Büyüt / Eski boyut, gösterime giriş / çıkış) Windows olayı eşzamanlı
+    // gönderir; ImGui isteği kare sonunda işlemeden siler ve ImGui penceresi eski boyutta kalır (büyütülmüş
+    // pencerede içerik ~1366x768'de kalıp çevresi siyah görünüyordu). Boyut GLFW'den alınır.
+    void synchronizeWorkspaceSize(GLFWwindow* workspaceWindow, ImGuiViewport* workspaceViewport, int width, int height) {
+        if (workspaceWindow == nullptr || workspaceViewport == nullptr || width <= 0 || height <= 0) return;
         const ImVec2 size(static_cast<float>(width), static_cast<float>(height));
         workspaceViewport->Size = size;
         ImGui::SetWindowSize(size, ImGuiCond_Always);
@@ -80,11 +78,24 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
             ? static_cast<GLFWwindow*>(workspaceViewport->PlatformHandle) : nullptr;
 
         synchronizeWorkspaceViewport(workspaceWindow, workspaceViewport);
-        // Gösterimde ve bittikten sonraki birkaç karede boyut da eşitlenir.
-        if (state->pages.showing) sizeSyncFrames = 4;
-        if (sizeSyncFrames > 0) {
-            synchronizeWorkspaceSize(workspaceWindow, workspaceViewport);
-            if (!state->pages.showing) --sizeSyncFrames;
+        // GLFW penceresinin boyutu dışarıdan değiştiyse (önceki karede görülenden farklı ve ImGui penceresinden
+        // farklı) ImGui penceresi ona uydurulur. ImGui'nin kendi boyutlaması kare sonunda GLFW'ye yazıldığından
+        // sonraki karede boyutlar zaten eşittir. Gösterimde ve çıkışından sonraki birkaç karede her kare eşitlenir.
+        if (workspaceWindow != nullptr) {
+            int glfwWidth = 0;
+            int glfwHeight = 0;
+            glfwGetWindowSize(workspaceWindow, &glfwWidth, &glfwHeight);
+            const ImVec2 imguiSize = ImGui::GetWindowSize();
+            const bool platformChanged = glfwWidth != lastPlatformWidth || glfwHeight != lastPlatformHeight;
+            const bool differs = std::abs(imguiSize.x - static_cast<float>(glfwWidth)) > 0.5f ||
+                                 std::abs(imguiSize.y - static_cast<float>(glfwHeight)) > 0.5f;
+            if (state->pages.showing) sizeSyncFrames = 4;
+            if (((platformChanged && lastPlatformWidth > 0) || sizeSyncFrames > 0) && differs) {
+                synchronizeWorkspaceSize(workspaceWindow, workspaceViewport, glfwWidth, glfwHeight);
+            }
+            if (sizeSyncFrames > 0 && !state->pages.showing) --sizeSyncFrames;
+            lastPlatformWidth = glfwWidth;
+            lastPlatformHeight = glfwHeight;
         }
 
         const ImVec2 windowMin = ImGui::GetWindowPos();

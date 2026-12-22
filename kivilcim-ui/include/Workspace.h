@@ -29,7 +29,9 @@ public:
 private:
     std::function<void()> onClose;
     ImGuiID viewportId = 0;
-    int sizeSyncFrames = 0;   // gösterime giriş / çıkışta pencere boyutu GLFW'den eşitlenir
+    int sizeSyncFrames = 0;
+    int lastPlatformWidth = 0;    // önceki karede GLFW penceresinin boyutu (dışarıdan boyutlanmayı yakalar)
+    int lastPlatformHeight = 0;   // gösterime giriş / çıkışta pencere boyutu GLFW'den eşitlenir
 
     // --- ARAYÜZ BİLEŞENLERİ (Alt paneller) ---
     WorkspaceTopPanel workspaceTopPanel;

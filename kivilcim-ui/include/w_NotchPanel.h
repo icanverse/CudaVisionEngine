@@ -6,7 +6,8 @@
 #include "Data/ProjectData.h"
 
 // Çalışma alanı açıkken başlangıç penceresinin yerini alan çentik.
-// Çalışma alanının bulunduğu ekranın üst ortasına yapışır; üzerine gelinince
+// Çalışma alanının bulunduğu ekranın üst ortasına yapışır. Dururken yalnızca ince bir ışık şerididir; üzerine
+// gelinince (ve ilk belirişte kısa süre) kenarlıksız, yarı saydam likit cam çentiğe açılır, biraz daha durunca
 // aşağı doğru genişleyip son projeleri listeler.
 class NotchPanel {
 public:
@@ -40,10 +41,16 @@ private:
     float leaveTime = 0.0f;
     bool isHovered = false;
     float logoAspect = 0.0f;        // logo dokusunun en/boy oranı (ilk kullanımda okunur)
+    float barProgress = 0.0f;       // 0: ince parlama, 1: likit cam çentik
+    float holdTime = 0.0f;          // belirişten sonra çentiğin açık kaldığı süre
+
+    void* transparentWindow = nullptr;   // DWM saydamlığı bu pencerede açıldı
+    bool transparent = false;
 
     void* shapedWindow = nullptr;   // pencere şekli en son bu pencereye uygulandı
     int shapedWidth = 0;
     int shapedHeight = 0;
 
     void applyWindowShape(ImGuiViewport* viewport, int width, int height);
+    void enableTransparency(ImGuiViewport* viewport);
 };

@@ -4,12 +4,14 @@
 #include "AssetsManager/IconManager.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
+#include "Dialogs/DialogFrame.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
 #endif
 
 #include <GLFW/glfw3.h>
@@ -34,6 +36,71 @@ constexpr float APPEAR_SECONDS = 0.35f;
 constexpr float EXPAND_DELAY_SECONDS = 0.15f;
 constexpr float COLLAPSE_DELAY_SECONDS = 0.30f;
 constexpr float EXPAND_SPEED = 14.0f;
+
+constexpr float GLOW_WIDTH = 300.0f;        // dururken: ışığın penceresi (üzerine gelme alanı)
+constexpr float GLOW_HEIGHT = 22.0f;
+constexpr float GLOW_HALF_REST = 120.0f;    // dururken ışığın yarı genişliği
+constexpr float GLOW_BREATH_SPEED = 1.4f;   // çok hafif nefes (parlaklık %85-100)
+
+// Işık: üst kenarda ince parlak çekirdek ve aşağı doğru sönen hâle. Doğrusal geçişli dörtgenler kenarları belli bir
+// yamuk gibi görünüyordu; bunun yerine sütun / satır ağı, yatayda ve dikeyde Gauss düşüşüyle çizilir.
+void drawGlow(ImDrawList* drawList, float centerX, float top, float halfWidth, float coreHeight, float haloDepth,
+              const ImVec4& color, float coreAlpha, float haloAlpha) {
+    constexpr int COLUMNS = 32;
+    constexpr int HALO_ROWS = 6;
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    const auto columnX = [&](int c) { return centerX - halfWidth + 2.0f * halfWidth * static_cast<float>(c) / COLUMNS; };
+    const auto columnWeight = [&](int c, float sharpness) {
+        const float t = 2.0f * static_cast<float>(c) / COLUMNS - 1.0f;
+        return std::exp(-sharpness * t * t);
+    };
+    const auto colorAt = [&](float alpha) {
+        return Kui::SircaTheme::u32(Kui::SircaTheme::withAlpha(color, std::clamp(alpha, 0.0f, 1.0f)));
+    };
+    const auto grid = [&](int rows, float y0, float y1, auto alphaAt) {
+        const int vertices = (COLUMNS + 1) * (rows + 1);
+        drawList->PrimReserve(COLUMNS * rows * 6, vertices);
+        const ImDrawIdx base = static_cast<ImDrawIdx>(drawList->_VtxCurrentIdx);
+        for (int r = 0; r <= rows; ++r) {
+            const float s = static_cast<float>(r) / static_cast<float>(rows);
+            const float y = y0 + (y1 - y0) * s;
+            for (int c = 0; c <= COLUMNS; ++c) drawList->PrimWriteVtx(ImVec2(columnX(c), y), uv, colorAt(alphaAt(c, s)));
+        }
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < COLUMNS; ++c) {
+                const ImDrawIdx a = static_cast<ImDrawIdx>(base + r * (COLUMNS + 1) + c);
+                const ImDrawIdx b = static_cast<ImDrawIdx>(a + 1);
+                const ImDrawIdx d = static_cast<ImDrawIdx>(a + COLUMNS + 1);
+                const ImDrawIdx e = static_cast<ImDrawIdx>(d + 1);
+                drawList->PrimWriteIdx(a); drawList->PrimWriteIdx(b); drawList->PrimWriteIdx(e);
+                drawList->PrimWriteIdx(a); drawList->PrimWriteIdx(e); drawList->PrimWriteIdx(d);
+            }
+        }
+    };
+    if (haloAlpha > 0.001f && haloDepth > 0.5f) {
+        grid(HALO_ROWS, top, top + haloDepth, [&](int c, float s) {
+            const float fall = (1.0f - s) * (1.0f - s);
+            return haloAlpha * columnWeight(c, 7.0f) * fall;
+        });
+    }
+    if (coreAlpha > 0.001f) {
+        // çekirdek: ortası neredeyse beyaz vurgu rengi, uçlara doğru incelip söner
+        grid(1, top, top + coreHeight, [&](int c, float s) {
+            return coreAlpha * columnWeight(c, 4.5f) * (1.0f - 0.35f * s);
+        });
+    }
+}
+
+constexpr float HOLD_SECONDS = 1.6f;        // belirişte çentik bu kadar açık kalır
+constexpr float GLASS_OPACITY = 0.62f;      // likit camın saydamlığı (saydamlık açılamazsa opak)
+constexpr float GLASS_OPACITY_EXPANDED = 0.9f;   // liste açıkken: arkadaki içerik yazıları yutmasın
+
+// Saydam pencere: ImGui'nin opak temizlemesi kapalı (NoRendererClear); çizim listesinin başında alfa 0'a temizlenir.
+void clearTransparent(const ImDrawList*, const ImDrawCmd*) {
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
 
 ImU32 col(const ImVec4& color) {
     return Kui::SircaTheme::u32(color);
@@ -149,6 +216,8 @@ void NotchPanel::resetAnimation() {
     hoverTime = 0.0f;
     leaveTime = 0.0f;
     isHovered = false;
+    barProgress = 1.0f;
+    holdTime = HOLD_SECONDS;
 }
 
 NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoTextureId,
@@ -184,17 +253,28 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
         hoverTime = 0.0f;
     }
 
-    const bool wantsExpand = !recent.empty() &&
+    // Dururken ince parlama; üzerine gelince (belirişte de kısa süre) likit cam çentik açılır.
+    holdTime = std::max(0.0f, holdTime - deltaTime);
+    const bool wantsBar = !isExiting && (isHovered || holdTime > 0.0f || expandProgress > 0.01f ||
+                                         (barProgress > 0.0f && leaveTime < COLLAPSE_DELAY_SECONDS));
+    const float barTarget = wantsBar ? 1.0f : 0.0f;
+    barProgress += (barTarget - barProgress) * std::min(1.0f, deltaTime * EXPAND_SPEED);
+    if (std::abs(barProgress - barTarget) < 0.002f) barProgress = barTarget;
+
+    const bool wantsExpand = !recent.empty() && barProgress > 0.9f &&
         (hoverTime > EXPAND_DELAY_SECONDS || (expandProgress > 0.0f && leaveTime < COLLAPSE_DELAY_SECONDS));
     const float expandTarget = wantsExpand ? 1.0f : 0.0f;
     expandProgress += (expandTarget - expandProgress) * std::min(1.0f, deltaTime * EXPAND_SPEED);
     if (std::abs(expandProgress - expandTarget) < 0.002f) expandProgress = expandTarget;
 
     const float appear = easeOutCubic(appearProgress);
+    const float bar = easeOutCubic(barProgress);
     const float listHeight = LIST_HEADER_HEIGHT + ROW_HEIGHT * static_cast<float>(recent.size()) + LIST_BOTTOM_PADDING;
+    const float notchWidth = NOTCH_WIDTH * (0.6f + 0.4f * appear) + NOTCH_EXPANDED_EXTRA * expandProgress;
+    const float notchHeight = BAR_HEIGHT + listHeight * expandProgress;
     const ImVec2 size(
-        std::floor(NOTCH_WIDTH * (0.6f + 0.4f * appear) + NOTCH_EXPANDED_EXTRA * expandProgress),
-        std::floor(BAR_HEIGHT + listHeight * expandProgress)
+        std::floor(GLOW_WIDTH + (notchWidth - GLOW_WIDTH) * bar),
+        std::floor(GLOW_HEIGHT + (notchHeight - GLOW_HEIGHT) * bar)
     );
 
     // ------------------------------------------------ konum: çalışma alanının ekranının üst ortası
@@ -212,7 +292,7 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
     ImGuiWindowClass windowClass;
     windowClass.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration |
                                            ImGuiViewportFlags_NoTaskBarIcon | ImGuiViewportFlags_TopMost |
-                                           ImGuiViewportFlags_NoFocusOnAppearing;
+                                           ImGuiViewportFlags_NoFocusOnAppearing | ImGuiViewportFlags_NoRendererClear;
     ImGui::SetNextWindowClass(&windowClass);
     ImGui::SetNextWindowPos(position, ImGuiCond_Always);
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
@@ -222,8 +302,8 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
                                    ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking |
                                    ImGuiWindowFlags_NoScrollWithMouse;
 
-    ImVec4 background = palette.popupBg;
-    background.w = 1.0f;
+    // Zemin kendimiz çizilir (saydam pencerede likit cam, değilse opak).
+    const ImVec4 background(0.0f, 0.0f, 0.0f, 0.0f);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -235,21 +315,44 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         const ImVec2 windowMin = ImGui::GetWindowPos();
         const ImVec2 windowMax(windowMin.x + ImGui::GetWindowSize().x, windowMin.y + ImGui::GetWindowSize().y);
+        enableTransparency(ImGui::GetWindowViewport());
+        drawList->AddCallback(clearTransparent, nullptr);
+        drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        if (!transparent) {
+            // Saydamlık yoksa pencere bölgeyle kırpılır ve zemin opaktır.
+            ImVec4 opaque = palette.popupBg;
+            opaque.w = 1.0f;
+            drawList->AddRectFilled(windowMin, windowMax, col(opaque));
+        }
 
-        // Üst kenar ekrana yapışık, alt köşeler yuvarlak; kenar çizgisi yalnızca alt kısımda görünür.
-        drawList->AddRect(ImVec2(windowMin.x + 0.5f, windowMin.y - CORNER_RADIUS),
-                          ImVec2(windowMax.x - 0.5f, windowMax.y - 0.5f),
-                          col(palette.borderStrong), CORNER_RADIUS, ImDrawFlags_RoundCornersBottom, 1.0f);
+        // Likit cam: üst kenar ekrana yapışık (üst köşeler ekranın dışında), alt köşeler yuvarlak.
+        if (bar > 0.01f) {
+            Kui::DialogFrame::drawBackdrop(drawList, ImVec2(windowMin.x, windowMin.y - CORNER_RADIUS), windowMax,
+                                           CORNER_RADIUS * bar,
+                                           (transparent ? GLASS_OPACITY + (GLASS_OPACITY_EXPANDED - GLASS_OPACITY) * expandProgress : 1.0f) * appear,
+                                           ImDrawFlags_RoundCornersBottom);
+        }
 
-        // Üst kenarda ince vurgu ışıltısı
-        const float glowHalf = 70.0f + 60.0f * expandProgress;
-        const float centerX = (windowMin.x + windowMax.x) * 0.5f;
-        const ImU32 glowSolid = col(Kui::SircaTheme::withAlpha(palette.accent, 0.85f));
-        const ImU32 glowClear = col(Kui::SircaTheme::withAlpha(palette.accent, 0.0f));
-        drawList->AddRectFilledMultiColor(ImVec2(centerX - glowHalf, windowMin.y), ImVec2(centerX, windowMin.y + 2.0f),
-                                          glowClear, glowSolid, glowSolid, glowClear);
-        drawList->AddRectFilledMultiColor(ImVec2(centerX, windowMin.y), ImVec2(centerX + glowHalf, windowMin.y + 2.0f),
-                                          glowSolid, glowClear, glowClear, glowSolid);
+        // Üst kenarda ışık: dururken tek başına (geniş, yumuşak hâleli, hafifçe nefes alır), çentikte ince vurgu.
+        {
+            const float rest = 1.0f - bar;
+            const float breath = 0.85f + 0.15f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * GLOW_BREATH_SPEED));
+            const float centerX = (windowMin.x + windowMax.x) * 0.5f;
+            const float halfWidth = (90.0f + 70.0f * expandProgress) * bar + GLOW_HALF_REST * rest;
+            const float coreAlpha = appear * (0.75f + 0.25f * rest * breath);
+            const float haloAlpha = appear * 0.55f * rest * breath;
+            drawGlow(drawList, centerX, windowMin.y, halfWidth, 2.0f + 0.5f * rest, GLOW_HEIGHT - 2.0f, palette.accent,
+                     coreAlpha, haloAlpha);
+        }
+        if (bar < 0.85f) {
+            // İnce parlama hâlinde içerik yok; yalnızca üzerine gelinmesi beklenir.
+            isHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+            if (!transparent) applyWindowShape(ImGui::GetWindowViewport(), static_cast<int>(size.x), static_cast<int>(size.y));
+            ImGui::End();
+            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(4);
+            return isExiting ? Result{} : result;
+        }
 
         // ------------------------------------------------ bar satırı
         float cursorX = windowMin.x + 20.0f;
@@ -373,7 +476,7 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
         }
 
         isHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-        applyWindowShape(ImGui::GetWindowViewport(), static_cast<int>(size.x), static_cast<int>(size.y));
+        if (!transparent) applyWindowShape(ImGui::GetWindowViewport(), static_cast<int>(size.x), static_cast<int>(size.y));
     } else {
         isHovered = false;
     }
@@ -384,6 +487,33 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
 
     if (isExiting) return Result{};   // geri çekilirken tıklamalar yok sayılır
     return result;
+}
+
+// Windows: DWM arka plan bulanıklığı boş bölgeyle açılınca OpenGL çerçevesinin alfası dikkate alınır (GLFW'nin
+// saydam pencerelerinde kullandığı yöntem); pencere başına bir kez. Başarısızsa çentik opak çizilir.
+void NotchPanel::enableTransparency(ImGuiViewport* viewport) {
+#ifdef _WIN32
+    if (viewport == nullptr || viewport->PlatformHandleRaw == nullptr) return;
+    if (viewport->PlatformHandleRaw == transparentWindow) return;
+    transparentWindow = viewport->PlatformHandleRaw;
+    transparent = false;
+    BOOL composition = FALSE;
+    if (FAILED(DwmIsCompositionEnabled(&composition)) || !composition) return;
+    HRGN region = CreateRectRgn(0, 0, -1, -1);
+    DWM_BLURBEHIND blur{};
+    blur.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
+    blur.fEnable = TRUE;
+    blur.hRgnBlur = region;
+    const HWND window = static_cast<HWND>(viewport->PlatformHandleRaw);
+    transparent = SUCCEEDED(DwmEnableBlurBehindWindow(window, &blur));
+    if (region != nullptr) DeleteObject(region);
+    if (transparent) {
+        SetWindowRgn(window, nullptr, TRUE);   // saydamlıkta yuvarlak köşeler çizimle (kenar yumuşak)
+        shapedWindow = nullptr;
+    }
+#else
+    (void)viewport;
+#endif
 }
 
 void NotchPanel::applyWindowShape(ImGuiViewport* viewport, int width, int height) {

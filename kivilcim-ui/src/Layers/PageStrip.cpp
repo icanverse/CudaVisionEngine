@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -24,7 +25,9 @@ constexpr float MIN_ZOOM = 0.10f;   // CanvasPanel ile aynı sınırlar
 constexpr float MAX_ZOOM = 32.0f;
 constexpr const char* PAGE_PAYLOAD = "SIRCA_SAYFA";
 
-float stripHeight() { return THUMB_HEIGHT + STRIP_PADDING * 2.0f + 6.0f; }
+constexpr float MUSIC_LANE = 12.0f;   // küçük resimlerin altındaki ince müzik şeridi
+
+float stripHeight() { return THUMB_HEIGHT + STRIP_PADDING * 2.0f + 6.0f + MUSIC_LANE; }
 
 float aspectOf(const Kdata::PageData& page) {
     if (page.width > 0 && page.height > 0) return static_cast<float>(page.width) / static_cast<float>(page.height);
@@ -156,9 +159,12 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
         }
 
         float x = 2.0f;
+        std::vector<ImVec2> thumbSpans;   // küçük resimlerin yatay aralığı (müzik şeridi için)
+        thumbSpans.reserve(static_cast<std::size_t>(pages.count()));
         for (int i = 0; i < pages.count(); ++i) {
             const Kdata::PageData& page = pages.pages[i];
             const float thumbWidth = std::clamp(THUMB_HEIGHT * aspectOf(page), THUMB_MIN_WIDTH, THUMB_MAX_WIDTH);
+            thumbSpans.push_back(ImVec2(x, x + thumbWidth));
             ImGui::SetCursorPos(ImVec2(x, 2.0f));
             ImGui::PushID(page.id);
             ImGui::InvisibleButton("sayfa", ImVec2(thumbWidth, THUMB_HEIGHT));
@@ -201,6 +207,8 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
             ImGui::PopID();
             x += thumbWidth + THUMB_GAP;
         }
+
+        renderMusicLane(state, thumbSpans);
 
         if (openMenu) {
             ImGui::OpenPopup("Sayfa_Menusu");
@@ -255,6 +263,74 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
+}
+
+// Küçük resimlerin altında ince müzik şeridi: müzik varsa tüm sayfaların altından geçen vurgu renginde bir çizgi
+// (başında hoparlör), sesli sayfaların altında kısa açık renkli bir parça. Tıklayınca Sunum ayarları açılır.
+void PageStrip::renderMusicLane(Kdata::WorkspaceStateData* state, const std::vector<ImVec2>& thumbSpans) {
+    if (thumbSpans.empty()) return;
+    Kdata::PagesData& pages = state->pages;
+    const Kdata::PresentationSettings& settings = pages.settings;
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+    const float laneTop = 2.0f + THUMB_HEIGHT + 3.0f;
+    const float left = thumbSpans.front().x;
+    const float right = thumbSpans.back().y;
+    ImGui::SetCursorPos(ImVec2(left, laneTop));
+    ImGui::InvisibleButton("##muzik_seridi", ImVec2(std::max(right - left, 1.0f), MUSIC_LANE));
+    const bool hovered = ImGui::IsItemHovered();
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) pages.settingsOpen = true;
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    const float centerY = (min.y + max.y) * 0.5f;
+
+    const bool hasMusic = !settings.musicPath.empty();
+    Kui::AudioPlayer& player = Kui::AudioPlayer::instance();
+    const bool musicPlaying = hasMusic && ((player.isPlaying(Kui::AudioPlayer::Channel::PREVIEW) &&
+                                            player.currentPath(Kui::AudioPlayer::Channel::PREVIEW) == settings.musicPath) ||
+                                           player.isPlaying(Kui::AudioPlayer::Channel::MUSIC));
+    const float iconSize = 9.0f;
+    const float lineStart = min.x + iconSize + 5.0f;
+    if (hasMusic) {
+        const ImVec4 color = Kui::SircaTheme::withAlpha(palette.accent, hovered ? 1.0f : 0.8f);
+        const float thickness = hovered ? 3.0f : 2.0f;
+        drawList->AddLine(ImVec2(lineStart, centerY), ImVec2(max.x, centerY), Kui::SircaTheme::u32(color), thickness);
+        if (musicPlaying) {
+            // çalarken çizgi boyunca kayan parıltı
+            const float t = static_cast<float>(std::fmod(ImGui::GetTime() * 0.35, 1.0));
+            const float glowX = lineStart + (max.x - lineStart) * t;
+            drawList->AddCircleFilled(ImVec2(glowX, centerY), 3.5f, IM_COL32(255, 255, 255, 220));
+        }
+        Kui::PresentationAudio::drawSpeaker(drawList, ImVec2(min.x + iconSize * 0.5f + 1.0f, centerY), iconSize,
+                                            Kui::SircaTheme::u32(color));
+    } else {
+        // müzik yok: soluk kesikli çizgi
+        const ImU32 faint = Kui::SircaTheme::u32(Kui::SircaTheme::withAlpha(palette.textFaint, hovered ? 0.7f : 0.3f));
+        for (float dash = lineStart; dash < max.x; dash += 8.0f) {
+            drawList->AddLine(ImVec2(dash, centerY), ImVec2(std::min(dash + 4.0f, max.x), centerY), faint, 1.0f);
+        }
+        Kui::PresentationAudio::drawSpeaker(drawList, ImVec2(min.x + iconSize * 0.5f + 1.0f, centerY), iconSize, faint, true);
+    }
+    // Sayfa sesleri: kendi sayfasının altında kısa parça
+    for (int i = 0; i < pages.count() && i < static_cast<int>(thumbSpans.size()); ++i) {
+        if (pages.pages[i].audioPath.empty()) continue;
+        const float a = std::max(min.x + thumbSpans[i].x - left + 4.0f, lineStart);
+        const float b = min.x + thumbSpans[i].y - left - 4.0f;
+        if (b <= a) continue;
+        drawList->AddLine(ImVec2(a, centerY + 3.5f), ImVec2(b, centerY + 3.5f), Kui::SircaTheme::u32(Kui::SircaTheme::withAlpha(palette.text, 0.75f)),
+                          2.0f);
+    }
+
+    if (hovered) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (hasMusic) {
+            ImGui::SetTooltip("Müzik: %s · %%%d%s\nTıkla: Sunum ayarları", Kui::PresentationAudio::fileName(settings.musicPath).c_str(),
+                              static_cast<int>(settings.musicVolume * 100.0f + 0.5f), settings.musicLoop ? " · döngü" : "");
+        } else {
+            ImGui::SetTooltip("Arka plan müziği yok\nTıkla: müzik ve sayfa sesleri (Sunum ayarları)");
+        }
+    }
 }
 
 // Sayfa sesi: ekle / değiştir, dinle, kaldır (gösterimde sayfa açılınca çalar).
