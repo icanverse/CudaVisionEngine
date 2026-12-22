@@ -38,6 +38,10 @@ namespace Kdata {
         bool isSelected;            //[cite: 9]
         bool isModified;            //[cite: 9]
 
+        // Sayfa özeti (kütüphanede süzgeç ve kart rozeti; kaynağı sayfalar.kvlcm, kütüphane dosyasına yazılmaz)
+        bool isPresentation = false;
+        int pageCount = 1;
+
         // Materyaller
         std::string kvlcmDir;       // .kvlcm dosyalarını içeren klasör path[cite: 9]
 

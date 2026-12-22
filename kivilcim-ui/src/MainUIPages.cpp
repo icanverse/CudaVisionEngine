@@ -7,14 +7,17 @@
 
 #include "MainUI.h"
 
+#include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
 #include "Persistence/ProjectStore.h"
+#include "Presentation/PresentationTemplate.h"
 #include "TextureUtility/TextureUtility.h"
 #include "imgui.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 
 namespace {
@@ -460,7 +463,7 @@ int MainUI::addPagesFromImages(const std::vector<std::string>& paths, int insert
     return first;
 }
 
-// Boş sayfa: etkin sayfanın boyutunda, beyaz.
+// Boş sayfa: sunumun slayt boyutunda (ayarlanmadıysa etkin sayfanınkinde), beyaz.
 void MainUI::addBlankPage(int insertAt) {
     Kdata::PagesData& pages = appState.pages;
     insertAt = std::clamp(insertAt, 0, pages.count());
@@ -469,6 +472,10 @@ void MainUI::addBlankPage(int insertAt) {
     page.name = uniquePageName("");
     page.width = appState.project.projectWidth > 0 ? appState.project.projectWidth : DEFAULT_PAGE_WIDTH;
     page.height = appState.project.projectHeight > 0 ? appState.project.projectHeight : DEFAULT_PAGE_HEIGHT;
+    if (pages.settings.slideWidth > 0 && pages.settings.slideHeight > 0) {   // Sunum ayarları › Slayt boyutu
+        page.width = pages.settings.slideWidth;
+        page.height = pages.settings.slideHeight;
+    }
     page.modified = true;
     pages.pages.insert(pages.pages.begin() + insertAt, page);
     if (insertAt <= pages.activeIndex) ++pages.activeIndex;
@@ -1000,3 +1007,89 @@ void MainUI::refreshPageLinks(Kdata::PageData& page) {
     if (linksChanged) Kui::ProjectStore::saveLinks(folder, links);
 }
 
+
+// Şablondan yeni sunum: her şablon sayfası bir sayfa olur (zemin rengi ya da görseli + metin katmanları).
+// Görsel zeminler proje klasörüne kopyalanır; sayfa önizlemeleri hemen üretilir (şerit metinleri gösterir).
+int MainUI::createFromTemplate(const std::string& templateId) {
+    const Kui::PresentationTemplate* source = Kui::PresentationTemplates::find(templateId);
+    if (source == nullptr || source->pages.empty()) {
+        std::cerr << "[Sunum] Sablon bulunamadi: " << templateId << "\n";
+        return -1;
+    }
+
+    Kdata::ProjectData data(0, leftPanel.getNextUntitledName(), "");
+    data.projectWidth = source->width;
+    data.projectHeight = source->height;
+    data.size = {source->width, source->height};
+    data.keepOriginalSize = false;
+    data.bgContentMode = 3;
+    for (int c = 0; c < 3; ++c) data.bgColor[c] = source->pages.front().background[c];
+    data.kvlcmDir = Kui::AppPaths::defaultProjectsDirectory();
+    data.createdAt = static_cast<long long>(std::time(nullptr));
+    data.isPresentation = true;
+    data.pageCount = static_cast<int>(source->pages.size());
+    data.textureID = TextureUtility::createSolidColor(data.bgColor[0], data.bgColor[1], data.bgColor[2]);
+    const int projectId = leftPanel.addProjectToStack(data);
+    Kdata::ProjectData* project = leftPanel.getProjectByID(projectId);
+    if (project == nullptr) return -1;
+
+    Kdata::PagesData pages;
+    pages.presentation = true;
+    for (std::size_t i = 0; i < source->pages.size(); ++i) {
+        const Kui::TemplatePage& templatePage = source->pages[i];
+        Kdata::PageData page;
+        page.id = static_cast<int>(i);
+        page.name = templatePage.name;
+        page.width = source->width;
+        page.height = source->height;
+        std::copy(templatePage.background, templatePage.background + 3, page.bgColor);
+        const std::filesystem::path folder = Kui::ProjectStore::pageFolder(*project, page.id);
+        std::error_code error;
+        std::filesystem::create_directories(folder, error);
+        if (!templatePage.image.empty()) {
+            const std::filesystem::path target = folder / ("sablon_zemin" + templatePage.image.extension().string());
+            std::filesystem::copy_file(templatePage.image, target, std::filesystem::copy_options::overwrite_existing, error);
+            if (!error) page.imagePath = Kui::FileDialogs::toUtf8(target);
+        }
+        if (i == 0) project->imagePath = page.imagePath;
+
+        Kui::PageSnapshot snapshot;
+        snapshot.layers = Kdata::WorkspaceStateData{}.layers;   // yalnızca arka plan
+        int nextId = 1;
+        for (const Kui::TemplateText& text : templatePage.texts) {
+            Kdata::Layer layer;
+            layer.id = nextId++;
+            layer.type = Kdata::LayerType::TEXT;
+            layer.name = text.text.substr(0, std::min<std::size_t>(text.text.size(), 40));
+            layer.text.text = text.text;
+            layer.text.x = text.x;
+            layer.text.y = text.y;
+            layer.text.boxWidth = text.boxWidth;
+            layer.text.style = text.style;
+            snapshot.layers.layers.push_back(layer);
+        }
+        snapshot.layers.nextLayerId = nextId;
+        snapshot.layers.activeLayerIndex = static_cast<int>(snapshot.layers.layers.size()) - 1;
+        Kui::ProjectStore::write(folder, projectForPage(*project, page), snapshot);
+
+        // Şerit önizlemesi: metinler dahil.
+        std::vector<float> composite;
+        int compositeWidth = 0, compositeHeight = 0;
+        Kdata::CropData crop;
+        if (renderStoredPage(*project, page, &snapshot, composite, compositeWidth, compositeHeight, crop)) {
+            std::vector<unsigned char> preview;
+            int previewWidth = 0, previewHeight = 0;
+            downscale(composite, compositeWidth, compositeHeight, THUMBNAIL_SIDE, preview, previewWidth, previewHeight);
+            Kui::ProjectStore::savePreview(folder, preview, previewWidth, previewHeight);
+        }
+        pages.pages.push_back(page);
+    }
+    pages.nextPageId = static_cast<int>(pages.pages.size());
+    pages.activeIndex = 0;
+    if (!Kui::ProjectStore::savePages(*project, pages)) {
+        std::cerr << "[Sunum] Sablon sayfalari yazilamadi\n";
+    }
+    leftPanel.saveWorkspace();
+    std::cout << "[Sunum] Sablondan sunum olusturuldu: " << source->nameTr << " (" << pages.count() << " sayfa)\n";
+    return projectId;
+}

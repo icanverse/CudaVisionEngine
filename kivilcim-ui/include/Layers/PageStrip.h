@@ -23,6 +23,7 @@ private:
     void renderBar(Kdata::WorkspaceStateData* state, float width);
     void renderPopups(Kdata::WorkspaceStateData* state);
     static void renderTransferMenu(Kdata::WorkspaceStateData* state, int pageIndex);
+    static void renderAudioMenu(Kdata::WorkspaceStateData* state, int pageIndex);
     static void toggleFocusMode(Kdata::WorkspaceStateData* state);
 
     int contextIndex = -1;          // sağ tık menüsünün sayfası

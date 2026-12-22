@@ -1,0 +1,24 @@
+KVLCM_SUNUM_SABLONU 1
+AD "Minimal" "Minimal"
+ACIKLAMA "Açık zemin, sade yazı; kapak, içerik, iki sütun ve kapanış" "Light background, plain type; cover, content, two columns and closing"
+BOYUT 1920 1080
+SAYFA "Kapak"
+  ZEMIN 0.97 0.97 0.96
+  METIN "Sunum başlığı" 0.08 0.38 104 renk=0.10,0.10,0.12 hiza=sol kalin
+  METIN "Alt başlık" 0.08 0.55 44 renk=0.40,0.40,0.44 hiza=sol
+SON
+SAYFA "İçerik"
+  ZEMIN 0.97 0.97 0.96
+  METIN "Başlık" 0.08 0.10 68 renk=0.10,0.10,0.12 hiza=sol kalin
+  METIN "Bu alana metninizi yazın. Uzun metinler kutunun içinde satırlara bölünür." 0.08 0.28 44 renk=0.30,0.30,0.34 hiza=sol genislik=0.70 aralik=1.4
+SON
+SAYFA "İki sütun"
+  ZEMIN 0.97 0.97 0.96
+  METIN "Karşılaştırma" 0.08 0.10 68 renk=0.10,0.10,0.12 hiza=sol kalin
+  METIN "Sol sütun\nAçıklama metni" 0.08 0.32 44 renk=0.30,0.30,0.34 hiza=sol genislik=0.38 aralik=1.4
+  METIN "Sağ sütun\nAçıklama metni" 0.54 0.32 44 renk=0.30,0.30,0.34 hiza=sol genislik=0.38 aralik=1.4
+SON
+SAYFA "Kapanış"
+  ZEMIN 0.10 0.10 0.12
+  METIN "Teşekkürler" 0.5 0.42 104 renk=0.97,0.97,0.96 kalin
+SON

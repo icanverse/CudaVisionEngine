@@ -1,0 +1,14 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.sunum_sablonlari
+AD "Sunum şablonları" "Presentation templates"
+ACIKLAMA "Hazır sunum şablonları; içerik paketi örneği (sunum_sablonu)" "Ready-made presentation templates; a content pack example (sunum_sablonu)"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME icerik
+YAYINCI "Kıvılcım"
+
+ICERIK sunum_sablonu bos sablonlar/bos.kvlcm-sunum "Boş" "Blank"
+ICERIK sunum_sablonu koyu sablonlar/koyu.kvlcm-sunum "Koyu" "Dark"
+ICERIK sunum_sablonu minimal sablonlar/minimal.kvlcm-sunum "Minimal" "Minimal"
+ICERIK sunum_sablonu kivilcim sablonlar/kivilcim.kvlcm-sunum "Kıvılcım" "Spark"
+ICERIK sunum_sablonu hikaye sablonlar/hikaye.kvlcm-sunum "Dikey hikâye" "Vertical story"

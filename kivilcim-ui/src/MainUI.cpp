@@ -1,4 +1,5 @@
 #include "MainUI.h"
+#include "Audio/AudioPlayer.h"
 #include "Platform/Resources.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -128,6 +129,12 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
     // Kart, "Ac" butonu veya Enter ile acma istegi
     leftPanel.setOnProjectOpenRequestedCallback([this](int projectId) {
         openProject(projectId);
+    });
+
+    // Kütüphane › Sunumlar › Hazır şablonlar: şablondan yeni sunum açılır.
+    leftPanel.setOnTemplateChosenCallback([this](const std::string& templateId) {
+        const int projectId = createFromTemplate(templateId);
+        if (projectId >= 0) openProject(projectId);
     });
 
     // "Görsel aç": form doldurmadan gorselden proje
@@ -670,6 +677,28 @@ void MainUI::exportImage() {
 
     Kio::DocumentWriter writer(context.format, context.quality, context.keepTransparency,
                                std::max(1, appState.project.resolution));
+    if (allPages && context.format == Kio::ExportFormat::PPTX && pages.presentation) {
+        // Sunum ayarları: müzik, sayfa sesleri, otomatik geçiş, döngü, slayt boyutu.
+        const Kdata::PresentationSettings& settings = pages.settings;
+        Kio::PresentationOptions options;
+        const auto clip = [](const std::string& path, float volume) {
+            Kio::PresentationOptions::Clip result;
+            if (path.empty()) return result;
+            result.pathUtf8 = path;
+            result.volume = volume;
+            result.seconds = Kui::AudioPlayer::durationSeconds(path);
+            return result;
+        };
+        options.music = clip(settings.musicPath, settings.musicVolume);
+        options.musicLoop = settings.musicLoop;
+        for (const int index : order) options.pageAudio.push_back(clip(pages.pages[index].audioPath, pages.pages[index].audioVolume));
+        options.autoAdvance = settings.autoAdvance;
+        options.advanceAfterAudio = settings.advanceAfterAudio;
+        options.loopShow = settings.loopShow;
+        options.slideWidth = settings.slideWidth;
+        options.slideHeight = settings.slideHeight;
+        writer.setPresentation(options);
+    }
     std::string message;
     bool previewOnly = false;
     int written = 0;
@@ -779,6 +808,7 @@ bool MainUI::renderPageComposite(int index, std::vector<float>& composite, int& 
 }
 
 void MainUI::closeWorkspace() {
+    presentationShow.stop(appState);
     // Kaydedilmemis degisiklik varsa calisma alani kapanirken otomatik kaydedilir.
     if (currentMode == AppMode::WORKSPACE && workspaceDirty()) {
         saveWorkspaceProject();
@@ -1024,6 +1054,8 @@ void MainUI::renderPanels() {
 
     // EĞER ÇALIŞMA ALANINDAYSAK, ONU DA ÇİZ
     if (currentMode == AppMode::WORKSPACE) {
+        // Kütüphane kartı: açık belgenin sunum / sayfa bilgisi (Sunuma çevir, sayfa ekle / sil).
+        leftPanel.setPageSummary(documentProject.id, appState.pages.presentation, appState.pages.count());
         // Kisayollar, geri al / yinele, katman islemleri, ardindan ayar + birlestirme
         // (hicbir sey degismediyse render bir sey yapmaz).
         // Çalışma alanı penceresi de dosya bırakmayı kabul eder.
@@ -1034,7 +1066,9 @@ void MainUI::renderPanels() {
         // Sayfa şeridinin önceki karedeki isteği (sayfa değişimi karenin başında).
         handlePageRequest();
         handleDocumentRequest();
-        processWorkspaceInput();
+        // Gösterim: kısayollar, sayfa geçişi, sesler. Gösterimdeyken düzenleme kısayolları kapalı.
+        presentationShow.update(appState, workspaceWindow());
+        if (!presentationShow.active()) processWorkspaceInput();
         workspaceHistory.handleAction(appState, layerStack);
         layerStack.handleAction(appState, adjustmentPipeline);
         clipboardPipeline.handleAction(appState, layerStack, adjustmentPipeline, selectionPipeline);
@@ -1081,6 +1115,7 @@ void MainUI::renderPanels() {
                                 adjustmentPipeline.getProxyWidth(), adjustmentPipeline.getProxyHeight())) {
             exportImage();
         }
+        presentationSettingsDialog.render(appState, workspaceUI.getViewportId());
 
         // Kare sonunda: durum degistiyse ve hicbir oge etkin degilse yeni geri alma adimi.
         // Fiziksel Katman editoru acikken askiya alinir (kendi gecmisi var).
@@ -1100,7 +1135,7 @@ void MainUI::renderPanels() {
             startScreenPhase == StartScreenPhase::HIDDEN ||
             (startScreenPhase == StartScreenPhase::COLLAPSING && startScreenMorph >= NOTCH_APPEAR_AT) ||
             (startScreenPhase == StartScreenPhase::EXPANDING && !notchPanel.hasExited());
-        if (notchVisible && !workspaceClosing) {
+        if (notchVisible && !workspaceClosing && !presentationShow.active()) {
             const NotchPanel::Result notch = notchPanel.render(
                 workspaceUI.getViewportId(), logoTextureId, appState.project, leftPanel.getProjectStack()
             );

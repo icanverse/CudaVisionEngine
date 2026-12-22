@@ -79,6 +79,8 @@ namespace Kui {
         static bool savePages(const Kdata::ProjectData& project, const Kdata::PagesData& pages);
         // Listeyi okur; dosya yoksa projenin kendisinden tek sayfa kurar (eski kayıtlar).
         static void loadPages(const Kdata::ProjectData& project, Kdata::PagesData& pages);
+        // Ses dosyasını projenin sesler/ klasörüne kopyalar; kopyanın yolu (UTF-8). Hata: boş + ileti.
+        static std::string importAudio(const Kdata::ProjectData& project, const std::string& sourceUtf8, std::string& error);
 
         // Sayfa şeridinin küçük resmi (satır 0 alt kenar). Yoksa boş.
         // Bağlantılar (sayfa klasöründe). Boş liste dosyayı kaldırır.

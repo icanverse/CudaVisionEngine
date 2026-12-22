@@ -199,6 +199,12 @@ bool WorkspaceTopPanel::render(
             }
             ImGui::SetItemTooltip(pages.count() <= 1 ? "Belge tek görsel olarak düzenlenir; sayfa şeridi gizlenir."
                                                      : "Önce tek sayfa kalacak şekilde diğer sayfaları silin.");
+            if (ImGui::MenuItem("Sunum ayarları...")) pages.settingsOpen = true;
+            ImGui::SetItemTooltip("Slayt boyutu, arka plan müziği, sayfa sesleri, otomatik geçiş.");
+            if (ImGui::MenuItem("Gösterimi başlat", "F5")) {
+                pages.showRequested = true;
+                pages.showFromCurrent = false;
+            }
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Çalışma alanını kapat", "otomatik kaydedilir")) closeWorkspace = true;

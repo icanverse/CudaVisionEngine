@@ -75,6 +75,7 @@ const char* contentKindName(const std::string& kind) {
     if (kind == "betik") return "Betik";
     if (kind == "materyal") return "Materyal";
     if (kind == "firca") return "Fırça ucu";
+    if (kind == Kplugin::ContentKinds::PRESENTATION_TEMPLATE) return "Sunum şablonu";
     return "İçerik";
 }
 

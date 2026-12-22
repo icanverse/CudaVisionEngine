@@ -63,6 +63,7 @@ target_include_directories(CudaVisionEngine PRIVATE
         "${IMGUI_DIR}"
         "${IMGUI_BACKENDS_DIR}"
         "${IMGUI_DIR}/extras"
+        "${CMAKE_SOURCE_DIR}/third_party/miniaudio"   # sunum sesleri (kamu malı ya da MIT-0)
 )
 
 target_link_libraries(CudaVisionEngine PRIVATE

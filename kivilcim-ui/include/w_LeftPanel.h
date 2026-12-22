@@ -55,12 +55,26 @@ public:
         onQuickOpenRequested = callback;
     }
 
+    // "Hazır şablonlar" kartına tıklandı (şablon kimliği).
+    void setOnTemplateChosenCallback(std::function<void(const std::string&)> callback) {
+        onTemplateChosen = std::move(callback);
+    }
+
+    // Açık belgenin sunum / sayfa bilgisi değişti (kart rozeti ve süzgeç).
+    void setPageSummary(int projectId, bool presentation, int pageCount);
+
 private:
     std::vector<Kdata::ProjectData> projectStack;
     int projectCounter = 1;
 
     std::function<void(int)> onProjectOpenRequested;
     std::function<void()> onQuickOpenRequested;
+    std::function<void(const std::string&)> onTemplateChosen;
+
+    // Kütüphane süzgeci: tüm çalışmalar, yalnızca görseller, yalnızca sunumlar.
+    enum class LibraryFilter { ALL = 0, IMAGES, PRESENTATIONS };
+    LibraryFilter libraryFilter = LibraryFilter::ALL;
+    bool templatesOpen = true;
 
     // --- Kutuphane gorunum durumu ---
     char searchBuffer[128] = {};
@@ -87,6 +101,8 @@ private:
     void renderToolbar();
     bool renderSectionTabs();   // "Kütüphane | Eklentiler"; sekme değişirse true
     void renderGrid();
+    void renderFilter();
+    void renderTemplates();   // "Hazır şablonlar" alt başlığı ve kartları
     void renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight);
     void renderPopups();
 

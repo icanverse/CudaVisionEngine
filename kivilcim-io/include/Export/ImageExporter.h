@@ -59,12 +59,31 @@ namespace Kio {
         [[nodiscard]] static bool supportsTransparency(ExportFormat format);
     };
 
+    // Sunum seçenekleri (yalnızca PPTX): sesler slayta gömülür ve gösterimde kendiliğinden çalar; müzik ilk
+    // slayttan başlar, tüm slaytlarda sürer. Medya nesnesi slaydın dışında durur (görünmez). PowerPoint 2010+.
+    struct PresentationOptions {
+        struct Clip {
+            std::string pathUtf8;       // boş: ses yok
+            float volume = 1.0f;
+            float seconds = 0.0f;       // süre (zamanlama için; 0: bilinmiyor)
+        };
+        Clip music;
+        bool musicLoop = true;
+        std::vector<Clip> pageAudio;    // sayfa sırasıyla
+        float autoAdvance = 0.0f;       // saniye; 0: tıklamayla
+        bool advanceAfterAudio = false; // otomatik geçişte sayfa sesi bitene kadar bekle
+        bool loopShow = false;          // Esc'e kadar döngü
+        int slideWidth = 0;             // slayt oranı; 0: ilk sayfa
+        int slideHeight = 0;
+    };
+
     // Çok sayfalı belge: sayfalar sırayla eklenir (her biri hemen kodlanır, ham görüntü tutulmaz), finish yazar.
     class DocumentWriter {
     public:
         DocumentWriter(ExportFormat format, int quality, bool keepTransparency, int dpi);
         bool addPage(const ImageExporter::Page& page, std::string& error);
         bool finish(const std::string& pathUtf8, std::string& error);
+        void setPresentation(const PresentationOptions& options) { presentation = options; }
         [[nodiscard]] std::size_t pageCount() const { return encoded.size(); }
 
     private:
@@ -76,6 +95,7 @@ namespace Kio {
         std::vector<int> widths;
         std::vector<int> heights;
         std::vector<bool> png;
+        PresentationOptions presentation;
     };
 
 } // namespace Kio

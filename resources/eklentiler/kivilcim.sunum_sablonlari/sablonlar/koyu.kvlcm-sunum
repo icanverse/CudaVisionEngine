@@ -1,0 +1,24 @@
+KVLCM_SUNUM_SABLONU 1
+AD "Koyu" "Dark"
+ACIKLAMA "Koyu zemin; kapak, bölüm, içerik ve kapanış" "Dark background; cover, section, content and closing"
+BOYUT 1920 1080
+SAYFA "Kapak"
+  ZEMIN 0.07 0.075 0.09
+  METIN "Sunum başlığı" 0.5 0.36 112 renk=0.96,0.96,0.98 kalin
+  METIN "Alt başlık ya da sunan kişi" 0.5 0.55 44 renk=0.62,0.64,0.70
+SON
+SAYFA "Bölüm"
+  ZEMIN 0.07 0.075 0.09
+  METIN "01" 0.08 0.30 72 renk=0.98,0.55,0.20 hiza=sol kalin
+  METIN "Bölüm başlığı" 0.08 0.43 96 renk=0.96,0.96,0.98 hiza=sol kalin
+SON
+SAYFA "İçerik"
+  ZEMIN 0.09 0.095 0.11
+  METIN "Başlık" 0.08 0.10 72 renk=0.96,0.96,0.98 hiza=sol kalin
+  METIN "• Birinci madde\n• İkinci madde\n• Üçüncü madde" 0.08 0.30 48 renk=0.80,0.82,0.86 hiza=sol genislik=0.84 aralik=1.5
+SON
+SAYFA "Kapanış"
+  ZEMIN 0.07 0.075 0.09
+  METIN "Teşekkürler" 0.5 0.40 120 renk=0.96,0.96,0.98 kalin
+  METIN "iletisim@ornek.com" 0.5 0.58 40 renk=0.62,0.64,0.70
+SON

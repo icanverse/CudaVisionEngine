@@ -29,6 +29,8 @@
 #include "Tools/NodeGraphEditor.h"
 #include "Dialogs/SaveAsDialog.h"
 #include "Dialogs/ExportDialog.h"
+#include "Presentation/PresentationSettingsDialog.h"
+#include "Presentation/PresentationShow.h"
 #include "Processing/WorkspaceHistory.h"
 #include "Tools/DepthLayerEditor.h"
 #include "Shaders/LiquidShader.cuh"
@@ -115,6 +117,8 @@ private:
     bool renderSourcePage(int projectId, int pageId, std::vector<unsigned char>& rgba, int& width, int& height);
     bool transferPage(const Kdata::TransferRequest& request, std::string& message);
     void refreshPageLinks(Kdata::PageData& page);   // bağlantılı içerik: kaynak yeniyse yenilenir
+    // Sunum şablonundan yeni proje (kütüphanede "Hazır şablonlar"); başarılıysa proje kimliği, değilse -1.
+    int createFromTemplate(const std::string& templateId);
     void showDocumentMessage(const std::string& text, bool error);
     void rememberOpenDocument();
     void loadPageThumbnails();
@@ -157,6 +161,8 @@ private:
     Kui::NodeGraphEditor nodeGraphEditor;
     Kui::SaveAsDialog saveAsDialog;
     Kui::ExportDialog exportDialog;
+    Kui::PresentationSettingsDialog presentationSettingsDialog;
+    Kui::PresentationShow presentationShow;   // tam ekran gösterim ve sunum sesleri
     Kui::DepthLayerEditor depthLayerEditor;
     Kui::WorkspaceHistory workspaceHistory;
 

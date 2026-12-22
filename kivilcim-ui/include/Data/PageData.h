@@ -19,6 +19,10 @@ namespace Kdata {
         int height = 0;
         float bgColor[3] = {1.0f, 1.0f, 1.0f};
 
+        // Sayfa sesi (gösterimde sayfa açılınca çalar). UTF-8 mutlak yol; proje klasöründeyse göreli kaydedilir.
+        std::string audioPath;
+        float audioVolume = 1.0f;
+
         ViewportData viewport;          // sayfaya dönünce görünüm korunur (kayda girmez)
         unsigned int thumbnail = 0;     // küçük resim dokusu (satır 0 alt kenar); sahibi MainUI
         int thumbWidth = 0;
@@ -57,6 +61,21 @@ namespace Kdata {
         bool messageError = false;
     };
 
+    // Sunumun genel ayarları (Dosya › Sunum ayarları). sayfalar.kvlcm'de saklanır.
+    struct PresentationSettings {
+        std::string musicPath;          // tüm sunum boyunca çalan arka plan müziği (boş: yok)
+        float musicVolume = 0.6f;
+        bool musicLoop = true;
+        bool duckMusic = true;          // sayfa sesi çalarken müzik kısılır
+        float autoAdvance = 0.0f;       // gösterimde saniye; 0: elle (ok tuşları / tıklama)
+        bool loopShow = false;          // son sayfadan sonra başa dön
+        bool advanceAfterAudio = false; // otomatik ilerlemede sayfa sesinin bitmesini bekle
+        int slideWidth = 0;             // yeni boş sayfa ve PPTX slayt boyutu; 0: ilk sayfanınki
+        int slideHeight = 0;
+
+        bool operator==(const PresentationSettings&) const = default;
+    };
+
     struct PagesData {
         // Sunum: sayfa şeridi, sayfa sayacı ve ızgara görünür. Kapalıyken belge tek görseldir
         // (Hoş geldin › "Sunum olarak aç" ya da Dosya › "Sunuma çevir" ile açılır).
@@ -65,6 +84,11 @@ namespace Kdata {
         int activeIndex = 0;
         int nextPageId = 1;
         bool structureModified = false; // ekle / sil / taşı / ad değişti (kaydedilmedi)
+        PresentationSettings settings;
+        bool settingsOpen = false;      // Sunum ayarları penceresi (kayda girmez)
+        bool showRequested = false;     // gösterimi başlat (F5 / bar); MainUI karşılar
+        bool showFromCurrent = false;   // showRequested: etkin sayfadan (değilse baştan)
+        bool showing = false;           // tam ekran gösterim sürüyor (paneller gizli)
 
         // Görünüm (kayda girmez)
         bool stripOpen = true;          // alttaki sayfa şeridi

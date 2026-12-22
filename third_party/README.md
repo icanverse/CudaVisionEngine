@@ -7,6 +7,7 @@ Depoya dahil edilen dis kaynak kodlar.
 | `stb/stb_image.h` | https://github.com/nothings/stb | v2.30 | Public domain ya da MIT (dosyanin sonunda) |
 | `stb/stb_image_write.h` | https://github.com/nothings/stb | v1.16 | Public domain ya da MIT (dosyanin sonunda) |
 | `stb/stb_image_resize.h` | https://github.com/nothings/stb | v0.97 | Public domain ya da MIT (dosyanin sonunda) |
+| `miniaudio/miniaudio.h` | https://github.com/mackron/miniaudio (etiket 0.11.26, SHA256 6b376c7f...3c9c3e0e) | v0.11.26 | Public domain ya da MIT-0 (dosyanin sonunda) |
 
 ## Derleme sirasinda indirilenler (depoda degil)
 

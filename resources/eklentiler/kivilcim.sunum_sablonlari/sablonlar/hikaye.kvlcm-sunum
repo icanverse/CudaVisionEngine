@@ -1,0 +1,17 @@
+KVLCM_SUNUM_SABLONU 1
+AD "Dikey hikâye" "Vertical story"
+ACIKLAMA "1080 × 1920 dikey sayfalar (sosyal medya hikâyesi)" "1080 × 1920 vertical pages (social media story)"
+BOYUT 1080 1920
+SAYFA "Giriş"
+  ZEMIN 0.12 0.10 0.22
+  METIN "Başlık" 0.5 0.40 120 renk=1,1,1 kalin
+  METIN "Kaydırın" 0.5 0.86 40 renk=0.75,0.72,0.90
+SON
+SAYFA "Hikâye"
+  ZEMIN 0.95 0.93 0.98
+  METIN "Bir cümleyle anlatın" 0.5 0.42 80 renk=0.12,0.10,0.22 kalin genislik=0.84
+SON
+SAYFA "Son"
+  ZEMIN 0.12 0.10 0.22
+  METIN "@hesap" 0.5 0.46 72 renk=1,1,1 kalin
+SON

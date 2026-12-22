@@ -13,12 +13,15 @@
 #include <iostream>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "w_RightPanel.h"
 #include "w_TopPanel.h"
 
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
+#include "Persistence/ProjectStore.h"
+#include "Presentation/PresentationTemplate.h"
 #include "Persistence/ThumbnailCache.h"
 #include "Plugins/PluginManagerView.h"
 #include "TextureUtility/TextureUtility.h"
@@ -377,16 +380,23 @@ void LeftPanel::renderToolbar() {
         return;
     }
     ImGui::TextColored(pal().textMuted, "%d proje", showTrash ? trashCount() : libraryCount);
+    if (!showTrash) {
+        ImGui::SameLine(0.0f, 16.0f);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 4.0f);
+        renderFilter();
+    }
 
     // Sag tarafa yaslanan kontroller
-    const float searchWidth = 220.0f;
     const float sortWidth = 140.0f;
     const float iconButtonWidth = ACTION_ICON_SIZE + ImGui::GetStyle().FramePadding.x * 2.0f;
     const float spacing = 8.0f;
-    const float controlsWidth = searchWidth + sortWidth + iconButtonWidth * 2.0f + spacing * 3.0f;
 
     ImGui::SameLine();
     const float available = ImGui::GetContentRegionAvail().x;
+    // Arama kutusu kalan alana göre daralır (süzgeç düğmeleriyle dar pencerede taşmasın).
+    const float fixedWidth = sortWidth + iconButtonWidth * 2.0f + spacing * 3.0f;
+    const float searchWidth = std::clamp(available - fixedWidth - 12.0f, 90.0f, 220.0f);
+    const float controlsWidth = searchWidth + fixedWidth;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, available - controlsWidth));
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f);
 
@@ -428,12 +438,23 @@ void LeftPanel::renderToolbar() {
 
 void LeftPanel::renderGrid() {
     const std::vector<int> indices = visibleProjectIndices();
+    const bool presentations = !showTrash && libraryFilter == LibraryFilter::PRESENTATIONS;
+    if (presentations) {
+        renderTemplates();
+        ImGui::Dummy(ImVec2(0.0f, 6.0f));
+        SircaTheme::pushFont(FontRole::MEDIUM);
+        ImGui::TextColored(pal().textMuted, "Sunumlarım");
+        SircaTheme::popFont();
+        ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    }
 
     if (indices.empty()) {
         const char* message = showTrash
             ? "Çöp kutusu boş."
             : (searchBuffer[0] != '\0' || showFavoritesOnly)
                 ? "Filtreyle eşleşen proje yok."
+                : presentations ? "Henüz sunum yok. Yukarıdaki şablonlardan biriyle başlayabilirsin."
+                : libraryFilter == LibraryFilter::IMAGES ? "Henüz görsel çalışma yok."
                 : "Kütüphane boş. Sağdaki alandan ilk projeni oluştur.";
         ImGui::Dummy(ImVec2(0.0f, 24.0f));
         ImGui::TextColored(pal().textMuted, "%s", message);
@@ -492,6 +513,21 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
     }
 
     drawThumbnail(drawList, project, tileMin, tileMax);
+
+    // Sunum rozeti: sol üstte sayfa simgesi ve sayfa sayısı.
+    if (project.isPresentation) {
+        char pages[16];
+        std::snprintf(pages, sizeof(pages), "%d", project.pageCount);
+        SircaTheme::pushFont(FontRole::SMALL);
+        const ImVec2 textSize = ImGui::CalcTextSize(pages);
+        const ImVec2 badgeMin(tileMin.x + 8.0f, tileMin.y + 8.0f);
+        const ImVec2 badgeMax(badgeMin.x + 26.0f + textSize.x, badgeMin.y + 20.0f);
+        drawList->AddRectFilled(badgeMin, badgeMax, IM_COL32(0, 0, 0, 150), 10.0f);
+        ToolboxUI::drawIcon(drawList, Icon::Layers, ImVec2(badgeMin.x + 5.0f, badgeMin.y + 3.0f),
+                            ImVec2(badgeMin.x + 19.0f, badgeMin.y + 17.0f), IM_COL32(255, 255, 255, 230));
+        drawList->AddText(ImVec2(badgeMin.x + 21.0f, badgeMin.y + (20.0f - textSize.y) * 0.5f), IM_COL32(255, 255, 255, 230), pages);
+        SircaTheme::popFont();
+    }
 
     if (project.isFavorite && hoverAmount < 0.5f) {
         ToolboxUI::drawIcon(drawList, Icon::Star,
@@ -603,7 +639,8 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
 
     const std::string meta = showTrash
         ? sizeLabel(project) + "  ·  silindi " + formatRelativeTime(project.trashedAt)
-        : sizeLabel(project) + "  ·  " + formatRelativeTime(activityTime(project));
+        : (project.isPresentation ? std::to_string(project.pageCount) + " sayfa  ·  " : sizeLabel(project) + "  ·  ") +
+              formatRelativeTime(activityTime(project));
     SircaTheme::pushFont(FontRole::SMALL);
     ImGui::TextColored(pal().textMuted, "%s", ellipsize(meta, tileWidth).c_str());
     SircaTheme::popFont();
@@ -717,6 +754,8 @@ std::vector<int> LeftPanel::visibleProjectIndices() const {
         const auto& project = projectStack[i];
         if (project.isTrashed != showTrash) continue;
         if (!showTrash && showFavoritesOnly && !project.isFavorite) continue;
+        if (!showTrash && libraryFilter == LibraryFilter::IMAGES && project.isPresentation) continue;
+        if (!showTrash && libraryFilter == LibraryFilter::PRESENTATIONS && !project.isPresentation) continue;
         if (!query.empty() && toLowerAscii(project.name).find(query) == std::string::npos) continue;
         indices.push_back(static_cast<int>(i));
     }
@@ -905,8 +944,109 @@ void LeftPanel::loadWorkspace() {
                 project.bgColor[0], project.bgColor[1], project.bgColor[2]
             );
         }
+        // Sayfa özeti sayfalar.kvlcm'den (kütüphane dosyası bunu taşımaz).
+        Kdata::PagesData pages;
+        Kui::ProjectStore::loadPages(project, pages);
+        project.isPresentation = pages.presentation;
+        project.pageCount = pages.count();
         addProjectToStack(project);
     }
+}
+
+void LeftPanel::setPageSummary(int projectId, bool presentation, int pageCount) {
+    if (Kdata::ProjectData* project = getProjectByID(projectId)) {
+        project->isPresentation = presentation;
+        project->pageCount = std::max(1, pageCount);
+    }
+}
+
+// "Tümü | Görseller | Sunumlar": bitişik, yuvarlak köşeli seçim düğmeleri.
+void LeftPanel::renderFilter() {
+    static const char* LABELS[] = {"Tümü", "Görseller", "Sunumlar"};
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f, 4.0f));
+    for (int i = 0; i < 3; ++i) {
+        const bool active = static_cast<int>(libraryFilter) == i;
+        ImGui::PushStyleColor(ImGuiCol_Button, active ? pal().accent : SircaTheme::withAlpha(pal().text, 0.06f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? pal().accentHover : SircaTheme::withAlpha(pal().text, 0.12f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, active ? pal().accentActive : SircaTheme::withAlpha(pal().text, 0.18f));
+        ImGui::PushStyleColor(ImGuiCol_Text, active ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : pal().textMuted);
+        const std::string label = std::string(LABELS[i]) + "##LibraryFilter";
+        if (i > 0) ImGui::SameLine();
+        if (ImGui::Button(label.c_str())) libraryFilter = static_cast<LibraryFilter>(i);
+        ImGui::PopStyleColor(4);
+    }
+    ImGui::PopStyleVar(3);
+}
+
+// Sunumlar süzgecinde: kurulu eklentilerin şablonları; tıklayınca şablondan yeni sunum.
+void LeftPanel::renderTemplates() {
+    const std::vector<Kui::PresentationTemplate>& templates = Kui::PresentationTemplates::available();
+    SircaTheme::pushFont(FontRole::MEDIUM);
+    const char* title = "Hazır şablonlar";
+    const ImVec2 titleSize = ImGui::CalcTextSize(title);
+    const ImVec2 titlePosition = ImGui::GetCursorScreenPos();
+    if (ImGui::InvisibleButton("##TemplatesToggle", ImVec2(titleSize.x + 22.0f, titleSize.y))) templatesOpen = !templatesOpen;
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    ImGui::RenderArrow(drawList, ImVec2(titlePosition.x, titlePosition.y + titleSize.y * 0.15f), col(pal().textMuted),
+                       templatesOpen ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+    drawList->AddText(ImVec2(titlePosition.x + 18.0f, titlePosition.y), col(hovered ? pal().text : pal().textMuted), title);
+    SircaTheme::popFont();
+    ImGui::SameLine(0.0f, 10.0f);
+    SircaTheme::pushFont(FontRole::SMALL);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+    ImGui::TextColored(pal().textFaint, "%d şablon · eklentilerden", static_cast<int>(templates.size()));
+    SircaTheme::popFont();
+    if (!templatesOpen) return;
+
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    if (templates.empty()) {
+        ImGui::TextColored(pal().textMuted, "Kurulu şablon yok. Şablonlar eklentilerle gelir (içerik türü sunum_sablonu).");
+        return;
+    }
+
+    constexpr float CARD_HEIGHT = 92.0f;
+    constexpr float CARD_GAP = 12.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f);
+    ImGui::BeginChild("##TemplateRow", ImVec2(0.0f, CARD_HEIGHT + 44.0f), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0.0f) {
+        ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * 60.0f);
+    }
+    ImDrawList* rowDraw = ImGui::GetWindowDrawList();
+    for (std::size_t i = 0; i < templates.size(); ++i) {
+        const Kui::PresentationTemplate& entry = templates[i];
+        const float aspect = static_cast<float>(entry.width) / static_cast<float>(std::max(1, entry.height));
+        const float cardWidth = std::clamp(CARD_HEIGHT * aspect, 60.0f, 220.0f);
+        if (i > 0) ImGui::SameLine(0.0f, CARD_GAP);
+        ImGui::BeginGroup();
+        ImGui::PushID(static_cast<int>(i));
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 max(min.x + cardWidth, min.y + CARD_HEIGHT);
+        const bool clicked = ImGui::InvisibleButton("##Template", ImVec2(cardWidth, CARD_HEIGHT));
+        const bool cardHovered = ImGui::IsItemHovered();
+        Kui::PresentationTemplates::drawMiniature(rowDraw, entry, entry.pages.front(), min, max);
+        rowDraw->AddRect(ImVec2(min.x - 1.0f, min.y - 1.0f), ImVec2(max.x + 1.0f, max.y + 1.0f),
+                         col(cardHovered ? pal().accent : SircaTheme::withAlpha(pal().text, 0.12f)), 5.0f, 0,
+                         cardHovered ? 1.5f : 1.0f);
+        if (cardHovered) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ImGui::SetTooltip("%s\n%d sayfa · %d × %d%s%s", entry.nameTr.c_str(), static_cast<int>(entry.pages.size()),
+                              entry.width, entry.height, entry.descriptionTr.empty() ? "" : "\n",
+                              entry.descriptionTr.c_str());
+        }
+        if (clicked && onTemplateChosen) onTemplateChosen(entry.id);
+        SircaTheme::pushFont(FontRole::SMALL);
+        ImGui::TextUnformatted(ellipsize(entry.nameTr, cardWidth).c_str());
+        ImGui::TextColored(pal().textFaint, "%d sayfa", static_cast<int>(entry.pages.size()));
+        SircaTheme::popFont();
+        ImGui::PopID();
+        ImGui::EndGroup();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
 }
 
 void LeftPanel::saveWorkspace() {

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <cstdio>
@@ -364,6 +365,25 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     std::cout << "[ProjectStore] Yuklendi: " << layers.layers.size() << " katman\n";
 }
 
+namespace {
+
+// Proje klasörünün içindeki yollar göreli yazılır (ör. sesler/muzik.mp3); dışındakiler mutlak.
+std::string storedPath(const std::filesystem::path& root, const std::string& pathUtf8) {
+    std::error_code error;
+    const std::filesystem::path path = FileDialogs::fromUtf8(pathUtf8);
+    const std::filesystem::path relative = std::filesystem::relative(path, root, error);
+    if (error || relative.empty() || relative.native().rfind(L"..", 0) == 0) return pathUtf8;
+    return FileDialogs::toUtf8(relative.generic_wstring());
+}
+
+std::string resolvedPath(const std::filesystem::path& root, const std::string& storedUtf8) {
+    const std::filesystem::path path = FileDialogs::fromUtf8(storedUtf8);
+    if (path.is_absolute()) return storedUtf8;
+    return FileDialogs::toUtf8(root / path);
+}
+
+}  // namespace
+
 bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::PagesData& pages) {
     const std::filesystem::path root = projectFolder(project);
     std::error_code error;
@@ -379,11 +399,28 @@ bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::Pag
         file << "SONRAKI " << pages.nextPageId << "\n";
         file << "ETKIN " << std::max(0, pages.activeIndex) << "\n";
         file << "SUNUM " << (pages.presentation ? 1 : 0) << "\n";
+        const Kdata::PresentationSettings& settings = pages.settings;
+        char number[64];
+        if (!settings.musicPath.empty()) {
+            std::snprintf(number, sizeof(number), "%.3f", settings.musicVolume);
+            file << "MUZIK " << quote(storedPath(root, settings.musicPath)) << " " << number << " "
+                 << (settings.musicLoop ? 1 : 0) << " " << (settings.duckMusic ? 1 : 0) << "\n";
+        }
+        std::snprintf(number, sizeof(number), "%.2f", settings.autoAdvance);
+        file << "GOSTERIM " << number << " " << (settings.loopShow ? 1 : 0) << " " << (settings.advanceAfterAudio ? 1 : 0) << "\n";
+        if (settings.slideWidth > 0 && settings.slideHeight > 0) {
+            file << "SLAYT " << settings.slideWidth << " " << settings.slideHeight << "\n";
+        }
         char color[64];
         for (const Kdata::PageData& page : pages.pages) {
             std::snprintf(color, sizeof(color), "%.4f %.4f %.4f", page.bgColor[0], page.bgColor[1], page.bgColor[2]);
             file << "SAYFA " << page.id << " " << page.width << " " << page.height << " " << color << " "
                  << quote(page.name) << " " << quote(page.imagePath) << "\n";
+        }
+        for (const Kdata::PageData& page : pages.pages) {
+            if (page.audioPath.empty()) continue;
+            std::snprintf(number, sizeof(number), "%.3f", page.audioVolume);
+            file << "SES " << page.id << " " << quote(storedPath(root, page.audioPath)) << " " << number << "\n";
         }
         if (!file) return false;
     }
@@ -412,6 +449,13 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
     pages.nextPageId = 1;
     pages.structureModified = false;
     pages.presentation = false;
+    pages.settings = Kdata::PresentationSettings{};
+    struct AudioLine {
+        int pageId;
+        std::string path;
+        float volume;
+    };
+    std::vector<AudioLine> audioLines;   // SES satırları sayfa satırlarından sonra gelir
 
     std::ifstream file(projectFolder(project) / PAGES_FILE, std::ios::binary);
     std::string line;
@@ -428,6 +472,22 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
                         pages.activeIndex = std::stoi(words[1]);
                     } else if (words[0] == "SUNUM" && words.size() >= 2) {
                         pages.presentation = std::stoi(words[1]) != 0;
+                    } else if (words[0] == "MUZIK" && words.size() >= 2) {
+                        Kdata::PresentationSettings& settings = pages.settings;
+                        settings.musicPath = resolvedPath(projectFolder(project), words[1]);
+                        if (words.size() >= 3) settings.musicVolume = std::clamp(std::stof(words[2]), 0.0f, 1.0f);
+                        if (words.size() >= 4) settings.musicLoop = std::stoi(words[3]) != 0;
+                        if (words.size() >= 5) settings.duckMusic = std::stoi(words[4]) != 0;
+                    } else if (words[0] == "GOSTERIM" && words.size() >= 3) {
+                        pages.settings.autoAdvance = std::max(0.0f, std::stof(words[1]));
+                        pages.settings.loopShow = std::stoi(words[2]) != 0;
+                        if (words.size() >= 4) pages.settings.advanceAfterAudio = std::stoi(words[3]) != 0;
+                    } else if (words[0] == "SLAYT" && words.size() >= 3) {
+                        pages.settings.slideWidth = std::stoi(words[1]);
+                        pages.settings.slideHeight = std::stoi(words[2]);
+                    } else if (words[0] == "SES" && words.size() >= 3) {
+                        audioLines.push_back({std::stoi(words[1]), resolvedPath(projectFolder(project), words[2]),
+                                              words.size() >= 4 ? std::clamp(std::stof(words[3]), 0.0f, 1.0f) : 1.0f});
                     } else if (words[0] == "SAYFA" && words.size() >= 9) {
                         Kdata::PageData page;
                         page.id = std::stoi(words[1]);
@@ -462,6 +522,58 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
     for (const Kdata::PageData& page : pages.pages) pages.nextPageId = std::max(pages.nextPageId, page.id + 1);
     if (!pages.valid(pages.activeIndex)) pages.activeIndex = 0;
     if (pages.count() > 1) pages.presentation = true;   // SUNUM satırı olmayan çok sayfalı kayıtlar
+    for (const AudioLine& line : audioLines) {
+        for (Kdata::PageData& page : pages.pages) {
+            if (page.id != line.pageId) continue;
+            page.audioPath = line.path;
+            page.audioVolume = line.volume;
+        }
+    }
+}
+
+namespace {
+bool sameFileContent(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code error;
+    if (std::filesystem::file_size(a, error) != std::filesystem::file_size(b, error) || error) return false;
+    std::ifstream first(a, std::ios::binary), second(b, std::ios::binary);
+    char bufferA[65536], bufferB[65536];
+    while (first && second) {
+        first.read(bufferA, sizeof(bufferA));
+        second.read(bufferB, sizeof(bufferB));
+        if (first.gcount() != second.gcount() || std::memcmp(bufferA, bufferB, static_cast<std::size_t>(first.gcount())) != 0) return false;
+    }
+    return true;
+}
+}  // namespace
+
+// Sunum sesleri proje klasörünün sesler/ alt klasörüne kopyalanır (proje taşınınca da çalsın).
+std::string ProjectStore::importAudio(const Kdata::ProjectData& project, const std::string& sourceUtf8, std::string& error) {
+    const std::filesystem::path source = FileDialogs::fromUtf8(sourceUtf8);
+    const std::filesystem::path folder = projectFolder(project) / "sesler";
+    std::error_code code;
+    std::filesystem::create_directories(folder, code);
+    if (code) {
+        error = "Ses klasörü oluşturulamadı.";
+        return {};
+    }
+    // Zaten proje klasöründeyse kopyalanmaz.
+    const std::filesystem::path canonicalSource = std::filesystem::weakly_canonical(source, code);
+    const std::filesystem::path canonicalFolder = std::filesystem::weakly_canonical(folder, code);
+    if (canonicalSource.parent_path() == canonicalFolder) return FileDialogs::toUtf8(canonicalSource);
+
+    const std::wstring stem = source.stem().wstring();
+    const std::wstring extension = source.extension().wstring();
+    std::filesystem::path target = folder / source.filename();
+    for (int n = 2; std::filesystem::exists(target, code) && n < 1000; ++n) {
+        if (sameFileContent(source, target)) return FileDialogs::toUtf8(target);   // aynı ses zaten kopyalanmış
+        target = folder / (stem + L"_" + std::to_wstring(n) + extension);
+    }
+    std::filesystem::copy_file(source, target, code);
+    if (code) {
+        error = "Ses dosyası kopyalanamadı: " + code.message();
+        return {};
+    }
+    return FileDialogs::toUtf8(target);
 }
 
 // ---------------------------------------------------------------- bağlantılar

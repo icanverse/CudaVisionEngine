@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
+#include "Presentation/PresentationShow.h"
 #include <GLFW/glfw3.h>
 
 #include <iostream>
@@ -24,6 +25,19 @@ namespace {
 
         workspaceViewport->Pos = actualWindowPosition;
         ImGui::SetWindowPos(actualWindowPosition, ImGuiCond_Always);
+    }
+
+    // Pencere kare ortasında glfwSetWindowSize ile boyutlanınca (gösterime giriş / çıkış) olay eşzamanlı gelir
+    // ve ImGui isteği kare sonunda işlemeden siler; ImGui penceresi eski boyutta kalır. Boyut GLFW'den alınır.
+    void synchronizeWorkspaceSize(GLFWwindow* workspaceWindow, ImGuiViewport* workspaceViewport) {
+        if (workspaceWindow == nullptr || workspaceViewport == nullptr) return;
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(workspaceWindow, &width, &height);
+        if (width <= 0 || height <= 0) return;
+        const ImVec2 size(static_cast<float>(width), static_cast<float>(height));
+        workspaceViewport->Size = size;
+        ImGui::SetWindowSize(size, ImGuiCond_Always);
     }
 
 } // namespace
@@ -66,6 +80,12 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
             ? static_cast<GLFWwindow*>(workspaceViewport->PlatformHandle) : nullptr;
 
         synchronizeWorkspaceViewport(workspaceWindow, workspaceViewport);
+        // Gösterimde ve bittikten sonraki birkaç karede boyut da eşitlenir.
+        if (state->pages.showing) sizeSyncFrames = 4;
+        if (sizeSyncFrames > 0) {
+            synchronizeWorkspaceSize(workspaceWindow, workspaceViewport);
+            if (!state->pages.showing) --sizeSyncFrames;
+        }
 
         const ImVec2 windowMin = ImGui::GetWindowPos();
         const ImVec2 windowMax(windowMin.x + ImGui::GetWindowSize().x, windowMin.y + ImGui::GetWindowSize().y);
@@ -77,6 +97,20 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         );
 
         const float workspaceWidth = ImGui::GetWindowSize().x;
+
+        // Tam ekran gösterim: paneller yerine yalnızca sayfa.
+        if (state->pages.showing && workspaceViewport != nullptr) {
+            // Pencere monitörü kaplar; ImGui penceresi platform penceresine (viewport) uydurulur
+            // (boyutu bir kare gecikebilir, bu yüzden çizim viewport alanına ve ön plan listesine yapılır).
+            const ImVec2 showMin = workspaceViewport->Pos;
+            const ImVec2 showMax(showMin.x + workspaceViewport->Size.x, showMin.y + workspaceViewport->Size.y);
+            const unsigned int texture = state->project.proxyID != 0 ? state->project.proxyID : state->project.textureID;
+            Kui::PresentationShow::draw(*state, texture, showMin, showMax, ImGui::GetForegroundDrawList(workspaceViewport));
+            ImGui::End();
+            ImGui::PopStyleVar(3);
+            ImGui::PopStyleColor();
+            return;
+        }
 
         closeWorkspace = workspaceTopPanel.render(state, workspaceWindow, workspaceWidth, 0);
 

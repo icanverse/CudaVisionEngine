@@ -3,6 +3,8 @@
 #include "CanvasPanel.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
+#include "Audio/AudioPlayer.h"
+#include "Presentation/PresentationAudio.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,6 +64,12 @@ void drawThumbnail(ImDrawList* drawList, const Kdata::WorkspaceStateData& state,
     const ImVec2 badgeMax(badgeMin.x + size.x + 8.0f, max.y - 3.0f);
     drawList->AddRectFilled(badgeMin, badgeMax, IM_COL32(0, 0, 0, 150), 4.0f);
     drawList->AddText(ImVec2(badgeMin.x + 4.0f, badgeMin.y + 1.0f), IM_COL32(255, 255, 255, 235), number);
+    if (!state.pages.pages[index].audioPath.empty()) {
+        // sesli sayfa: sol üstte hoparlör
+        const ImVec2 iconMin(min.x + 3.0f, min.y + 3.0f);
+        drawList->AddRectFilled(iconMin, ImVec2(iconMin.x + 18.0f, iconMin.y + 16.0f), IM_COL32(0, 0, 0, 150), 4.0f);
+        Kui::PresentationAudio::drawSpeaker(drawList, ImVec2(iconMin.x + 9.5f, iconMin.y + 8.0f), 11.0f, IM_COL32(255, 255, 255, 235));
+    }
     if (state.pages.pages[index].modified || (active && state.history.canUndo)) {
         // kaydedilmemiş değişiklik noktası
         drawList->AddCircleFilled(ImVec2(max.x - 7.0f, min.y + 7.0f), 3.0f, Kui::SircaTheme::u32(palette.accent));
@@ -236,6 +244,8 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
                     pages.ask(Kdata::PageRequest::MOVE_PAGE, contextIndex, contextIndex + 1);
                 }
                 ImGui::Separator();
+                renderAudioMenu(state, contextIndex);
+                ImGui::Separator();
                 renderTransferMenu(state, contextIndex);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Sil...", nullptr, false, pages.count() > 1)) openRemove = true;
@@ -245,6 +255,38 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
+}
+
+// Sayfa sesi: ekle / değiştir, dinle, kaldır (gösterimde sayfa açılınca çalar).
+void PageStrip::renderAudioMenu(Kdata::WorkspaceStateData* state, int pageIndex) {
+    Kdata::PagesData& pages = state->pages;
+    Kdata::PageData& page = pages.pages[pageIndex];
+    Kui::AudioPlayer& player = Kui::AudioPlayer::instance();
+    if (ImGui::MenuItem(page.audioPath.empty() ? "Ses ekle..." : "Sesi değiştir...")) {
+        std::string error;
+        const std::string imported = Kui::PresentationAudio::pickAndImport(state->project, "Sayfa sesi seç", error);
+        if (!imported.empty()) {
+            page.audioPath = imported;
+            pages.structureModified = true;
+        } else if (!error.empty()) {
+            state->documents.message = error;
+            state->documents.messageError = true;
+            state->documents.messageUntil = ImGui::GetTime() + 4.0;
+        }
+    }
+    if (!page.audioPath.empty()) {
+        const bool playing = player.isPlaying(Kui::AudioPlayer::Channel::PREVIEW) &&
+                             player.currentPath(Kui::AudioPlayer::Channel::PREVIEW) == page.audioPath;
+        if (ImGui::MenuItem(playing ? "Sesi durdur" : "Sesi dinle", Kui::PresentationAudio::fileName(page.audioPath).c_str())) {
+            if (playing) player.stop(Kui::AudioPlayer::Channel::PREVIEW);
+            else player.play(Kui::AudioPlayer::Channel::PREVIEW, page.audioPath, page.audioVolume, false);
+        }
+        if (ImGui::MenuItem("Sesi kaldır")) {
+            if (playing) player.stop(Kui::AudioPlayer::Channel::PREVIEW);
+            page.audioPath.clear();
+            pages.structureModified = true;
+        }
+    }
 }
 
 void PageStrip::renderBar(Kdata::WorkspaceStateData* state, float width) {
@@ -277,6 +319,15 @@ void PageStrip::renderBar(Kdata::WorkspaceStateData* state, float width) {
     if (pages.presentation) {
     place(buttonSide, buttonY);
     if (smallIconButton("##izgara", Icon::Grid, "Tüm sayfalar", pages.gridView)) pages.gridView = !pages.gridView;
+    place(buttonSide, buttonY);
+    if (smallIconButton("##sunum_ayarlari", Icon::Settings, "Sunum ayarları: slayt boyutu, müzik, sayfa sesleri", pages.settingsOpen)) {
+        pages.settingsOpen = true;
+    }
+    place(buttonSide, buttonY);
+    if (smallIconButton("##gosterim", Icon::Play, "Gösterimi bu sayfadan başlat (F5: baştan)")) {
+        pages.showRequested = true;
+        pages.showFromCurrent = true;
+    }
 
     char counter[32];
     std::snprintf(counter, sizeof(counter), "%d / %d", pages.activeIndex + 1, pages.count());

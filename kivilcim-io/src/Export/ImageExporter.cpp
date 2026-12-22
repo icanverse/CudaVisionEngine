@@ -6,6 +6,8 @@
 #include "stb_image_write.h"
 
 #include <algorithm>
+#include <cctype>
+#include <iterator>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -296,10 +298,104 @@ std::string themeXml() {
            "</a:fmtScheme></a:themeElements></a:theme>";
 }
 
-// PowerPoint sunumu: slayt boyutu ilk sayfadan; her sayfa bir slayt, görüntü slayta oranıyla sığar.
-std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int dpi) {
+// Sunuma gömülecek ses dosyası (aynı dosya bir kez gömülür).
+struct MediaFile {
+    std::string name;     // media1.mp3
+    std::vector<unsigned char> bytes;
+};
+
+// Bir slayttaki ses: medya dosyası, düzey, süre; müzik tüm slaytlarda sürer.
+struct SlideAudio {
+    int media = -1;
+    float volume = 1.0f;
+    float seconds = 0.0f;
+    bool music = false;
+    bool loop = false;
+};
+
+std::string officeRelationship(const std::string& id, const char* typeUrl, const std::string& target) {
+    return "<Relationship Id=\"" + id + "\" Type=\"" + typeUrl + "\" Target=\"" + target + "\"/>";
+}
+
+// Slayt dışında duran medya nesnesinin küçük gri kare afişi (PowerPoint nesne için görüntü ister).
+std::vector<unsigned char> posterPng() {
+    std::vector<unsigned char> pixels(16 * 16 * 4);
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = 128;
+        pixels[i + 3] = 255;
+    }
+    std::vector<unsigned char> bytes;
+    stbi_write_png_to_func(appendBytes, &bytes, 16, 16, 4, pixels.data(), 16 * 4);
+    return bytes;
+}
+
+// Ses nesnesi ve gösterimde kendiliğinden çalma zamanlaması (PowerPoint'in "Otomatik başlat" / "Slaytlar
+// boyunca çal" çıktısıyla aynı yapı).
+std::string audioPicture(int spid, int index, const std::string& off, const std::string& ext) {
+    const std::string k = std::to_string(index);
+    return "<p:pic><p:nvPicPr><p:cNvPr id=\"" + std::to_string(spid) + "\" name=\"Ses " + k +
+           "\"><a:hlinkClick r:id=\"\" action=\"ppaction://media\"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr>"
+           "<p:nvPr><a:audioFile r:link=\"rIdA" + k + "\"/><p:extLst><p:ext uri=\"{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}\">"
+           "<p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"rIdM" + k +
+           "\"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>"
+           "<p:blipFill><a:blip r:embed=\"rIdP\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>"
+           "<p:spPr><a:xfrm>" + off + ext + "</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>";
+}
+
+std::string audioTiming(const std::vector<SlideAudio>& audio, int firstSpid) {
+    int id = 5;
+    std::string calls;
+    for (std::size_t j = 0; j < audio.size(); ++j) {
+        const std::string spid = std::to_string(firstSpid + static_cast<int>(j));
+        const std::string duration = audio[j].seconds > 0.0f && !audio[j].loop
+            ? std::to_string(static_cast<long long>(std::llround(audio[j].seconds * 1000.0f))) : std::string("indefinite");
+        calls += "<p:par><p:cTn id=\"" + std::to_string(id++) + "\" presetID=\"1\" presetClass=\"mediacall\" presetSubtype=\"0\" fill=\"hold\" nodeType=\"" +
+                 (j == 0 ? "afterEffect" : "withEffect") + "\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>"
+                 "<p:cmd type=\"call\" cmd=\"playFrom(0.0)\"><p:cBhvr><p:cTn id=\"" + std::to_string(id++) + "\" dur=\"" + duration +
+                 "\" fill=\"hold\"/><p:tgtEl><p:spTgt spid=\"" + spid + "\"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>";
+    }
+    std::string nodes;
+    for (std::size_t j = 0; j < audio.size(); ++j) {
+        const SlideAudio& clip = audio[j];
+        const std::string spid = std::to_string(firstSpid + static_cast<int>(j));
+        const std::string volume = std::to_string(static_cast<int>(std::lround(std::clamp(clip.volume, 0.0f, 1.0f) * 100000.0f)));
+        nodes += "<p:audio><p:cMediaNode vol=\"" + volume + "\"" + (clip.music ? std::string(" numSld=\"999\"") : std::string()) +
+                 "><p:cTn id=\"" + std::to_string(id++) + "\" fill=\"hold\" display=\"0\"" +
+                 (clip.loop ? std::string(" repeatCount=\"indefinite\"") : std::string()) +
+                 "><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst>" +
+                 (clip.music ? std::string("<p:endCondLst><p:cond evt=\"onStopAudio\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst>")
+                             : std::string()) +
+                 "</p:cTn><p:tgtEl><p:spTgt spid=\"" + spid + "\"/></p:tgtEl></p:cMediaNode></p:audio>";
+    }
+    return "<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst>"
+           "<p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>"
+           "<p:par><p:cTn id=\"3\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/><p:cond evt=\"onBegin\" delay=\"0\"><p:tn val=\"2\"/></p:cond></p:stCondLst><p:childTnLst>"
+           "<p:par><p:cTn id=\"4\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>" + calls +
+           "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
+           "</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt=\"onPrev\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>"
+           "<p:nextCondLst><p:cond evt=\"onNext\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>" + nodes +
+           "</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>";
+}
+
+std::string mediaContentType(const std::string& name) {
+    const std::string extension = name.substr(name.rfind('.') + 1);
+    if (extension == "mp3") return "audio/mpeg";
+    if (extension == "wav") return "audio/wav";
+    if (extension == "flac") return "audio/flac";
+    return "application/octet-stream";
+}
+
+// PowerPoint sunumu: slayt boyutu ilk sayfadan (ya da seçenekten); her sayfa bir slayt, görüntü slayta oranıyla
+// sığar. Sesler (media) ve otomatik geçiş seçeneklerden.
+std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int dpi,
+                                     const PresentationOptions& options = {}, const std::vector<MediaFile>& media = {},
+                                     const std::vector<std::vector<SlideAudio>>& slideAudio = {}) {
     double slideWidth = 0.0, slideHeight = 0.0;
-    slideInches(pages.front().width, pages.front().height, dpi, slideWidth, slideHeight);
+    if (options.slideWidth > 0 && options.slideHeight > 0) {
+        slideInches(options.slideWidth, options.slideHeight, dpi, slideWidth, slideHeight);
+    } else {
+        slideInches(pages.front().width, pages.front().height, dpi, slideWidth, slideHeight);
+    }
     const double slideCx = std::round(slideWidth * 914400.0);
     const double slideCy = std::round(slideHeight * 914400.0);
     const auto emu = [](double value) { return std::to_string(static_cast<long long>(std::llround(value))); };
@@ -318,18 +414,28 @@ std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int 
                             n + ".xml\"/>";
     }
 
+    // Ses uzantıları (her biri bir kez) ve gösterim ayarları (döngü).
+    std::string mediaTypes;
+    for (const MediaFile& file : media) {
+        const std::string extension = file.name.substr(file.name.rfind('.') + 1);
+        if (mediaTypes.find("Extension=\"" + extension + "\"") != std::string::npos) continue;
+        mediaTypes += "<Default Extension=\"" + extension + "\" ContentType=\"" + mediaContentType(file.name) + "\"/>";
+    }
+    presentationRels += relationship("rId3", "presProps", "presProps.xml");
+
     StoredZip zip;
     zip.add("[Content_Types].xml", std::string(XML_HEADER) +
         "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
         "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
         "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
         "<Default Extension=\"png\" ContentType=\"image/png\"/>"
-        "<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>"
+        "<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>" + mediaTypes +
         "<Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/>"
         "<Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml\"/>"
         "<Override PartName=\"/ppt/slideLayouts/slideLayout1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml\"/>"
         + overrides +
         "<Override PartName=\"/ppt/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>"
+        "<Override PartName=\"/ppt/presProps.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presProps+xml\"/>"
         "</Types>");
     zip.add("_rels/.rels", relationships(relationship("rId1", "officeDocument", "ppt/presentation.xml")));
 
@@ -338,6 +444,9 @@ std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int 
         "<p:sldIdLst>" + slideIds + "</p:sldIdLst>"
         "<p:sldSz cx=\"" + emu(slideCx) + "\" cy=\"" + emu(slideCy) + "\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>");
     zip.add("ppt/_rels/presentation.xml.rels", relationships(presentationRels));
+    zip.add("ppt/presProps.xml", std::string(XML_HEADER) + "<p:presentationPr" + NS_PRESENTATION + ">" +
+        (options.loopShow ? "<p:showPr loop=\"1\" showNarration=\"1\"><p:present/><p:sldAll/><p:penClr><a:prstClr val=\"red\"/></p:penClr></p:showPr>" : "") +
+        "</p:presentationPr>");
 
     zip.add("ppt/slideMasters/slideMaster1.xml", std::string(XML_HEADER) + "<p:sldMaster" + NS_PRESENTATION + ">"
         "<p:cSld><p:spTree>" + EMPTY_TREE + "</p:spTree></p:cSld>"
@@ -360,18 +469,49 @@ std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int 
         const std::string imageName = "image" + n + (page.png ? ".png" : ".jpeg");
         double x = 0.0, y = 0.0, w = 0.0, h = 0.0;
         fitInSlide(page.width, page.height, slideCx, slideCy, x, y, w, h);
+
+        // Bu slaydın sesleri: nesneler slaydın sağ dışında, alt alta.
+        const std::vector<SlideAudio> noAudio;
+        const std::vector<SlideAudio>& audio = i < slideAudio.size() ? slideAudio[i] : noAudio;
+        std::string audioShapes;
+        std::string audioRels;
+        float longest = 0.0f;
+        for (std::size_t j = 0; j < audio.size(); ++j) {
+            const std::string k = std::to_string(j + 1);
+            const double side = 457200.0;   // 0,5 inç
+            audioShapes += audioPicture(3 + static_cast<int>(j), static_cast<int>(j) + 1,
+                                        "<a:off x=\"" + emu(slideCx + side * 0.5) + "\" y=\"" + emu(side * 1.2 * j) + "\"/>",
+                                        "<a:ext cx=\"" + emu(side) + "\" cy=\"" + emu(side) + "\"/>");
+            const std::string target = "../media/" + media[audio[j].media].name;
+            audioRels += officeRelationship("rIdA" + k, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio", target) +
+                         officeRelationship("rIdM" + k, "http://schemas.microsoft.com/office/2007/relationships/media", target);
+            if (!audio[j].music) longest = std::max(longest, audio[j].seconds);
+        }
+        if (!audio.empty()) audioRels += relationship("rIdP", "image", "../media/ses_afis.png");
+
+        // Otomatik geçiş: saniye; sayfa sesini beklemek isteniyorsa en az sesin süresi kadar.
+        std::string transition;
+        if (options.autoAdvance > 0.0f) {
+            const float seconds = options.advanceAfterAudio ? std::max(options.autoAdvance, longest) : options.autoAdvance;
+            transition = "<p:transition advClick=\"1\" advTm=\"" + std::to_string(static_cast<long long>(std::llround(seconds * 1000.0f))) + "\"/>";
+        }
+
         zip.add("ppt/slides/slide" + n + ".xml", std::string(XML_HEADER) + "<p:sld" + NS_PRESENTATION + "><p:cSld><p:spTree>" +
             EMPTY_TREE +
             "<p:pic><p:nvPicPr><p:cNvPr id=\"2\" name=\"Kivilcim " + n + "\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>"
             "<p:blipFill><a:blip r:embed=\"rId2\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>"
             "<p:spPr><a:xfrm><a:off x=\"" + emu(x) + "\" y=\"" + emu(y) + "\"/><a:ext cx=\"" + emu(w) + "\" cy=\"" + emu(h) + "\"/></a:xfrm>"
-            "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
-            "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
+            "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>" + audioShapes +
+            "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>" + transition +
+            (audio.empty() ? std::string() : audioTiming(audio, 3)) + "</p:sld>");
         zip.add("ppt/slides/_rels/slide" + n + ".xml.rels", relationships(
             relationship("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml") +
-            relationship("rId2", "image", "../media/" + imageName)));
+            relationship("rId2", "image", "../media/" + imageName) + audioRels));
         zip.add("ppt/media/" + imageName, page.bytes);
     }
+
+    for (const MediaFile& file : media) zip.add("ppt/media/" + file.name, file.bytes);
+    if (!media.empty()) zip.add("ppt/media/ses_afis.png", posterPng());
 
     zip.add("ppt/theme/theme1.xml", themeXml());
     return zip.finish();
@@ -578,7 +718,47 @@ bool DocumentWriter::finish(const std::string& pathUtf8, std::string& error) {
         pages[i].png = png[i];
     }
     encoded.clear();
-    const std::vector<unsigned char> bytes = buildDocument(format, pages, dpi);
+    std::vector<unsigned char> bytes;
+    if (format == ExportFormat::PPTX) {
+        // Sesler: her dosya bir kez okunur; müzik ilk slayta, sayfa sesleri kendi slaytlarına.
+        std::vector<MediaFile> media;
+        std::vector<std::string> mediaPaths;
+        std::vector<std::vector<SlideAudio>> slideAudio(pages.size());
+        const auto mediaIndex = [&](const std::string& pathUtf8) -> int {
+            for (std::size_t i = 0; i < mediaPaths.size(); ++i) if (mediaPaths[i] == pathUtf8) return static_cast<int>(i);
+            const std::filesystem::path path(std::u8string(pathUtf8.begin(), pathUtf8.end()));
+            std::ifstream file(path, std::ios::binary);
+            if (!file) return -1;
+            MediaFile item;
+            item.bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+            if (item.bytes.empty()) return -1;
+            std::string extension = path.extension().string();
+            for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            item.name = "media" + std::to_string(media.size() + 1) + (extension.empty() ? std::string(".bin") : extension);
+            media.push_back(std::move(item));
+            mediaPaths.push_back(pathUtf8);
+            return static_cast<int>(media.size()) - 1;
+        };
+        const auto add = [&](std::size_t slide, const PresentationOptions::Clip& clip, bool music) -> bool {
+            if (clip.pathUtf8.empty() || slide >= slideAudio.size()) return true;
+            const int index = mediaIndex(clip.pathUtf8);
+            if (index < 0) {
+                const std::filesystem::path path(std::u8string(clip.pathUtf8.begin(), clip.pathUtf8.end()));
+                const std::u8string name = path.filename().u8string();
+                error = "Ses dosyası okunamadı: " + std::string(name.begin(), name.end());
+                return false;
+            }
+            slideAudio[slide].push_back({index, clip.volume, clip.seconds, music, music && presentation.musicLoop});
+            return true;
+        };
+        if (!add(0, presentation.music, true)) return false;
+        for (std::size_t i = 0; i < presentation.pageAudio.size(); ++i) {
+            if (!add(i, presentation.pageAudio[i], false)) return false;
+        }
+        bytes = buildPptx(pages, dpi, presentation, media, slideAudio);
+    } else {
+        bytes = buildDocument(format, pages, dpi);
+    }
     if (bytes.empty()) {
         error = "Belge oluşturulamadı.";
         return false;
