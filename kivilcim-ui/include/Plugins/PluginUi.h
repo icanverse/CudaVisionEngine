@@ -23,6 +23,9 @@ namespace PluginUi {
     [[nodiscard]] Icon icon(const Kplugin::UiItem& item);
     [[nodiscard]] bool isKnownIconName(const std::string& name);
 
+    // Öğenin eklentisinin görünen adı (bulunamazsa kimliği).
+    [[nodiscard]] std::string pluginName(const Kplugin::UiItem& item);
+
     // İşlemi kuyruğa koyar. allowedPaths: bu çağrıya izin verilen dosyalar (dışa aktarma hedefi).
     bool call(const Kplugin::UiItem& item, const std::string& procedure, std::vector<Kscript::ScriptArgument> arguments = {},
               std::vector<std::string> allowedPaths = {});

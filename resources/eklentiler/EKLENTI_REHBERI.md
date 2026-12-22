@@ -39,6 +39,7 @@ KivilcimHeadless --eklenti-ac <kimlik>
 | --- | --- | --- |
 | `icerik` | ön ayar, LUT, betik, materyal, fırça ucu | Hayır |
 | `cekirdek` | CUDA çekirdeğiyle yeni ayar (ARKA_UC cuda gerekir) | Yalnızca ekran kartında, verilen görüntüde |
+| `betik` | Arayüz öğeleri (menü, alt bar, panel, sayfa arası, dışa aktarma) ve belge işlemleri | Evet, betik dilinde ve sınırlı: ağ yok; yalnızca açık belge, kendi klasörü ve kullanıcının seçtiği dosyalar |
 | `yerel` | DLL | Bu sürümde desteklenmiyor |
 
 ## Manifest
@@ -62,6 +63,8 @@ YAYINCI "Örnek"
 OZET <sha256>                     # isteğe bağlı paket özeti
 IMZA <imza>                       # mağaza paketleri için; henüz doğrulanmıyor
 IKON ikonlar/film.png             # isteğe bağlı eklenti ikonu
+LISANS MIT                        # isteğe bağlı SPDX lisans kimliği (Eklentiler sekmesinde görünür)
+BETIK betik/ana.kvlcm-betik       # yalnızca KADEME betik'te, zorunlu
 ```
 
 İkonun beyaz ve şeffaf arka planlı bir PNG olması gerekir (64 px önerilir), çünkü Sırça
@@ -139,7 +142,61 @@ AYAR com.ornek.film/film_greni miktar=0.3
 
 Kurulu olmayan bir eklentinin ayarı ön ayarda atlanır.
 
-## Betikte kullanma
+### Betik (KADEME betik)
+
+Eklenti arayüz kodu yazmaz: öğeler manifestte tanımlanır, tıklanınca betikteki bir işlem çağrılır.
+Katkı satırlarının ikinci sözcüğü öğenin yerel kimliğidir (küçük harf, rakam, `_`).
+
+| Satır | Nerede | İşlemin parametreleri |
+| --- | --- | --- |
+| `MENU <yerel> <dosya\|duzen\|katmanlar\|filtreler\|araclar> "Ad" "Name" <işlem>` | Menünün sonunda | Yok |
+| `ALT_BAR <yerel> <ikon> "İpucu" "Tooltip" <işlem>` | Alt barda düğme | Yok |
+| `PANEL <yerel> "Başlık" "Title"` … `SON` | Sağ araç kutusunda düğme, denetimler Özellikler'de | Denetime göre |
+| `SAYFA_ARASI <yerel> <ikon> "Ad" "Name" <işlem>` | Sayfa şeridinde iki küçük resim arasında | 2: önceki, sonraki sayfa |
+| `DISA_AKTAR <yerel> <uzantı> "Ad" "Name" <işlem>` | Dışa aktarma penceresinde biçim | 1: hedef yol |
+
+İkon paket içi `.png` ya da yerleşik ikon adıdır (`Star`, `Info`, `Add`, `Link` …).
+
+```text
+PANEL ayarlar "Bölüm yardımcısı" "Section helper"
+  KAYDIRICI hatirlat "Hatırlatma" "Reminder" 10 0 30 bicim=%.0f islem=hatirlatDegisti
+  ANAHTAR git "Eklenen sayfaya geç" "Go to the new page" 1
+  METIN onek "Bölüm adı" "Section name" "varsayilan=Bölüm" islem=onekDegisti
+  DUGME ekle "Bölüm ekle" "Add section" islem=bolumEkle
+SON
+```
+
+Denetim değerleri eklenti ayarlarında saklanır (`ayarOku("hatirlat")`). `islem=` verilmişse değer
+değişince işlem yeni değerle çağrılır; `DUGME` parametresiz çağırır. Yüklenirken her işlemin
+betikte tanımlı olduğu ve parametre sayısı denetlenir.
+
+Betik:
+
+```text
+sayac = 0                                  # üst düzey satırlar yüklenince bir kez çalışır
+islem bolumEkle() {
+    sayac = sayac + 1                      # aynı adlı üst düzey değişkeni günceller
+    yeni = belge.sayfaEkle()
+    yeni.adlandir(ayarOku("onek") + " " + sayac)
+    eger ayarOku("git") == 1 { belge.git(yeni.numara()) } degilse { bildir("eklendi") }
+}
+olay sayfaEklendi(sayfa) { yaz("eklendi: " + sayfa.ad()) }
+```
+
+- İşleçler: `+ - * / %`, `== != < > <= >=`, `ve veya degil`, `dogru` / `yanlis`.
+- Belge: `belge.sayfaSayisi()`, `etkinSayfa()`, `sayfa(n)`, `sayfaEkle([gorsel])`, `git(n)`,
+  `disaAktar(yol, [bicim])`; sayfa: `ad()`, `numara()`, `adlandir(ad)`, `tasi(n)`.
+- Eklenti: `ayarOku`, `ayarYaz`, `bildir`, `dosyaSec`, `kayitYeriSec`, `yaz`.
+- Olaylar: `acildi`, `sayfaDegisti(sayfa)`, `sayfaEklendi(sayfa)`, `kaydedildi`,
+  `ayarDegisti(anahtar)`. Eklentinin kendi değişikliği kendisine dönmez.
+- Resim komutları eklenti betiklerinde kullanılamaz.
+
+Sınırlar: ağ yok. Okuma: paket içi göreli yollar ve kullanıcının seçtiği dosyalar. Yazma:
+`kayitYeriSec` ile seçilen yer ve `DISA_AKTAR` işlemine verilen hedef. 5 saniyede bitmeyen çağrı
+durdurulur. Her eklenti kendi iş parçacığında çalışır; belge değişiklikleri ana iş parçacığında
+uygulanır.
+
+## Eklenti ayarını betikte kullanma
 
 ```text
 foto.ayar("com.ornek.film/film_greni", 0.4, 1.5)   # değerler PARAMETRE sırasıyla

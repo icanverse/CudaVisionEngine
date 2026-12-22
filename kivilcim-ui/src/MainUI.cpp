@@ -659,8 +659,8 @@ void MainUI::exportImage() {
         std::filesystem::create_directories(Kui::FileDialogs::fromUtf8(appState.editors.exportCtx.folder), error);
         const std::string path = Kui::ExportDialog::outputPath(appState);
         const bool queued = Kui::PluginUi::call(*plugin, plugin->procedure, {Kscript::ScriptArgument::ofText(path)}, {path});
-        exportDialog.reportResult(queued, queued ? plugin->displayName() + " eklentisine gönderildi: " + path
-                                                 : plugin->displayName() + " eklentisi çalışmıyor.");
+        const std::string name = Kui::PluginUi::pluginName(*plugin);
+        exportDialog.reportResult(queued, queued ? name + " eklentisine gönderildi: " + path : name + " eklentisi çalışmıyor.");
         return;
     }
     std::string message;

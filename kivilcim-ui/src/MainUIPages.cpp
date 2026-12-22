@@ -309,10 +309,13 @@ void MainUI::switchPage(int index) {
     leaveActivePage();
     releasePageContent();
 
-    // Araç ve görünüm tercihleri sayfa değişince korunur; belgeye ait durum sıfırlanır.
+    // Araç ve görünüm tercihleri sayfa değişince korunur; belgeye ait durum sıfırlanır. Eklenti paneli
+    // belge düzeyindedir (sayfaya bağlı değil), açık kalır.
     const Kdata::CanvasTool tool = appState.tools.activeCanvasTool;
+    const std::string pluginPanel = appState.tools.activePluginPanel;
     appState.resetState();
     appState.tools.activeCanvasTool = tool;
+    appState.tools.activePluginPanel = pluginPanel;
 
     pages.activeIndex = index;
     const auto memory = pageMemory.find(pages.pages[index].id);

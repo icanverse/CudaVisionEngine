@@ -323,6 +323,11 @@ bool isKnownIconName(const std::string& name) {
     return std::any_of(std::begin(ICON_NAMES), std::end(ICON_NAMES), [&](const auto& entry) { return lower(entry.first) == wanted; });
 }
 
+std::string pluginName(const Kplugin::UiItem& item) {
+    const auto plugin = Kplugin::PluginRegistry::find(item.pluginId);
+    return plugin ? plugin->manifest.displayName() : item.pluginId;
+}
+
 bool call(const Kplugin::UiItem& item, const std::string& procedure, std::vector<Kscript::ScriptArgument> arguments,
           std::vector<std::string> allowedPaths) {
     if (procedure.empty()) return false;
