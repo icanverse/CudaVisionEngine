@@ -14,6 +14,13 @@ namespace Krender::ContributionParsing {
     // PARAMETRE anahtar "Ad" "Name" nötr en_az en_çok ["%.2f"]
     bool parseParameter(const std::vector<std::string>& tokens, ParameterDefinition& out, std::string& error);
 
+    // AYAR'ın metin parametreleri:
+    //   EGRI anahtar "Ad" "Name" [ton | renk | duz]
+    //   RENK anahtar "Ad" "Name" "#rrggbb"
+    //   LUT anahtar "Ad" "Name"
+    [[nodiscard]] bool isTextParameter(const std::string& word);
+    bool parseTextParameter(const std::vector<std::string>& tokens, ParameterDefinition& out, std::string& error);
+
     // KAYNAK + GIRIS denetimi; file: kaynağın mutlak yolu.
     bool resolveKernel(const Kplugin::PluginInfo& plugin, const std::string& sourcePath, const std::string& entry,
                        std::filesystem::path& file, std::string& error);

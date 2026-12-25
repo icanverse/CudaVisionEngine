@@ -701,6 +701,18 @@ bool Interpreter::callFunction(const Expression& expression, Value& out) {
             out.sourcePath = path;
             return true;
         }
+        case CommandId::LUT_IMAGE: {
+            const double size = values.empty() ? 33.0 : values.front().number;
+            if (!(size >= 2.0 && size <= 129.0) || std::floor(size) != size) {
+                return fail(expression.range, "LUT boyutu 2 ile 129 arasında tam sayı olmalı.");
+            }
+            std::string error;
+            const ImageHandle image = backend.createLutImage(static_cast<int>(size), error);
+            if (image == NO_IMAGE) return fail(expression.range, error);
+            out.type = ValueType::IMAGE;
+            out.image = wrap(image);
+            return true;
+        }
         case CommandId::POINT_LIGHT:
         case CommandId::PARALLEL_LIGHT:
         case CommandId::SPOT_LIGHT: {
@@ -810,11 +822,16 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
     const std::size_t parameterCount = command.parameters.size();
     std::vector<const Value*> byParameter(parameterCount, nullptr);
     std::vector<double> rest;            // değişken sayıdaki sayılar
+    std::vector<std::string> restTexts;  // ve yazılar
+    MaskRef restMask;
     for (std::size_t i = 0; i < values.size(); ++i) {
         const Parameter& parameter = command.parameters[parameterOf[i]];
         if (!convert(values[i], parameter.type, &target, expression.arguments[i]->range)) return false;
         if (parameter.variadic) {
             if (values[i].type == ValueType::NUMBER) rest.push_back(values[i].number);
+            else if (values[i].type == ValueType::STRING) restTexts.push_back(values[i].text);
+            else if (values[i].type == ValueType::MASK) restMask = values[i].mask;
+            else return fail(expression.arguments[i]->range, std::string("sayı, yazı ya da maske bekleniyor, ") + typeName(values[i].type) + " verildi.");
         } else {
             byParameter[parameterOf[i]] = &values[i];
         }
@@ -1099,6 +1116,19 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
             out = target;
             return true;
         }
+        case CommandId::LUT_SAVE: {
+            std::string path = string(0);
+            if (!resolve(path, true, expression.arguments.front()->range)) return false;
+            fs::path destination = fromUtf8(path);
+            if (!destination.has_extension()) destination += ".cube";
+            const std::string title = given(1) ? string(1) : toUtf8(destination.stem());
+            if (!backend.saveLut(target.image->handle, toUtf8(destination), title, error)) {
+                return fail(expression.nameRange, "LUT kaydedilemedi: " + error);
+            }
+            if (callbacks.print) callbacks.print("Kaydedildi: " + toUtf8(destination));
+            out = target;
+            return true;
+        }
         case CommandId::DEPTH_MAP: {
             out = Value{};
             out.type = ValueType::DEPTH;
@@ -1123,9 +1153,24 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
         return true;
     }
 
+    // Dosyadan LUT: yol, diğer dosyalar gibi izin denetiminden geçer. Paket ve klasör başvuruları yol değildir.
+    const auto resolveLut = [&](std::string& reference, const SourceRange& range) {
+        if (reference.rfind("kullanici/", 0) == 0 || !hasExtension(reference, ".cube")) return true;
+        return resolve(reference, false, range);
+    };
+
     CallArguments arguments;
     arguments.previous = previousImage ? previousImage->handle : NO_IMAGE;
     arguments.rest = rest;
+    arguments.restTexts = std::move(restTexts);
+    arguments.mask = restMask;
+    for (std::string& text : arguments.restTexts) {
+        const std::size_t equals = text.find('=');
+        if (equals == std::string::npos) continue;
+        std::string value = text.substr(equals + 1);
+        if (!resolveLut(value, expression.range)) return false;
+        text = text.substr(0, equals + 1) + value;
+    }
     for (std::size_t p = 0; p < parameterCount; ++p) {
         const Value* value = byParameter[p];
         arguments.numbers.push_back(number(p));
@@ -1133,6 +1178,8 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
         arguments.images.push_back(value != nullptr && value->type == ValueType::IMAGE && value->image ? value->image->handle : NO_IMAGE);
         if (value != nullptr && value->type == ValueType::MASK) arguments.mask = value->mask;
     }
+
+    if (command.id == CommandId::LUT && !resolveLut(arguments.strings[0], expression.arguments.front()->range)) return false;
 
     const ImageHandle result = backend.apply(command.id, target.image->handle, arguments, error);
     if (result == NO_IMAGE) return fail(expression.nameRange, "'" + expression.text + "' başarısız: " + error);

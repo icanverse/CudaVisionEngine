@@ -2,6 +2,7 @@
 
 #include "Render/AdjustmentRegistry.h"
 
+#include <algorithm>
 #include <map>
 
 namespace UIRegistry {
@@ -36,6 +37,11 @@ namespace UIRegistry {
             {Krender::AdjustmentIds::EXPOSURE_GAMMA, Icon::Exposure},
             {Krender::AdjustmentIds::SHADOWS_HIGHLIGHTS, Icon::Shadows_Highlights},
             {Krender::AdjustmentIds::BLUR_SHARPEN, Icon::Blur},
+            {Krender::AdjustmentIds::LEVELS, Icon::Levels},
+            {Krender::AdjustmentIds::CURVES, Icon::Curves},
+            {Krender::AdjustmentIds::HUE_CURVES, Icon::Color_Replace},
+            {Krender::AdjustmentIds::COLOR_RANGES, Icon::Swatches},
+            {Krender::AdjustmentIds::LUT, Icon::Lut_3D},
         };
         static std::vector<AdjustmentUI_Info> adjustmentTools;
         static std::size_t builtFrom = 0;
@@ -52,10 +58,12 @@ namespace UIRegistry {
                 info.tooltip = definition->nameTr;
                 info.icon = icon != builtinIcons.end() ? icon->second : Icon::Adjustment;
                 info.info = definition->descriptionTr;
-                info.fromPlugin = !definition->isBuiltin();
+                // Renk paketi programın parçasıdır: yerleşiklerle birlikte listelenir.
+                info.fromPlugin = !definition->isBuiltin() && definition->pluginId != Krender::AdjustmentIds::COLOR_PLUGIN;
                 info.iconFile = definition->iconFile;
                 adjustmentTools.push_back(std::move(info));
             }
+            std::stable_partition(adjustmentTools.begin(), adjustmentTools.end(), [](const AdjustmentUI_Info& info) { return !info.fromPlugin; });
             builtFrom = definitions.size();
         }
         return adjustmentTools;

@@ -48,6 +48,9 @@ namespace Kheadless {
         Kscript::ImageHandle depthToImage(const Kscript::DepthSpec& depth, Kscript::ImageHandle reference,
                                           std::string& error) override;
 
+        Kscript::ImageHandle createLutImage(int size, std::string& error) override;
+        bool saveLut(Kscript::ImageHandle image, const std::string& pathUtf8, const std::string& title, std::string& error) override;
+
     private:
         struct Image {
             int width = 0;

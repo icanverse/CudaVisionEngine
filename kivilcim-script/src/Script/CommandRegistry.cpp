@@ -25,7 +25,7 @@ Parameter points() {
     return {"noktalar", "points", T::NUMBER, false, 0.0, true};
 }
 Parameter values() {
-    return {"degerler", "values", T::NUMBER, false, 0.0, true};
+    return {"degerler", "values", T::ANY, false, 0.0, true};
 }
 
 // Resim ayarı / filtresi: isteğe bağlı maske son argümandır.
@@ -65,9 +65,50 @@ std::vector<Command> buildCommands() {
         // ---------------------------------------------------------------- ayarlar
         method(CommandId::ADJUST, C::ADJUSTMENT, T::IMAGE, "ayar", "adjust", {text("kimlik", "id"), values()}, T::IMAGE, true,
                "Kayıt defterindeki bir ayarı uygular (yerleşik ya da eklenti). Değerler ayarın parametre sırasıyla; "
-               "verilmeyenler etkisiz kalır. Ör. foto.ayar(\"kivilcim.film/film_greni\", 0.4, 1.5).",
+               "ya da \"anahtar=değer\" yazılarıyla verilir (eğri ve LUT yalnızca böyle); verilmeyenler etkisiz kalır. Son "
+               "değer maske olabilir. Ör. foto.ayar(\"kivilcim.film/film_greni\", 0.4, 1.5), "
+               "foto.ayar(\"kivilcim.renk/egriler\", \"rgb=0,0;0.3,0.2;1,1\").",
                "Applies an adjustment from the registry (built-in or plugin). Values follow the adjustment's parameter order; "
-               "missing ones stay neutral. E.g. photo.adjust(\"kivilcim.film/film_greni\", 0.4, 1.5)."),
+               "or are \"key=value\" texts (required for curves and LUTs); missing ones stay neutral. The last value may be "
+               "a mask. E.g. photo.adjust(\"kivilcim.film/film_greni\", 0.4, 1.5), "
+               "photo.adjust(\"kivilcim.renk/egriler\", \"rgb=0,0;0.3,0.2;1,1\")."),
+        adjustment(CommandId::LEVELS, C::ADJUSTMENT, "seviye", "levels",
+                   {number("siyah", "black", 0.0, false), number("beyaz", "white", 255.0), number("ortaTon", "midtone", 1.0),
+                    text("kanal", "channel", true)},
+                   "Seviyeler: siyah ve beyaz noktası (0 … 255), orta ton (0.1 … 9.99, 1 etkisiz). Kanal: rgb (varsayılan), "
+                   "kirmizi, yesil, mavi.",
+                   "Levels: black and white point (0 … 255), midtone (0.1 … 9.99, 1 = none). Channel: rgb (default), red, green, blue."),
+        adjustment(CommandId::AUTO_LEVELS, C::ADJUSTMENT, "otoSeviye", "autoLevels", {number("kanalKanal", "perChannel", 0.0)},
+                   "Siyah ve beyaz noktasını histogramdan bulur. kanalKanal 1 ise her kanal ayrı gerilir (renk sapmasını da giderir).",
+                   "Finds the black and white points from the histogram. With perChannel 1 each channel is stretched on its own "
+                   "(also removes a color cast)."),
+        adjustment(CommandId::CURVE, C::ADJUSTMENT, "egri", "curve", {text("noktalar", "points"), text("kanal", "channel", true)},
+                   "Ton eğrisi; noktalar 0-1 arasında \"giriş,çıkış;…\". Kanal: rgb (varsayılan), kirmizi, yesil, mavi, parlaklik. "
+                   "Ör. foto.egri(\"0,0;0.25,0.2;0.75,0.82;1,1\").",
+                   "Tone curve; points are \"input,output;…\" between 0 and 1. Channel: rgb (default), red, green, blue, luminance. "
+                   "E.g. photo.curve(\"0,0;0.25,0.2;0.75,0.82;1,1\")."),
+        adjustment(CommandId::HUE_CURVE, C::ADJUSTMENT, "tonEgri", "hueCurve", {text("tur", "kind"), text("noktalar", "points")},
+                   "Renge göre eğri; yatay eksen renk çemberi (0-1 = 0-360°), 0.5 etkisiz. Tür: ton, doygunluk, parlaklik (tona göre), "
+                   "doygunluk_doygunluk, parlaklik_doygunluk.",
+                   "Curve by color; the horizontal axis is the hue circle (0-1 = 0-360°), 0.5 = none. Kind: hue, saturation, luminance "
+                   "(by hue), saturation_saturation, luminance_saturation."),
+        adjustment(CommandId::COLOR_RANGE, C::ADJUSTMENT, "renkAralik", "colorRange",
+                   {text("renk", "color"), number("ton", "hue", 0.0), number("doygunluk", "saturation", 0.0),
+                    number("parlaklik", "luminance", 0.0)},
+                   "Tek renk aralığını ayarlar: ton (-60 … 60 derece), doygunluk ve parlaklık (-100 … 100). Renk: kirmizi, turuncu, "
+                   "sari, yesil, turkuaz, mavi, mor, macenta.",
+                   "Adjusts one color range: hue (-60 … 60 degrees), saturation and luminance (-100 … 100). Color: red, orange, yellow, "
+                   "green, aqua, blue, purple, magenta."),
+        adjustment(CommandId::LUT, C::ADJUSTMENT, "lut", "lut", {text("lut", "lut"), number("yogunluk", "strength", 1.0)},
+                   "LUT uygular: .cube dosyası, paketteki LUT (\"kivilcim.lutlar/orman\") ya da LUT klasörünüzdeki dosya "
+                   "(\"kullanici/ad.cube\").",
+                   "Applies a LUT: a .cube file, a LUT from a package (\"kivilcim.lutlar/orman\") or a file in your LUT folder "
+                   "(\"kullanici/name.cube\")."),
+        function(CommandId::LUT_IMAGE, C::ADJUSTMENT, "lutResim", "lutImage", {number("boyut", "size", 33.0)}, T::IMAGE,
+                 "Tüm renkleri içeren etkisiz kafes resmi. Üzerine ayarlar uygulanıp lutKaydet ile .cube yapılır.",
+                 "Neutral lattice image holding all colors. Apply adjustments to it and write a .cube with saveLut."),
+        method(CommandId::LUT_SAVE, C::ADJUSTMENT, T::IMAGE, "lutKaydet", "saveLut", {text("hedef", "target"), text("ad", "name", true)},
+               T::IMAGE, true, "Kafes resmini (lutResim) .cube LUT olarak kaydeder.", "Saves the lattice image (lutImage) as a .cube LUT."),
         adjustment(CommandId::BRIGHTNESS, C::ADJUSTMENT, "parlak", "brightness", {number("miktar", "amount", 0.0, false)},
                    "Parlaklık ekler (-1 … 1, 0 etkisiz).", "Adds brightness (-1 … 1, 0 = none)."),
         adjustment(CommandId::CONTRAST, C::ADJUSTMENT, "kontrast", "contrast", {number("carpan", "factor", 1.0, false)},

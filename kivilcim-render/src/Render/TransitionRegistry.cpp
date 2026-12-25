@@ -33,11 +33,6 @@ struct KvTransitionHost {
     int direction;
 };
 
-struct KvParamsHost {
-    float values[MAX_ADJUSTMENT_PARAMETERS];
-    int count;
-};
-
 struct RegistryState {
     std::mutex mutex;
     std::vector<std::unique_ptr<TransitionDefinition>> definitions;
@@ -64,8 +59,9 @@ bool renderFrame(KernelProgram& program, const TransitionFrame& frame, int param
     transition.seconds = frame.seconds;
     transition.direction = static_cast<int>(frame.direction);
     KvParamsHost params{};
-    std::copy(frame.values.begin(), frame.values.end(), params.values);
+    std::copy(frame.values.numbers.begin(), frame.values.numbers.end(), params.values);
     params.count = parameterCount;
+    std::fill(std::begin(params.offsets), std::end(params.offsets), -1);
     void* arguments[] = {&transition, &params};
     return program.launch(frame.width, frame.height, arguments);
 }

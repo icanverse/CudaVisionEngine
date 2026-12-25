@@ -19,7 +19,7 @@ public:
 
     // Layer paneli ile aynı genişliği kullanır
     static float getPanelWidth() { return 400.0f; }
-    static float getPanelHeight() { return 375.0f; }
+    static float getPanelHeight() { return 480.0f; }
     static float getPanelTop();
 
 private:

@@ -150,7 +150,10 @@ namespace Kui {
                 Kdata::LayerAdjustment adjustment;
                 adjustment.id = layers.nextAdjustmentId++;
                 adjustment.kind = step.id;
-                for (const auto& [key, value] : step.values) adjustment.setValue(key, value);
+                for (const Krender::PresetAdjustment::Value& value : step.values) {
+                    if (value.text.empty()) adjustment.setValue(value.key, value.number);
+                    else adjustment.setText(value.key, value.text);
+                }
                 if (masked) {
                     adjustment.maskShapes = state.selection.shapes;
                     adjustment.maskFeather = state.tools.selectionCtx.feather;
@@ -184,7 +187,9 @@ namespace Kui {
                 if (!a.isVisible) continue;
                 mixText(a.kind);
                 // Etkin değerler tanımın sırasıyla (anahtar sırası ve eksik anahtar imzayı değiştirmez).
-                for (const float value : registryValues(a)) mixFloat(value);
+                const Krender::AdjustmentValues values = registryValues(a);
+                for (const float value : values.numbers) mixFloat(value);
+                for (const std::string& text : values.texts) mixText(text);
                 if (a.hasMask()) mix(Kutil::selectionSignature(a.maskShapes, a.maskFeather));
             }
             return hash;
@@ -201,7 +206,9 @@ namespace Kui {
             if (found == nullptr) return {};
             Krender::AdjustmentValues values = found->neutralValues();
             for (std::size_t i = 0; i < found->parameters.size(); ++i) {
-                values[i] = adjustment.value(found->parameters[i].key, values[i]);
+                const Krender::ParameterDefinition& parameter = found->parameters[i];
+                if (!parameter.isText()) values[i] = adjustment.value(parameter.key, values[i]);
+                else if (const std::string* text = adjustment.text(parameter.key); text != nullptr && !text->empty()) values.setText(i, *text);
             }
             return values;
         }

@@ -2,6 +2,7 @@
 
 #include "imgui.h"
 
+#include "Tools/ColorRangeTool.h"
 #include "Tools/CropTool.h"
 #include "Tools/MagneticLassoTool.h"
 #include "Tools/SelectionTool.h"
@@ -48,6 +49,7 @@ private:
     Kui::CropTool cropTool;
     Kui::TextTool textTool;
     Kui::MagneticLassoTool magneticTool;
+    Kui::ColorRangeTool rangeTool;
 
     // Taşıma: seçim varken sürüklemek seçili pikselleri taşır (Kdata::MoveInput).
     bool movingPixels = false;

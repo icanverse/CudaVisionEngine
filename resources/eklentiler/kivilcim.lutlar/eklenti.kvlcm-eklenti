@@ -1,0 +1,34 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.lutlar
+AD "Hazır LUT'lar" "Built-in LUTs"
+ACIKLAMA "24 hazır renk görünümü" "24 ready-made color looks"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME icerik
+YAYINCI "Kıvılcım"
+LISANS MPL-2.0
+
+ICERIK lut turkuaz_turuncu lutlar/turkuaz_turuncu.cube "Turkuaz ve turuncu" "Teal and orange"
+ICERIK lut sicak_sinema lutlar/sicak_sinema.cube "Sıcak sinema" "Warm cinema"
+ICERIK lut soguk_sinema lutlar/soguk_sinema.cube "Soğuk sinema" "Cool cinema"
+ICERIK lut gece lutlar/gece.cube "Gece" "Night"
+ICERIK lut gumus lutlar/gumus.cube "Gümüş" "Silver"
+ICERIK lut kasvet lutlar/kasvet.cube "Kasvetli" "Gloomy"
+ICERIK lut sicak_film lutlar/sicak_film.cube "Sıcak film" "Warm film"
+ICERIK lut soguk_film lutlar/soguk_film.cube "Soğuk film" "Cool film"
+ICERIK lut soluk_film lutlar/soluk_film.cube "Soluk film" "Faded film"
+ICERIK lut dia lutlar/dia.cube "Canlı dia" "Vivid slide"
+ICERIK lut yetmisler lutlar/yetmisler.cube "Yetmişler" "Seventies"
+ICERIK lut anlik lutlar/anlik.cube "Anlık film" "Instant film"
+ICERIK lut capraz lutlar/capraz.cube "Çapraz banyo" "Cross process"
+ICERIK lut portre lutlar/portre.cube "Yumuşak portre" "Soft portrait"
+ICERIK lut altin_saat lutlar/altin_saat.cube "Altın saat" "Golden hour"
+ICERIK lut orman lutlar/orman.cube "Orman" "Forest"
+ICERIK lut deniz lutlar/deniz.cube "Deniz" "Sea"
+ICERIK lut sonbahar lutlar/sonbahar.cube "Sonbahar" "Autumn"
+ICERIK lut pastel lutlar/pastel.cube "Pastel" "Pastel"
+ICERIK lut canli lutlar/canli.cube "Canlı" "Vivid"
+ICERIK lut sb_notr lutlar/sb_notr.cube "Siyah beyaz" "Black and white"
+ICERIK lut sb_sert lutlar/sb_sert.cube "Sert siyah beyaz" "Hard black and white"
+ICERIK lut sepya lutlar/sepya.cube "Sepya" "Sepia"
+ICERIK lut mavi_baski lutlar/mavi_baski.cube "Mavi baskı" "Blueprint"

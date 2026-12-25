@@ -147,7 +147,8 @@ void CanvasPanel::render(
     const bool released = ImGui::IsItemDeactivated();
 
     const Kdata::CanvasTool tool = state->tools.activeCanvasTool;
-    const bool navigationTool = tool == Kdata::CanvasTool::NONE || tool == Kdata::CanvasTool::MOVE;
+    const bool rangeDrag = Kui::ColorRangeTool::enabled(*state);   // renk aralığını görüntüden ayarlama
+    const bool navigationTool = !rangeDrag && (tool == Kdata::CanvasTool::NONE || tool == Kdata::CanvasTool::MOVE);
     ImGuiIO& io = ImGui::GetIO();
 
     // ------------------------------------------------ gezinme
@@ -207,6 +208,7 @@ void CanvasPanel::render(
         handlePaintInput(state, croppedTransform, isPaintTool(tool) && activated, active, released);
         textTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TEXT && activated, active, released);
         handleMoveInput(state, croppedTransform, movesPixels && activated, active, released);
+        rangeTool.update(*state, croppedTransform, hovered, activated, active);
         magneticTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::SELECT_MAGNETIC && activated);
     }
 
@@ -228,6 +230,7 @@ void CanvasPanel::render(
         if (hovered && isPaintTool(tool)) drawBrushCursor(drawList, state, transform);
         textTool.draw(drawList, *state, transform);
         magneticTool.draw(drawList, *state, transform);
+        rangeTool.draw(drawList);
     } else {
         const char* emptyText = "Tuval boş veya görsel yüklenmedi";
         const ImVec2 textSize = ImGui::CalcTextSize(emptyText);

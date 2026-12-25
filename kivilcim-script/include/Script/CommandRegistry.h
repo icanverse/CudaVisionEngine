@@ -16,6 +16,8 @@ namespace Kscript {
         BRIGHTNESS, CONTRAST, SATURATION, HUE, EXPOSURE, GAMMA, WHITE_BALANCE, SHADOWS, HIGHLIGHTS,
         // Kayıt defterindeki herhangi bir ayar (yerleşik ya da eklenti): resim.ayar("kimlik", değerler…)
         ADJUST,
+        // Renk araçları (kivilcim.renk): seviyeler, eğriler, renk aralıkları, LUT
+        LEVELS, AUTO_LEVELS, CURVE, HUE_CURVE, COLOR_RANGE, LUT, LUT_IMAGE, LUT_SAVE,
         // Filtreler
         BLUR, GAUSSIAN_BLUR, SHARPEN, EMBOSS, RETINEX,
         // Analiz (yeni değer döndürür)

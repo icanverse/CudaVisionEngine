@@ -507,6 +507,24 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   Tam çözünürlük ekrana yüklenmez; dışa aktarma ve "uygula" adımı aynı zinciri
   tam çözünürlükte çalıştıracaktır.
 
+### Renk araçları (seviyeler, eğriler, HSL, LUT)
+
+- Ayarlar `resources/eklentiler/kivilcim.renk` paketindedir (seviyeler, egriler, ton_egrileri, hsl, lut) ve
+  eklentilerle aynı yoldan geçer; hazır LUT'lar `kivilcim.lutlar`'dadır (`kaynak/lut_uret.py` üretir).
+- Parametre türleri (`Krender::ParameterType`): NUMBER, CURVE, COLOR, LUT. Sayı dışındakiler metin olarak tutulur
+  (`AdjustmentValues::texts`, `LayerAdjustment::text`); .kvlcm'de `anahtar=~<yüzde kodlu metin>` yazılır.
+  Eğri metni `x,y;x,y`, renk `#rrggbb`, LUT bir başvurudur (`paket/kimlik`, `kullanici/ad.cube`).
+- `KernelProgram` eğrileri tabloya çevirip çekirdeğe `KvParams.tables` / `offsets` ile verir (tablo önbellekli).
+- `Krender::ToneCurve`, `ColorRanges` ve `CubeLut` CPU karşılıklarıdır; `ColorRanges::weights` ile `hsl.cu`
+  aynı kalmalıdır.
+- `ImageHistogram` GPU'da hesaplanır. `AdjustmentPipeline::watchAdjustment` ile izlenen ayarın girişi
+  (`Kdata::AdjustmentInput`: histogram + ≤ 512 px kopya) yakalanır; eğri ve seviye arka planı, görüntüden sürükleme
+  ve LUT galerisi bunu kullanır. Panel kapalıyken hesaplanmaz.
+- Arayüz: `Layers/AdjustmentEditors` düzenleyiciyi ayarın tanımından seçer (tür, grup, GORUNUM);
+  `Tools/ColorRangeTool` görüntüden sürükleme, `Tools/LutGallery` galeri ve .cube kaydetme. Geçici durum
+  `Kdata::ColorToolData`'dadır, projeye yazılmaz.
+- `bakeLut` yalnızca `NOKTASAL` ve maskesiz ayarları yazar; ötekiler kullanıcıya bildirilir.
+
 ### Katman sistemi
 
 - `Kdata::LayerData` katmanların tanımını tutar (indeks 0 en alt). İçerik
@@ -763,6 +781,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   bırakılır; metin / ışık / fiziksel tanımları (`ScriptValues.h`) yerinde değişir, maske ağacı
   değişmezdir. Türü çalışırken belli olan hedefte (işlem parametresi) yöntem gerçek türe göre seçilir.
   `kaydet(hedef)` hedef uzantısızsa klasördür, dosya kaynağın adıyla yazılır.
+- Renk komutları: `seviye`, `otoSeviye`, `egri`, `tonEgri`, `renkAralik`, `lut`, `lutResim`, `lutKaydet`. `ayar`
+  ayrıca `"anahtar=değer"` metinleri alır (eğri, renk, LUT yalnızca böyle).
 - `Kheadless::CudaImageBackend` ayarları çalışma alanıyla aynı anlamda uygular (`AdjustmentPipeline::applyAdjustment` ile birebir: RGB / HSV seçimi, gama tersi, beyaz dengesi ölçeği). İkisinden biri değişirse diğeri de güncellenmelidir. Kırpma, ölçek ve harmanlama CPU'dadır; kayıt `Kio::ImageExporter` ile.
   - Maskeli komut kopyada çalışır, `MaskRaster` (CPU, 4×4 örnek, üç geçişli kutu yumuşatma)
     kapsamasıyla özgüne karışır.

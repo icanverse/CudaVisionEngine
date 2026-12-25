@@ -6,6 +6,7 @@
 #include "Processing/LayerAdjustments.h"
 #include "Script/CommandRegistry.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -271,15 +272,23 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
             } else if (kind == Ids::BLUR_SHARPEN) {
                 if (std::lround(v[0]) > 0) chain.add(CommandId::BLUR, {number(std::round(v[0]))}, mask);
                 if (differs(v[1], 0.0f)) chain.add(CommandId::SHARPEN, {number(v[1])}, mask);
+            } else if (kind == Ids::LUT && !definition->isNeutral(v) && !v.text(0).empty()) {
+                chain.add(CommandId::LUT, {quoteText(v.text(0)), number(v[1])}, mask);
             } else if (!definition->isNeutral(v)) {
-                // Eklenti ayarı: genel ayar komutu, değerler parametre sırasıyla. Maske bu komutta henüz yok.
+                // Eklenti ayarı: genel ayar komutu. Metin parametresi (eğri, renk, LUT) varsa ya da parametre çoksa
+                // yalnızca değişenler "anahtar=değer" olarak, yoksa değerler parametre sırasıyla.
                 std::vector<std::string> arguments = {quoteText(kind)};
-                for (std::size_t p = 0; p < definition->parameters.size(); ++p) arguments.push_back(number(v[p]));
-                chain.add(CommandId::ADJUST, arguments);
-                if (!mask.empty()) {
-                    note("\"" + definition->nameTr + "\" maskeli; betikte tüm resme uygulanır",
-                         "\"" + definition->nameTr + "\" is masked; the script applies it to the whole image");
+                const std::vector<Krender::ParameterDefinition>& parameters = definition->parameters;
+                const bool named = parameters.size() > 6 || std::any_of(parameters.begin(), parameters.end(),
+                                                                        [](const auto& parameter) { return parameter.isText(); });
+                for (std::size_t p = 0; p < parameters.size(); ++p) {
+                    if (!named) arguments.push_back(number(v[p]));
+                    else if (parameters[p].isText() ? !v.text(p).empty() && v.text(p) != parameters[p].neutralText
+                                                    : differs(v[p], parameters[p].neutral)) {
+                        arguments.push_back(quoteText(parameters[p].key + "=" + (parameters[p].isText() ? v.text(p) : number(v[p]))));
+                    }
                 }
+                chain.add(CommandId::ADJUST, arguments, mask);
             }
         }
     }

@@ -40,6 +40,7 @@ namespace Kdata {
     struct AdjustmentParam {
         std::string key;
         float value = 0.0f;
+        std::string text;               // eğri, renk ya da LUT parametresi (Krender::ParameterType)
         bool operator==(const AdjustmentParam&) const = default;
     };
 
@@ -67,7 +68,22 @@ namespace Kdata {
                     return;
                 }
             }
-            params.push_back({key, newValue});
+            params.push_back({key, newValue, {}});
+        }
+        const std::string* text(const std::string& key) const {
+            for (const AdjustmentParam& param : params) {
+                if (param.key == key) return &param.text;
+            }
+            return nullptr;
+        }
+        void setText(const std::string& key, std::string newText) {
+            for (AdjustmentParam& param : params) {
+                if (param.key == key) {
+                    param.text = std::move(newText);
+                    return;
+                }
+            }
+            params.push_back({key, 0.0f, std::move(newText)});
         }
 
         // Ayar maskesi: boşsa ayar tüm katmana uygulanır; değilse yalnızca bu

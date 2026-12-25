@@ -1,0 +1,110 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.renk
+AD "Renk araçları" "Color tools"
+ACIKLAMA "Seviyeler, eğriler, renk aralıkları ve LUT" "Levels, curves, color ranges and LUTs"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME cekirdek
+ARKA_UC cuda
+YAYINCI "Kıvılcım"
+LISANS MPL-2.0
+
+AYAR seviyeler "Seviyeler" "Levels"
+  ACIKLAMA "Siyah, beyaz ve orta tonu histogram üstünde ayarlar." "Sets black, white and midtone points on the histogram."
+  KAYNAK kernels/seviyeler.cu
+  GIRIS seviyeler
+  NOKTASAL
+  GORUNUM seviyeler
+  GRUP "RGB" "RGB"
+  PARAMETRE rgb_siyah "Siyah" "Black" 0 0 254 "%.0f"
+  PARAMETRE rgb_gama "Orta ton" "Midtone" 1 0.1 9.99 "%.2f"
+  PARAMETRE rgb_beyaz "Beyaz" "White" 255 1 255 "%.0f"
+  PARAMETRE rgb_cikis_siyah "Çıkış siyahı" "Output black" 0 0 255 "%.0f"
+  PARAMETRE rgb_cikis_beyaz "Çıkış beyazı" "Output white" 255 0 255 "%.0f"
+  GRUP "Kırmızı" "Red"
+  PARAMETRE kirmizi_siyah "Siyah" "Black" 0 0 254 "%.0f"
+  PARAMETRE kirmizi_gama "Orta ton" "Midtone" 1 0.1 9.99 "%.2f"
+  PARAMETRE kirmizi_beyaz "Beyaz" "White" 255 1 255 "%.0f"
+  PARAMETRE kirmizi_cikis_siyah "Çıkış siyahı" "Output black" 0 0 255 "%.0f"
+  PARAMETRE kirmizi_cikis_beyaz "Çıkış beyazı" "Output white" 255 0 255 "%.0f"
+  GRUP "Yeşil" "Green"
+  PARAMETRE yesil_siyah "Siyah" "Black" 0 0 254 "%.0f"
+  PARAMETRE yesil_gama "Orta ton" "Midtone" 1 0.1 9.99 "%.2f"
+  PARAMETRE yesil_beyaz "Beyaz" "White" 255 1 255 "%.0f"
+  PARAMETRE yesil_cikis_siyah "Çıkış siyahı" "Output black" 0 0 255 "%.0f"
+  PARAMETRE yesil_cikis_beyaz "Çıkış beyazı" "Output white" 255 0 255 "%.0f"
+  GRUP "Mavi" "Blue"
+  PARAMETRE mavi_siyah "Siyah" "Black" 0 0 254 "%.0f"
+  PARAMETRE mavi_gama "Orta ton" "Midtone" 1 0.1 9.99 "%.2f"
+  PARAMETRE mavi_beyaz "Beyaz" "White" 255 1 255 "%.0f"
+  PARAMETRE mavi_cikis_siyah "Çıkış siyahı" "Output black" 0 0 255 "%.0f"
+  PARAMETRE mavi_cikis_beyaz "Çıkış beyazı" "Output white" 255 0 255 "%.0f"
+SON
+
+AYAR egriler "Eğriler" "Curves"
+  ACIKLAMA "Ton eğrileri: tüm renkler, tek tek kanallar ve yalnızca parlaklık." "Tone curves: all colors, single channels and luminance only."
+  KAYNAK kernels/egriler.cu
+  GIRIS egriler
+  NOKTASAL
+  EGRI rgb "RGB" "RGB" ton
+  EGRI kirmizi "Kırmızı" "Red" ton
+  EGRI yesil "Yeşil" "Green" ton
+  EGRI mavi "Mavi" "Blue" ton
+  EGRI parlaklik "Parlaklık" "Luminance" ton
+SON
+
+AYAR ton_egrileri "Ton eğrileri" "Hue curves"
+  ACIKLAMA "Rengin tonuna, doygunluğuna ya da parlaklığına göre ayar." "Adjusts by the hue, saturation or luminance of the color."
+  KAYNAK kernels/egriler.cu
+  GIRIS tonEgrileri
+  NOKTASAL
+  EGRI ton_ton "Ton → ton" "Hue vs hue" renk
+  EGRI ton_doygunluk "Ton → doygunluk" "Hue vs saturation" renk
+  EGRI ton_parlaklik "Ton → parlaklık" "Hue vs luminance" renk
+  EGRI doygunluk_doygunluk "Doygunluk → doygunluk" "Saturation vs saturation" duz
+  EGRI parlaklik_doygunluk "Parlaklık → doygunluk" "Luminance vs saturation" duz
+SON
+
+AYAR hsl "Renk aralıkları (HSL)" "Color ranges (HSL)"
+  ACIKLAMA "Sekiz renk aralığının tonunu, doygunluğunu ve parlaklığını ayrı ayrı ayarlar." "Adjusts the hue, saturation and luminance of eight color ranges."
+  KAYNAK kernels/hsl.cu
+  GIRIS renkAraliklari
+  NOKTASAL
+  GORUNUM renk_araliklari
+  GRUP "Ton" "Hue"
+  PARAMETRE ton_kirmizi "Kırmızı" "Red" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_turuncu "Turuncu" "Orange" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_sari "Sarı" "Yellow" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_yesil "Yeşil" "Green" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_turkuaz "Turkuaz" "Aqua" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_mavi "Mavi" "Blue" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_mor "Mor" "Purple" 0 -60 60 "%+.0f°"
+  PARAMETRE ton_macenta "Macenta" "Magenta" 0 -60 60 "%+.0f°"
+  GRUP "Doygunluk" "Saturation"
+  PARAMETRE doygunluk_kirmizi "Kırmızı" "Red" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_turuncu "Turuncu" "Orange" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_sari "Sarı" "Yellow" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_yesil "Yeşil" "Green" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_turkuaz "Turkuaz" "Aqua" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_mavi "Mavi" "Blue" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_mor "Mor" "Purple" 0 -100 100 "%+.0f"
+  PARAMETRE doygunluk_macenta "Macenta" "Magenta" 0 -100 100 "%+.0f"
+  GRUP "Parlaklık" "Luminance"
+  PARAMETRE parlaklik_kirmizi "Kırmızı" "Red" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_turuncu "Turuncu" "Orange" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_sari "Sarı" "Yellow" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_yesil "Yeşil" "Green" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_turkuaz "Turkuaz" "Aqua" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_mavi "Mavi" "Blue" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_mor "Mor" "Purple" 0 -100 100 "%+.0f"
+  PARAMETRE parlaklik_macenta "Macenta" "Magenta" 0 -100 100 "%+.0f"
+SON
+
+AYAR lut "LUT" "LUT"
+  ACIKLAMA "Hazır renk görünümü (.cube) uygular." "Applies a color look (.cube)."
+  KAYNAK kernels/lut.cu
+  GIRIS lutUygula
+  NOKTASAL
+  LUT lut "LUT" "LUT"
+  PARAMETRE yogunluk "Yoğunluk" "Strength" 1 0 1 "%.2f"
+SON

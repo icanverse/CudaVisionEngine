@@ -17,6 +17,7 @@ namespace Kscript {
     struct CallArguments {
         std::vector<double> numbers;        // parametre sırasıyla (eksik isteğe bağlılar varsayılanla)
         std::vector<double> rest;           // değişken sayıdaki son parametrenin sayıları
+        std::vector<std::string> restTexts; // değişken sayıdaki son parametrenin yazıları (ayar: "anahtar=değer")
         std::vector<std::string> strings;   // aynı indeksler; yazı olmayanlar boş
         std::vector<ImageHandle> images;    // aynı indeksler; resim olmayanlar NO_IMAGE
         MaskRef mask;                       // isteğe bağlı maske (yoksa boş: tüm resim)
@@ -54,6 +55,13 @@ namespace Kscript {
         // Fiziksel katmanı gri derinlik resmine çevirir (yakın açık). reference: boyut için
         // (NO_IMAGE: dosyanın / tahminin kendi boyutu).
         virtual ImageHandle depthToImage(const DepthSpec& depth, ImageHandle reference, std::string& error) = 0;
+
+        // LUT kafesi: tüm renkleri içeren resim ve onun .cube olarak kaydı.
+        virtual ImageHandle createLutImage(int, std::string& error) { error = "LUT burada kullanılamaz"; return NO_IMAGE; }
+        virtual bool saveLut(ImageHandle, const std::string&, const std::string&, std::string& error) {
+            error = "LUT burada kullanılamaz";
+            return false;
+        }
     };
 
     // Eklenti betiklerinde açık belge (arayüz uygular; testler taklidiyle). Sayfalar kimlikle tutulur (sırası

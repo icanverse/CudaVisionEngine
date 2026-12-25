@@ -12,7 +12,11 @@
 #include "Lighting/LightingRenderer.h"
 #include "OperationWrapper.cuh"
 #include "Render/AdjustmentRegistry.h"
+#include "Plugin/KvlcmText.h"
 #include "Render/ColorProfile.h"
+#include "Render/ColorRanges.h"
+#include "Render/CubeLut.h"
+#include "Render/ImageHistogram.h"
 #include "Text/TextRasterizer.h"
 #include "stb_image_resize.h"
 
@@ -25,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <sstream>
 
 namespace Kheadless {
@@ -206,9 +211,152 @@ ImageHandle CudaImageBackend::copy(ImageHandle handle) {
     return image == nullptr ? NO_IMAGE : store(*image);
 }
 
+ImageHandle CudaImageBackend::createLutImage(int size, std::string&) {
+    Image image;
+    image.width = size * size;
+    image.height = size;
+    image.rgb = Krender::CubeLut::latticeImage(size);
+    image.icc = Krender::ColorProfile::srgb().iccBytes();
+    return store(std::move(image));
+}
+
+bool CudaImageBackend::saveLut(ImageHandle handle, const std::string& pathUtf8, const std::string& title, std::string& error) {
+    const Image* image = find(handle);
+    if (image == nullptr) {
+        error = "geçersiz resim";
+        return false;
+    }
+    Krender::CubeLut lut;
+    if (!Krender::CubeLut::fromLattice(image->rgb, image->width, image->height, lut, error)) return false;
+    lut.title = title;
+    return lut.save(fromUtf8(pathUtf8), error);
+}
+
 void CudaImageBackend::release(ImageHandle handle) {
     images.erase(handle);
 }
+
+namespace {
+
+bool hasCubeExtension(const std::string& path) {
+    std::string extension = path.size() >= 5 ? path.substr(path.size() - 5) : std::string();
+    for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return extension == ".cube";
+}
+
+// Metin parametresi (eğri, renk, LUT): biçimi denetler; LUT'un okunabildiğine de bakar.
+bool setText(const Krender::AdjustmentDefinition& definition, Krender::AdjustmentValues& values, int index,
+             const std::string& text, std::string& error) {
+    const Krender::ParameterDefinition& parameter = definition.parameters[index];
+    if (!parameter.accepts(text, error)) return false;
+    if (parameter.type == Krender::ParameterType::LUT && !text.empty()) {
+        if (!Krender::LutLibrary::isLibraryReference(text) && !hasCubeExtension(text)) {
+            error = "LUT bulunamadı: " + text + " (.cube dosyası, \"paket/kimlik\" ya da \"kullanici/ad.cube\")";
+            return false;
+        }
+        if (Krender::LutLibrary::load(text, error) == nullptr) return false;
+    }
+    values.setText(index, text);
+    return true;
+}
+
+// Kanal adı → anahtar (iki dilde); bilinmiyorsa boş.
+std::string channelKey(const std::string& name, bool luminance) {
+    if (name.empty() || name == "rgb") return "rgb";
+    if (name == "kirmizi" || name == "red") return "kirmizi";
+    if (name == "yesil" || name == "green") return "yesil";
+    if (name == "mavi" || name == "blue") return "mavi";
+    if (luminance && (name == "parlaklik" || name == "luminance")) return "parlaklik";
+    return {};
+}
+
+// Renk araçlarının kısa komutları (kivilcim.renk ayarları).
+bool applyColorTool(EngineFactory& vision, CommandId command, int width, int height,
+                    const Kscript::CallArguments& arguments, std::string& error) {
+    namespace Ids = Krender::AdjustmentIds;
+    const char* id = command == CommandId::CURVE         ? Ids::CURVES
+                     : command == CommandId::HUE_CURVE   ? Ids::HUE_CURVES
+                     : command == CommandId::COLOR_RANGE ? Ids::COLOR_RANGES
+                     : command == CommandId::LUT         ? Ids::LUT
+                                                         : Ids::LEVELS;
+    const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(id);
+    if (definition == nullptr) {
+        error = std::string("programla gelen ") + Ids::COLOR_PLUGIN + " paketi yüklü değil ya da kapalı";
+        return false;
+    }
+    const auto number = [&](std::size_t index) { return static_cast<float>(arguments.numbers[index]); };
+    const auto text = [&](std::size_t index) -> const std::string& { return arguments.strings[index]; };
+    Krender::AdjustmentValues values = definition->neutralValues();
+    const auto setNumber = [&](const std::string& key, float value) {
+        const int index = definition->parameterIndex(key);
+        if (index < 0) return;
+        const Krender::ParameterDefinition& parameter = definition->parameters[index];
+        values[index] = std::clamp(value, parameter.minimum, parameter.maximum);
+    };
+
+    if (command == CommandId::LEVELS) {
+        const std::string channel = channelKey(text(3), false);
+        if (channel.empty()) {
+            error = "bilinmeyen kanal: " + text(3) + " (rgb, kirmizi, yesil, mavi)";
+            return false;
+        }
+        if (number(0) >= number(1)) {
+            error = "siyah noktası beyaz noktasından küçük olmalı";
+            return false;
+        }
+        setNumber(channel + "_siyah", number(0));
+        setNumber(channel + "_beyaz", number(1));
+        setNumber(channel + "_gama", number(2));
+    } else if (command == CommandId::AUTO_LEVELS) {
+        const auto histogram = Krender::ImageHistogram::compute(vision.getDeviceData(), width, height, 3);
+        const bool perChannel = number(0) != 0.0f;
+        const auto ranges = Krender::AutoLevels::find(histogram, perChannel);
+        const char* channels[] = {"kirmizi", "yesil", "mavi"};
+        for (int c = 0; c < (perChannel ? 3 : 1); ++c) {
+            const std::string channel = perChannel ? channels[c] : "rgb";
+            setNumber(channel + "_siyah", std::round(ranges[c].black * 255.0f));
+            setNumber(channel + "_beyaz", std::round(ranges[c].white * 255.0f));
+        }
+    } else if (command == CommandId::CURVE) {
+        const std::string channel = channelKey(text(1), true);
+        if (channel.empty()) {
+            error = "bilinmeyen kanal: " + text(1) + " (rgb, kirmizi, yesil, mavi, parlaklik)";
+            return false;
+        }
+        if (!setText(*definition, values, definition->parameterIndex(channel), text(0), error)) return false;
+    } else if (command == CommandId::HUE_CURVE) {
+        static const std::map<std::string, std::string> KINDS = {
+            {"ton", "ton_ton"}, {"hue", "ton_ton"}, {"doygunluk", "ton_doygunluk"}, {"saturation", "ton_doygunluk"},
+            {"parlaklik", "ton_parlaklik"}, {"luminance", "ton_parlaklik"},
+            {"doygunluk_doygunluk", "doygunluk_doygunluk"}, {"saturation_saturation", "doygunluk_doygunluk"},
+            {"parlaklik_doygunluk", "parlaklik_doygunluk"}, {"luminance_saturation", "parlaklik_doygunluk"}};
+        const auto kind = KINDS.find(text(0));
+        if (kind == KINDS.end()) {
+            error = "bilinmeyen eğri türü: " + text(0) + " (ton, doygunluk, parlaklik, doygunluk_doygunluk, parlaklik_doygunluk)";
+            return false;
+        }
+        if (!setText(*definition, values, definition->parameterIndex(kind->second), text(1), error)) return false;
+    } else if (command == CommandId::COLOR_RANGE) {
+        const auto& ranges = Krender::ColorRanges::ALL;
+        const auto range = std::find_if(ranges.begin(), ranges.end(), [&](const Krender::ColorRanges::Range& candidate) {
+            return text(0) == candidate.key || text(0) == candidate.englishKey;
+        });
+        if (range == ranges.end()) {
+            error = "bilinmeyen renk: " + text(0) + " (kirmizi, turuncu, sari, yesil, turkuaz, mavi, mor, macenta)";
+            return false;
+        }
+        setNumber(std::string("ton_") + range->key, number(1));
+        setNumber(std::string("doygunluk_") + range->key, number(2));
+        setNumber(std::string("parlaklik_") + range->key, number(3));
+    } else {
+        if (!setText(*definition, values, definition->parameterIndex("lut"), text(0), error)) return false;
+        setNumber("yogunluk", number(1));
+    }
+    definition->apply(vision, values);
+    return true;
+}
+
+} // namespace
 
 bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::CallArguments& arguments, std::string& error) {
     EngineFactory& vision = engineFor(image.width, image.height);
@@ -255,10 +403,45 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
                 return false;
             }
             Krender::AdjustmentValues parameters = definition->neutralValues();
-            for (std::size_t i = 0; i < arguments.rest.size(); ++i) parameters[i] = static_cast<float>(arguments.rest[i]);
+            for (std::size_t i = 0; i < arguments.rest.size(); ++i) {
+                if (definition->parameters[i].isText()) {
+                    error = definition->parameters[i].key + " \"" + definition->parameters[i].key + "=değer\" yazısıyla verilir";
+                    return false;
+                }
+                parameters[i] = static_cast<float>(arguments.rest[i]);
+            }
+            for (const std::string& text : arguments.restTexts) {
+                std::string key, value;
+                float numberValue = 0.0f;
+                if (!Kplugin::splitKeyValue(text, key, value)) {
+                    error = "değerler \"anahtar=değer\" biçiminde olmalı: " + text;
+                    return false;
+                }
+                const int index = definition->parameterIndex(key);
+                if (index < 0) {
+                    error = id + " ayarında '" + key + "' parametresi yok";
+                    return false;
+                }
+                if (definition->parameters[index].isText()) {
+                    if (!setText(*definition, parameters, index, value, error)) return false;
+                } else if (Kplugin::parseNumber(value, numberValue)) {
+                    parameters[index] = numberValue;
+                } else {
+                    error = "'" + key + "' için sayı bekleniyor: " + value;
+                    return false;
+                }
+            }
             definition->apply(vision, parameters);
             break;
         }
+        case CommandId::LEVELS:
+        case CommandId::AUTO_LEVELS:
+        case CommandId::CURVE:
+        case CommandId::HUE_CURVE:
+        case CommandId::COLOR_RANGE:
+        case CommandId::LUT:
+            if (!applyColorTool(vision, command, image.width, image.height, arguments, error)) return false;
+            break;
         case CommandId::BRIGHTNESS:    adjust(Ids::BRIGHTNESS_CONTRAST, {{0, number(0)}}); break;
         case CommandId::CONTRAST:      adjust(Ids::BRIGHTNESS_CONTRAST, {{1, number(0)}}); break;
         case CommandId::SATURATION:    adjust(Ids::HUE_SATURATION, {{1, number(0)}}); break;

@@ -4,6 +4,7 @@
 #include "ContributionParsing.h"
 #include "KernelProgram.h"
 #include "Plugin/PluginRegistry.h"
+#include "Render/ColorRanges.h"
 
 #include <algorithm>
 #include <cctype>
@@ -26,6 +27,43 @@ constexpr float WHITE_BALANCE_SCALE = 0.15f / 100.0f;
 
 bool isNot(float value, float neutral) {
     return std::fabs(value - neutral) > EPSILON;
+}
+
+bool sameColor(const std::string& a, const std::string& b) {
+    const auto normalized = [](const std::string& text) {
+        std::string result;
+        for (const char c : text) {
+            if (c != '#') result += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return result;
+    };
+    return normalized(a) == normalized(b);
+}
+
+// Tüm parametreler etkisiz değerinde mi (renk için: varsayılanında).
+bool allNeutral(const std::vector<ParameterDefinition>& parameters, const AdjustmentValues& values) {
+    for (std::size_t i = 0; i < parameters.size() && i < values.size(); ++i) {
+        const ParameterDefinition& parameter = parameters[i];
+        const std::string& text = values.text(i);
+        switch (parameter.type) {
+            case ParameterType::NUMBER:
+                if (isNot(values[i], parameter.neutral)) return false;
+                break;
+            case ParameterType::CURVE: {
+                ToneCurve curve;
+                std::string ignored;
+                if (!text.empty() && ToneCurve::parse(text, parameter.curve, curve, ignored) && !curve.isNeutral()) return false;
+                break;
+            }
+            case ParameterType::COLOR:
+                if (!text.empty() && !sameColor(text, parameter.neutralText)) return false;
+                break;
+            case ParameterType::LUT:
+                if (!text.empty()) return false;
+                break;
+        }
+    }
+    return true;
 }
 
 // Parlaklık, kontrast, gölge/ışık ve gama RGB'de yapılır: HSV'de yalnızca V
@@ -94,6 +132,7 @@ YAYINCI "Kıvılcım"
 AYAR ayar.parlaklik_kontrast "Parlaklık / Kontrast" "Brightness / Contrast"
   ACIKLAMA "Görüntünün parlaklığını ve kontrastını ayarlar." "Adjusts the brightness and contrast of the image."
   YERLESIK parlaklik_kontrast
+  NOKTASAL
   PARAMETRE parlaklik "Parlaklık" "Brightness" 0 -1 1 "%.2f"
   PARAMETRE kontrast "Kontrast" "Contrast" 1 0 2 "%.2f"
 SON
@@ -101,6 +140,7 @@ SON
 AYAR ayar.renk_dengesi "Sıcaklık / Ton" "Temperature / Tint"
   ACIKLAMA "Renk sıcaklığını ve yeşil-macenta tonunu ayarlar." "Adjusts colour temperature and green-magenta tint."
   YERLESIK renk_dengesi
+  NOKTASAL
   PARAMETRE sicaklik "Sıcaklık" "Temperature" 0 -100 100 "%.0f"
   PARAMETRE ton "Ton" "Tint" 0 -100 100 "%.0f"
 SON
@@ -108,6 +148,7 @@ SON
 AYAR ayar.ton_doygunluk "Ton / Doygunluk" "Hue / Saturation"
   ACIKLAMA "Renk tonunu, doygunluğu ve açıklığı ayarlar." "Adjusts hue, saturation and lightness."
   YERLESIK ton_doygunluk
+  NOKTASAL
   PARAMETRE aci "Ton açısı" "Hue" 0 -180 180 "%.0f°"
   PARAMETRE doygunluk "Doygunluk" "Saturation" 1 0 2 "%.2f"
   PARAMETRE aciklik "Açıklık" "Lightness" 1 0 2 "%.2f"
@@ -116,6 +157,7 @@ SON
 AYAR ayar.pozlama_gama "Pozlama / Gama" "Exposure / Gamma"
   ACIKLAMA "Pozlamayı ve gama eğrisini ayarlar." "Adjusts exposure and the gamma curve."
   YERLESIK pozlama_gama
+  NOKTASAL
   PARAMETRE pozlama "Pozlama" "Exposure" 0 -5 5 "%.2f EV"
   PARAMETRE gama "Gama" "Gamma" 1 0.1 3 "%.2f"
 SON
@@ -123,6 +165,7 @@ SON
 AYAR ayar.golge_isik "Gölgeler / Işıklar" "Shadows / Highlights"
   ACIKLAMA "Koyu ve açık bölgeleri ayrı ayrı ayarlar." "Adjusts dark and bright areas separately."
   YERLESIK golge_isik
+  NOKTASAL
   PARAMETRE golge "Gölgeler" "Shadows" 0 -1 1 "%.2f"
   PARAMETRE isik "Işıklar" "Highlights" 0 -1 1 "%.2f"
 SON
@@ -206,6 +249,7 @@ bool parseParameter(const std::vector<std::string>& tokens, ParameterDefinition&
                 continue;
             }
             std::size_t j = i + 1;
+            if (j < format.size() && format[j] == '+') ++j;   // "%+.0f": işaret her zaman gösterilir
             while (j < format.size() && (std::isdigit(static_cast<unsigned char>(format[j])) || format[j] == '.')) ++j;
             if (j >= format.size() || format[j] != 'f') valid = false;
             ++specifiers;
@@ -216,6 +260,49 @@ bool parseParameter(const std::vector<std::string>& tokens, ParameterDefinition&
             return false;
         }
         out.format = format;
+    }
+    return true;
+}
+
+bool isTextParameter(const std::string& word) {
+    return word == "EGRI" || word == "RENK" || word == "LUT";
+}
+
+bool parseTextParameter(const std::vector<std::string>& tokens, ParameterDefinition& out, std::string& error) {
+    const std::string& word = tokens.front();
+    const std::size_t count = tokens.size();
+    if (word == "EGRI" ? (count != 4 && count != 5) : word == "RENK" ? count != 5 : count != 4) {
+        error = word == "EGRI"   ? "biçim: EGRI <anahtar> \"Ad\" \"Name\" [ton | renk | duz]"
+                : word == "RENK" ? "biçim: RENK <anahtar> \"Ad\" \"Name\" \"#rrggbb\""
+                                 : "biçim: LUT <anahtar> \"Ad\" \"Name\"";
+        return false;
+    }
+    out.key = tokens[1];
+    out.nameTr = tokens[2];
+    out.nameEn = tokens[3];
+    if (!Kplugin::isValidLocalId(out.key)) {
+        error = "geçersiz parametre anahtarı '" + out.key + "'";
+        return false;
+    }
+    if (word == "EGRI") {
+        out.type = ParameterType::CURVE;
+        const std::string kind = count == 5 ? tokens[4] : "ton";
+        if (kind == "ton") out.curve = CurveKind::TONE;
+        else if (kind == "renk") out.curve = CurveKind::HUE;
+        else if (kind == "duz") out.curve = CurveKind::FLAT;
+        else {
+            error = "bilinmeyen eğri türü '" + kind + "' (ton, renk, duz)";
+            return false;
+        }
+    } else if (word == "RENK") {
+        out.type = ParameterType::COLOR;
+        if (tokens[4].empty() || !out.accepts(tokens[4], error)) {
+            error = "varsayılan renk \"#rrggbb\" biçiminde olmalı";
+            return false;
+        }
+        out.neutralText = tokens[4].front() == '#' ? tokens[4] : "#" + tokens[4];
+    } else {
+        out.type = ParameterType::LUT;
     }
     return true;
 }
@@ -284,9 +371,11 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
         if (word == "ACIKLAMA" && (count == 2 || count == 3)) {
             definition.descriptionTr = line.tokens[1];
             if (count == 3) definition.descriptionEn = line.tokens[2];
-        } else if (word == "PARAMETRE") {
+        } else if (word == "PARAMETRE" || ContributionParsing::isTextParameter(word)) {
             ParameterDefinition parameter;
-            if (!ContributionParsing::parseParameter(line.tokens, parameter, error)) {
+            const bool parsed = word == "PARAMETRE" ? ContributionParsing::parseParameter(line.tokens, parameter, error)
+                                                    : ContributionParsing::parseTextParameter(line.tokens, parameter, error);
+            if (!parsed) {
                 error = where + error;
                 return false;
             }
@@ -294,7 +383,19 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
                 error = where + "aynı parametre iki kez: " + parameter.key;
                 return false;
             }
+            parameter.group = static_cast<int>(definition.groups.size()) - 1;
             definition.parameters.push_back(std::move(parameter));
+        } else if (word == "GRUP" && (count == 2 || count == 3)) {
+            definition.groups.push_back({line.tokens[1], count == 3 ? line.tokens[2] : std::string()});
+        } else if (word == "NOKTASAL" && count == 1) {
+            definition.pointwise = true;
+        } else if (word == "GORUNUM" && count == 2) {
+            if (line.tokens[1] == "seviyeler") definition.view = AdjustmentView::LEVELS;
+            else if (line.tokens[1] == "renk_araliklari") definition.view = AdjustmentView::RANGES;
+            else {
+                error = where + "bilinmeyen görünüm '" + line.tokens[1] + "' (seviyeler, renk_araliklari)";
+                return false;
+            }
         } else if (word == "YERLESIK" && count == 2) {
             builtinName = line.tokens[1];
         } else if (word == "KAYNAK" && count == 2) {
@@ -308,13 +409,27 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
             }
             definition.iconFile = packageFile(line.tokens[1]);
         } else {
-            error = where + "AYAR bloğunda beklenmeyen satır '" + word + "' (ACIKLAMA, PARAMETRE, KAYNAK, GIRIS, IKON)";
+            error = where + "AYAR bloğunda beklenmeyen satır '" + word + "' (ACIKLAMA, PARAMETRE, EGRI, RENK, LUT, GRUP, GORUNUM, NOKTASAL, KAYNAK, GIRIS, IKON)";
             return false;
         }
     }
     if (definition.parameters.size() > static_cast<std::size_t>(MAX_ADJUSTMENT_PARAMETERS)) {
         error = "en çok " + std::to_string(MAX_ADJUSTMENT_PARAMETERS) + " parametre olabilir";
         return false;
+    }
+    // Özel düzenleyiciler her grupta belli sayıda PARAMETRE bekler.
+    if (definition.view != AdjustmentView::STANDARD) {
+        const int wanted = definition.view == AdjustmentView::LEVELS ? 5 : ColorRanges::COUNT;
+        std::vector<int> counts(definition.groups.size(), 0);
+        bool valid = !definition.groups.empty();
+        for (const ParameterDefinition& parameter : definition.parameters) {
+            if (parameter.group < 0 || parameter.isText()) valid = false;
+            else ++counts[parameter.group];
+        }
+        if (!valid || std::any_of(counts.begin(), counts.end(), [&](int n) { return n != wanted; })) {
+            error = "bu GORUNUM için her GRUP'ta " + std::to_string(wanted) + " PARAMETRE olmalı";
+            return false;
+        }
     }
 
     if (!builtinName.empty()) {
@@ -339,12 +454,9 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
         auto program = std::make_shared<KernelProgram>(plugin.manifest.id, definition.id, file, entry);
         const std::vector<ParameterDefinition> parameters = definition.parameters;
         definition.apply = [program, parameters](EngineFactory& engine, const AdjustmentValues& values) {
-            bool neutral = true;
-            for (std::size_t i = 0; i < parameters.size(); ++i) {
-                if (isNot(values[i], parameters[i].neutral)) neutral = false;
-            }
-            if (!neutral || parameters.empty()) program->run(engine, values, static_cast<int>(parameters.size()));
+            if (!allNeutral(parameters, values) || parameters.empty()) program->run(engine, values, parameters);
         };
+        definition.prepare = [program] { return program->prepare(); };
     }
 
     const std::string id = definition.id;
@@ -383,15 +495,33 @@ bool AdjustmentDefinition::isBuiltin() const {
 
 AdjustmentValues AdjustmentDefinition::neutralValues() const {
     AdjustmentValues values{};
-    for (std::size_t i = 0; i < parameters.size() && i < values.size(); ++i) values[i] = parameters[i].neutral;
+    for (std::size_t i = 0; i < parameters.size() && i < values.size(); ++i) {
+        values[i] = parameters[i].neutral;
+        if (!parameters[i].neutralText.empty()) values.setText(i, parameters[i].neutralText);
+    }
     return values;
 }
 
 bool AdjustmentDefinition::isNeutral(const AdjustmentValues& values) const {
-    for (std::size_t i = 0; i < parameters.size() && i < values.size(); ++i) {
-        if (isNot(values[i], parameters[i].neutral)) return false;
+    return allNeutral(parameters, values);
+}
+
+bool ParameterDefinition::accepts(const std::string& text, std::string& error) const {
+    if (text.empty()) return true;
+    if (type == ParameterType::CURVE) {
+        ToneCurve parsed;
+        return ToneCurve::parse(text, curve, parsed, error);
     }
-    return true;
+    if (type == ParameterType::COLOR) {
+        const std::size_t start = text.front() == '#' ? 1 : 0;
+        if (text.size() == start + 6 && std::all_of(text.begin() + static_cast<std::ptrdiff_t>(start), text.end(),
+                                                    [](unsigned char c) { return std::isxdigit(c) != 0; })) return true;
+        error = "renk \"#rrggbb\" biçiminde olmalı: " + text;
+        return false;
+    }
+    if (type == ParameterType::LUT) return true;
+    error = key + " sayı olmalı";
+    return false;
 }
 
 int AdjustmentDefinition::parameterIndex(const std::string& key) const {

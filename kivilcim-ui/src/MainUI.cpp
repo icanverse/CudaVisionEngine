@@ -188,6 +188,7 @@ MainUI::~MainUI() {
     }
 
     nodeGraphEditor.release();
+    lutGallery.release();
     Kui::DialogFrame::releaseBackdrop();
     Kui::PluginIcons::shutdown();
     IconManager::shutdown();
@@ -1124,7 +1125,13 @@ void MainUI::renderPanels() {
         createMaterialLayer();
         materialPipeline.update(appState, layerStack);
         updateDisplayProfile();
+        // Özellikler açıkken histogram ve düzenlenen ayarın girişi hazırlanır.
+        const bool inspectorVisible = appState.editors.toolbars.properties && !appState.editors.script.open && !presentationShow.active();
+        const bool watching = inspectorVisible && Kui::LayerAdjustments::findActive(appState.layers) != nullptr;
+        adjustmentPipeline.watchAdjustment(watching ? appState.layers.activeAdjustmentId : -1);
         adjustmentPipeline.render(appState.layers, layerStack);
+        appState.colorTools.composite = inspectorVisible ? adjustmentPipeline.compositeHistogram() : nullptr;
+        appState.colorTools.input = adjustmentPipeline.getAdjustmentInput();
         presentationShow.renderTransition(appState);
         {
             // Seçili materyal katmanının derleme durumu (Özellikler paneli)
@@ -1149,6 +1156,7 @@ void MainUI::renderPanels() {
         depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
         lightingEditor.render(appState, layerStack);
         nodeGraphEditor.render(appState);
+        lutGallery.render(appState, workspaceUI.getViewportId());
 
         // Dosya pencereleri (çalışma alanı penceresinin ortasında)
         if (saveAsDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId())) {
@@ -1164,7 +1172,8 @@ void MainUI::renderPanels() {
         // Fiziksel Katman editoru acikken askiya alinir (kendi gecmisi var).
         // Editörler açıkken geçmiş askıdadır; kapanınca tüm oturum tek adım olur.
         workspaceHistory.setSuspended(appState.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH ||
-                                      appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING);
+                                      appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING ||
+                                      appState.colorTools.galleryOpen);
         workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive());
 
         if (appState.themeToggleRequested) {

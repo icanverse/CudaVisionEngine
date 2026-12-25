@@ -98,9 +98,22 @@ Ayarın tam kimliği `<eklenti kimliği>/<ayar>` biçimindedir, örneğin `com.o
 Proje dosyası ayarları bu kimlik ve parametre anahtarlarıyla saklar. Bu yüzden yayımlandıktan
 sonra kimliği ve anahtarları değiştirmeyin.
 
-- En çok 16 parametre olabilir.
-- Biçim dizgesi tek bir `%f` içermelidir.
+- En çok 32 parametre olabilir.
+- Biçim dizgesi tek bir `%f` içermelidir; `%+.0f` gibi işaretli biçim de olur.
 - Nötr değerdeki ayar atlanır: hiç çalıştırılmaz.
+
+Sayı dışındaki parametreler ve isteğe bağlı satırlar:
+
+| Satır | Anlamı |
+| --- | --- |
+| `EGRI <anahtar> "Ad" "Name" <ton\|renk\|duz>` | Eğri. `ton`: köşegen etkisizdir. `renk`: yatay eksen renk çemberi, 0.5 etkisizdir. `duz`: 0-1 ekseni, 0.5 etkisizdir |
+| `RENK <anahtar> "Ad" "Name" "#rrggbb"` | Renk seçici; yazılan renk varsayılandır (tırnaksız `#` yorum başlatır) |
+| `LUT <anahtar> "Ad" "Name"` | LUT seçici ve galeri |
+| `GRUP "Ad" "Name"` | Sonraki parametreleri bir sekmede toplar |
+| `NOKTASAL` | Ayar her pikseli yalnızca kendi rengine bakarak değiştirir. Bu ayarlar "Ayarları LUT olarak kaydet"e girer; konuma ya da komşu piksele bakıyorsa yazmayın |
+| `GORUNUM <seviyeler\|renk_araliklari>` | Hazır düzenleyici: histogramlı seviyeler (her grupta siyah, gama, beyaz, çıkış siyahı, çıkış beyazı) ya da 8 renk aralığı (her grupta 8 parametre) |
+
+Yalnızca eğrilerden oluşan ayarda her eğri bir sekmedir. Tam örnek: `kivilcim.renk` paketi.
 
 Özellikler panelindeki kaydırıcılar parametre tanımlarından otomatik üretilir; eklenti arayüz kodu yazmaz.
 
@@ -110,7 +123,7 @@ Derleyici `kivilcim_eklenti.cuh` başlığını kaynağın başına kendisi ekle
 
 ```cpp
 struct KvImage  { float* data; const float* source; int width, height, channels; };
-struct KvParams { float values[16]; int count; };
+struct KvParams { float values[32]; int count; /* eğri, renk ve LUT tabloları */ };
 
 extern "C" __global__ void filmGreni(KvImage image, KvParams params) {
     int x, y;
@@ -133,6 +146,35 @@ Hazır yardımcılar:
 
 - `kvLuma(c)`: parlaklık
 - `kvHash(x, y, tohum)`: konuma bağlı sözde rastgele sayı (0-1)
+- `kvHas(params, i)`: i. parametrede (eğri, renk, LUT) kullanıcı değeri var mı
+- `kvCurve(params, i, x)`: eğrinin x'teki değeri; eğri etkisizse x. Renk ve düz eğride
+  `kvCurve(params, i, x, 0.5f)` yazın (etkisizken dönecek değer)
+- `kvColor(params, i)`: renk (float3, 0-1)
+- `kvLut(params, i, c)`: rengin LUT'taki karşılığı; LUT yoksa c
+
+```text
+AYAR renkli_egri "Renkli eğri" "Tinted curve"
+  KAYNAK kernels/renkli.cu
+  GIRIS renkliEgri
+  NOKTASAL
+  EGRI egri "Eğri" "Curve" ton
+  RENK renk "Renk" "Color" "#ffffff"
+  PARAMETRE miktar "Miktar" "Amount" 1 0 1 "%.2f"
+SON
+```
+
+```cpp
+extern "C" __global__ void renkliEgri(KvImage image, KvParams params) {
+    int x, y;
+    if (!kvPixel(image, x, y)) return;
+    const float3 c = kvLoad(image, x, y);
+    const float3 tint = kvColor(params, 1);
+    const float m = params.values[2];
+    kvStore(image, x, y, make_float3(c.x + (kvCurve(params, 0, c.x) * tint.x - c.x) * m,
+                                     c.y + (kvCurve(params, 0, c.y) * tint.y - c.y) * m,
+                                     c.z + (kvCurve(params, 0, c.z) * tint.z - c.z) * m));
+}
+```
 
 Kaynak ilk kullanımda NVRTC ile derlenir; derleme hatası NVRTC günlüğüyle bildirilir.
 
@@ -159,15 +201,24 @@ SON
 ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak ton" "Warm tone"
 ```
 
-İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`. Bu sürümde arayüze bağlı olan tek
-tür `on_ayar`'dır (Filtreler › Ön ayarlar). Ön ayar dosyasının biçimi:
+İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`. Bu sürümde arayüze bağlı olanlar:
+
+- `on_ayar`: Filtreler › Ön ayarlar.
+- `lut`: LUT galerisinde "Eklentilerden" başlığı altında. Dosya `.cube` olmalıdır:
+  `ICERIK lut aksam icerik/aksam.cube "Akşam" "Evening"`.
+
+Ön ayar dosyasının biçimi:
 
 ```text
 KVLCM_ONAYAR 1
 AD "Sıcak ton" "Warm tone"
 AYAR ayar.renk_dengesi sicaklik=25 ton=4
 AYAR com.ornek.film/film_greni miktar=0.3
+AYAR kivilcim.renk/egriler rgb=0,0;0.25,0.2;1,1
+AYAR com.ornek.renkli/renkli_egri renk=#ffcc88
 ```
+
+Eğri, renk ve LUT değerleri tırnaksız yazılır; boşluk içeriyorsa çiftin tamamı tırnağa alınır: `"lut=kullanici/yaz akşamı.cube"`.
 
 Kurulu olmayan bir eklentinin ayarı ön ayarda atlanır.
 
@@ -234,7 +285,11 @@ uygulanır.
 
 ```text
 foto.ayar("com.ornek.film/film_greni", 0.4, 1.5)   # değerler PARAMETRE sırasıyla
+foto.ayar("com.ornek.renkli/renkli_egri", "egri=0,0;0.3,0.2;1,1", "renk=#ffcc88")   # anahtar=değer
+foto.lut("com.ornek.renkli/aksam", 0.7)            # paketteki LUT, yoğunluk
 ```
+
+Eğri, renk ve LUT yalnızca `anahtar=değer` ile verilir. Son değer maske olabilir.
 
 ## Paket özeti
 

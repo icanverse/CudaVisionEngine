@@ -5,6 +5,7 @@
 #include "RegionData.h"
 #include "ToolData.h"
 #include "EditorData.h"
+#include "ColorToolData.h"
 #include "ViewportData.h"
 #include "HistoryData.h"
 #include "ResourceData.h"
@@ -31,6 +32,7 @@ namespace Kdata {
         TextEditData textEdit;          // metin aracının düzenlediği katman
         MoveInput moveInput;            // taşıma aracının sürükleme girdisi (geçici)
         MagneticLassoData magnetic;     // manyetik kement oturumu (geçici)
+        ColorToolData colorTools;       // histogram, eğri / LUT düzenleyicileri (geçici)
 
         // 4. Sistem ve Bellek (Motorun Arka Planı)
         HistoryData history;
@@ -75,6 +77,7 @@ namespace Kdata {
             selection.clear();
             crop.reset();
             textEdit = TextEditData{};
+            colorTools = ColorToolData{};
 
             // (Opsiyonel olarak viewport ve history de burada sıfırlanabilir)
             viewport = ViewportData{};

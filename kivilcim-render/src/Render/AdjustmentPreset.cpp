@@ -44,15 +44,30 @@ bool AdjustmentPreset::parse(const std::string& text, AdjustmentPreset& out, std
                 std::string key;
                 std::string value;
                 float number = 0.0f;
-                if (!Kplugin::splitKeyValue(line.tokens[t], key, value) || !Kplugin::parseNumber(value, number)) {
-                    error = where + "değerler anahtar=sayı biçiminde olmalı: " + line.tokens[t];
+                if (!Kplugin::splitKeyValue(line.tokens[t], key, value)) {
+                    error = where + "değerler anahtar=değer biçiminde olmalı: " + line.tokens[t];
                     return false;
                 }
-                if (definition != nullptr && definition->parameterIndex(key) < 0) {
+                const int index = definition != nullptr ? definition->parameterIndex(key) : -1;
+                if (definition != nullptr && index < 0) {
                     error = where + adjustment.id + " ayarında '" + key + "' parametresi yok";
                     return false;
                 }
-                adjustment.values.emplace_back(key, number);
+                const bool isNumber = Kplugin::parseNumber(value, number);
+                if (index >= 0 && definition->parameters[index].isText()) {
+                    if (!definition->parameters[index].accepts(value, error)) {
+                        error = where + error;
+                        return false;
+                    }
+                    adjustment.values.push_back({key, 0.0f, value});
+                    continue;
+                }
+                if (!isNumber && definition != nullptr) {
+                    error = where + "'" + key + "' için sayı bekleniyor: " + value;
+                    return false;
+                }
+                // Tanımı bilinmeyen (eklentisi eksik) ayarın değerleri olduğu gibi tutulur.
+                adjustment.values.push_back({key, number, isNumber ? std::string() : value});
             }
             out.adjustments.push_back(std::move(adjustment));
         } else {

@@ -168,7 +168,8 @@ std::string pickFile(bool save, const std::string& initialUtf8, const char* titl
         dialog->SetFileTypes(2, filters);
         if (save && wideExtension.size() > 1) dialog->SetDefaultExtension(wideExtension.c_str() + 1);
 
-        const std::filesystem::path initial = FileDialogs::fromUtf8(initialUtf8);
+        std::filesystem::path initial = FileDialogs::fromUtf8(initialUtf8);
+        initial.make_preferred();   // kabuk '/' içeren yolu kabul etmez
         std::error_code error;
         const std::filesystem::path folder = std::filesystem::is_directory(initial, error) ? initial : initial.parent_path();
         if (!folder.empty()) {

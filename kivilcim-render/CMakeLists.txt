@@ -46,5 +46,8 @@ target_link_libraries(kivilcim-render
 )
 
 if(MSVC)
-    target_compile_options(kivilcim-render PRIVATE /utf-8)
+    target_compile_options(kivilcim-render PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+            $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>
+    )
 endif()

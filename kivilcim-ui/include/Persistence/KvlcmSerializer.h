@@ -25,6 +25,36 @@ namespace Kivilcim {
             }
         }
 
+        // Metni boşluksuz tek sözcüğe çevirir (%XX); decodeToken geri çevirir.
+        static std::string encodeToken(const std::string& text) {
+            constexpr char DIGITS[] = "0123456789ABCDEF";
+            std::string result;
+            for (const char c : text) {
+                const unsigned char byte = static_cast<unsigned char>(c);
+                if (byte > 0x20 && byte < 0x7F && c != '%') {
+                    result += c;
+                } else {
+                    result += '%';
+                    result += DIGITS[byte >> 4];
+                    result += DIGITS[byte & 0xF];
+                }
+            }
+            return result;
+        }
+        static std::string decodeToken(const std::string& token) {
+            const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+            std::string result;
+            for (std::size_t i = 0; i < token.size(); ++i) {
+                if (token[i] == '%' && i + 2 < token.size() && digit(token[i + 1]) >= 0 && digit(token[i + 2]) >= 0) {
+                    result += static_cast<char>(digit(token[i + 1]) * 16 + digit(token[i + 2]));
+                    i += 2;
+                } else {
+                    result += token[i];
+                }
+            }
+            return result;
+        }
+
         // Yollar UTF-8'dir; geçerli UTF-8 değilse (eski ANSI kayıt) sistem kod sayfasıyla açılır.
         // Kui::FileDialogs::fromUtf8 ile aynı kural (bu başlık kivilcim-graphics'te de kullanılıyor).
         static std::filesystem::path toPath(const std::string& text) {
@@ -388,7 +418,9 @@ namespace Kivilcim {
                          << adjustment.kind;
                     for (const Kdata::AdjustmentParam& param : adjustment.params) {
                         if (param.key.empty() || param.key.find_first_of(" \t\r\n=") != std::string::npos) continue;
-                        meta << " " << param.key << "=" << param.value;
+                        meta << " " << param.key << "=";
+                        if (param.text.empty()) meta << param.value;
+                        else meta << '~' << encodeToken(param.text);   // metin değeri (eğri, renk, LUT)
                     }
                     meta << "\n" << std::setprecision(6);
                     if (adjustment.hasMask()) {
@@ -580,7 +612,12 @@ namespace Kivilcim {
                             const std::size_t equals = token.find('=');
                             if (equals == std::string::npos || equals == 0) continue;
                             try {
-                                adjustment.params.push_back({token.substr(0, equals), std::stof(token.substr(equals + 1))});
+                                const std::string key = token.substr(0, equals);
+                                if (equals + 1 < token.size() && token[equals + 1] == '~') {
+                                    adjustment.params.push_back({key, 0.0f, decodeToken(token.substr(equals + 2))});
+                                } else {
+                                    adjustment.params.push_back({key, std::stof(token.substr(equals + 1)), {}});
+                                }
                             } catch (const std::exception&) {
                                 // bozuk değer atlanır
                             }

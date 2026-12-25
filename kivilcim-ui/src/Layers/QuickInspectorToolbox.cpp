@@ -1,4 +1,5 @@
 #include "Layers/QuickInspectorToolbox.h"
+#include "Layers/AdjustmentEditors.h"
 #include "Plugins/PluginIcons.h"
 #include "Plugins/PluginUi.h"
 #include "Layers/QuickContextToolbox.h"
@@ -20,6 +21,8 @@
 #include <string>
 
 namespace {
+
+constexpr float HISTOGRAM_HEIGHT = 72.0f;
 
 // Başlık satırı: ikon + ad, altında açıklama.
 void toolHeading(Icon icon, const std::string& title, const std::string& info, unsigned int customTexture = 0) {
@@ -210,7 +213,7 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
     ImGui::TextUnformatted("ÖZELLİKLER");
     ImGui::PopStyleColor();
     Kui::SircaTheme::popFont();
-    ImGui::Separator();
+    Kui::AdjustmentEditors::compositeHistogram(state->colorTools.composite, ImVec2(0.0f, HISTOGRAM_HEIGHT));
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
     Kdata::Layer* activeLayer = nullptr;
@@ -240,7 +243,11 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
     const std::string activeAdjustment = state->tools.activeAdjustment;
 
     if (const UIRegistry::AdjustmentUI_Info* info = UIRegistry::ToolRegistry::findAdjustmentTool(activeAdjustment)) {
-        toolHeading(info->icon, info->tooltip, info->info, Kui::PluginIcons::texture(info->iconFile));
+        // Açıklama başlığın ipucundadır: yer düzenleyiciye kalır.
+        ImGui::BeginGroup();
+        toolHeading(info->icon, info->tooltip, std::string(), Kui::PluginIcons::texture(info->iconFile));
+        ImGui::EndGroup();
+        if (!info->info.empty()) ImGui::SetItemTooltip("%s", info->info.c_str());
     }
 
     // Ayar seçili katmanın alt öğesidir; kaydırıcılar onu düzenler.
@@ -256,12 +263,12 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
 
     const Kdata::Layer& owner = state->layers.layers[state->layers.activeLayerIndex];
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::Text("Katman: %s", owner.name.c_str());
-    ImGui::Text("Alan: %s", layerAdjustment->hasMask() ? "seçim (maskeli)" : "tüm katman");
+    ImGui::Text("%s · %s", owner.name.c_str(), layerAdjustment->hasMask() ? "seçim" : "tüm katman");
     ImGui::PopStyleColor();
 
     // Maske: aktif seçimden alınır veya kaldırılır (ayar tüm katmana döner).
     const bool hasSelection = state->selection.hasSelection();
+    if (!layerAdjustment->hasMask()) ImGui::SameLine(0.0f, 10.0f);   // kısa düğme aynı satıra sığar
     ImGui::BeginDisabled(!hasSelection);
     if (ImGui::SmallButton(layerAdjustment->hasMask() ? "Maskeyi seçimle güncelle##AdjMask" : "Seçime uygula##AdjMask")) {
         Kui::LayerAdjustments::setMaskFromSelection(*state);
@@ -286,14 +293,12 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
         ImGui::TextWrapped("Ayar etkisiz geçer; değerleri proje kaydında korunur. Eklenti kurulunca yeniden etkinleşir.");
         ImGui::PopStyleColor();
     } else {
-        for (const Krender::ParameterDefinition& parameter : definition->parameters) {
-            float value = layerAdjustment->value(parameter.key, parameter.neutral);
-            const std::string id = "##Adj_" + parameter.key;
-            if (propertySlider(parameter.nameTr.c_str(), id.c_str(), &value, parameter.minimum, parameter.maximum,
-                               parameter.format.c_str(), parameter.neutral)) {
-                layerAdjustment->setValue(parameter.key, value);
-            }
-        }
+        // Uzun listeler kendi içinde kayar; alttaki düğmeler hep görünür.
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::BeginChild("AdjustmentParameters", ImVec2(0.0f, -(ImGui::GetFrameHeight() + 12.0f)));
+        Kui::AdjustmentEditors::parameters(*state, *layerAdjustment, *definition);
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
     }
 
     ImGui::Dummy(ImVec2(0.0f, 6.0f));

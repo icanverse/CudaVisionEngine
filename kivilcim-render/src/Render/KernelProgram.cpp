@@ -8,6 +8,7 @@
 #include <nvrtc.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -34,8 +35,10 @@ struct KvImage {
 };
 
 struct KvParams {
-    float values[16];      // manifestteki PARAMETRE sırasıyla
+    float values[32];      // manifestteki parametre sırasıyla (eğri, renk ve LUT'un sayısı 0'dır)
     int count;
+    int offsets[32];       // eğri / renk / LUT tablosunun yeri; -1: etkisiz (doğrudan kullanmayın)
+    const float* tables;
 };
 
 // Bu iş parçacığının pikseli; görüntü dışındaysa false.
@@ -68,6 +71,61 @@ __device__ inline float kvHash(int x, int y, unsigned seed) {
     h = (h ^ (h >> 13)) * 1274126177u;
     h ^= h >> 16;
     return (h & 0x00FFFFFFu) / 16777216.0f;
+}
+
+// ---- Eğri, renk ve LUT parametreleri ----
+// index: parametrenin manifestteki sırası (0'dan başlar).
+
+// Parametre etkisiz değil mi (eğri düz değil, LUT seçili ve okunabildi).
+__device__ inline bool kvHas(const KvParams& params, int index) { return params.offsets[index] >= 0; }
+
+// EGRI: x (0-1) için eğrinin değeri. Etkisiz eğri: "ton" türünde x, diğerlerinde 0.5 beklenir; bu yüzden
+// fallback verilir. Uçların dışı sınırlanır.
+__device__ inline float kvCurve(const KvParams& params, int index, float x, float fallback) {
+    if (params.offsets[index] < 0) return fallback;
+    const float* table = params.tables + params.offsets[index];
+    const float position = fminf(fmaxf(x, 0.0f), 1.0f) * 1023.0f;
+    const int low = min(static_cast<int>(position), 1022);
+    const float amount = position - low;
+    return table[low] + (table[low + 1] - table[low]) * amount;
+}
+__device__ inline float kvCurve(const KvParams& params, int index, float x) { return kvCurve(params, index, x, x); }
+
+// RENK: 0-1 RGB.
+__device__ inline float3 kvColor(const KvParams& params, int index) {
+    if (params.offsets[index] < 0) return make_float3(0.0f, 0.0f, 0.0f);
+    const float* color = params.tables + params.offsets[index];
+    return make_float3(color[0], color[1], color[2]);
+}
+
+// LUT: rengin tablodaki karşılığı (dört yüzlü ara değer: gri eksen gri kalır). LUT yoksa renk aynen döner.
+__device__ inline float3 kvLut(const KvParams& params, int index, float3 c) {
+    if (params.offsets[index] < 0) return c;
+    const float* head = params.tables + params.offsets[index];
+    const int size = static_cast<int>(head[0]);
+    const float* cube = head + 7;
+    const float in[3] = {c.x, c.y, c.z};
+    int cell[3];
+    float f[3];
+    for (int i = 0; i < 3; ++i) {
+        const float t = fminf(fmaxf((in[i] - head[1 + i]) / (head[4 + i] - head[1 + i]), 0.0f), 1.0f) * (size - 1);
+        cell[i] = min(static_cast<int>(t), size - 2);
+        f[i] = t - cell[i];
+    }
+    const int step[3] = {3, 3 * size, 3 * size * size};
+    const float* corner = cube + cell[0] * step[0] + cell[1] * step[1] + cell[2] * step[2];
+    // Kesirler büyükten küçüğe: köşeden köşeye bu sırayla yürünür.
+    int a = 0, b = 1, d = 2;
+    if (f[a] < f[b]) { const int s = a; a = b; b = s; }
+    if (f[b] < f[d]) { const int s = b; b = d; d = s; }
+    if (f[a] < f[b]) { const int s = a; a = b; b = s; }
+    const float* p1 = corner + step[a];
+    const float* p2 = p1 + step[b];
+    const float* p3 = p2 + step[d];
+    const float w0 = 1.0f - f[a], w1 = f[a] - f[b], w2 = f[b] - f[d], w3 = f[d];
+    return make_float3(corner[0] * w0 + p1[0] * w1 + p2[0] * w2 + p3[0] * w3,
+                       corner[1] * w0 + p1[1] * w1 + p2[1] * w2 + p3[1] * w3,
+                       corner[2] * w0 + p1[2] * w1 + p2[2] * w2 + p3[2] * w3);
 }
 
 // ---- Sayfa geçişi (GECIS) ----
@@ -138,10 +196,20 @@ struct KvImageHost {
     int channels;
 };
 
-struct KvParamsHost {
-    float values[MAX_ADJUSTMENT_PARAMETERS];
-    int count;
-};
+static_assert(MAX_ADJUSTMENT_PARAMETERS == 32 && ToneCurve::SAMPLES == 1024, "HEADER_SOURCE ile aynı olmalı");
+
+// "#rrggbb" ya da "rrggbb".
+bool parseColor(const std::string& text, float* rgb) {
+    const std::size_t start = !text.empty() && text.front() == '#' ? 1 : 0;
+    if (text.size() != start + 6) return false;
+    unsigned value = 0;
+    const auto result = std::from_chars(text.data() + start, text.data() + text.size(), value, 16);
+    if (result.ec != std::errc() || result.ptr != text.data() + text.size()) return false;
+    rgb[0] = static_cast<float>((value >> 16) & 0xFF) / 255.0f;
+    rgb[1] = static_cast<float>((value >> 8) & 0xFF) / 255.0f;
+    rgb[2] = static_cast<float>(value & 0xFF) / 255.0f;
+    return true;
+}
 
 std::string utf8(const std::filesystem::path& path) {
     const std::u8string text = path.u8string();
@@ -239,6 +307,7 @@ KernelProgram::KernelProgram(std::string pluginId, std::string adjustmentId, std
 KernelProgram::~KernelProgram() {
     // Program kapanırken CUDA bağlamı gitmiş olabilir; hatalar yok sayılır.
     if (scratch != nullptr) cudaFree(scratch);
+    if (tables != nullptr) cudaFree(tables);
     if (module != nullptr) cuModuleUnload(static_cast<CUmodule>(module));
 }
 
@@ -288,9 +357,84 @@ bool KernelProgram::ensureLoaded() {
     return true;
 }
 
-void KernelProgram::run(EngineFactory& engine, const AdjustmentValues& values, int parameterCount) {
+// Metin parametrelerinin tabloları: yalnızca metin (ya da LUT dosyası) değişince yeniden yüklenir.
+bool KernelProgram::updateTables(const AdjustmentValues& values, const std::vector<ParameterDefinition>& parameters) {
+    std::string key;
+    std::vector<std::shared_ptr<const CubeLut>> luts;
+    bool any = false;
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        if (!parameters[i].isText()) continue;
+        any = true;
+        const std::string& text = values.text(i);
+        key += text;
+        key += '\n';
+        if (parameters[i].type == ParameterType::LUT) {
+            std::string ignored;   // okunamayan LUT etkisiz geçer; arayüz nedenini gösterir
+            luts.push_back(text.empty() ? nullptr : LutLibrary::load(text, ignored));
+        }
+    }
+    if (!any) {
+        tableOffsets.fill(-1);
+        return true;
+    }
+    if (tables != nullptr && key == tableKey && luts == tableLuts) return true;
+
+    tableOffsets.fill(-1);
+    std::vector<float> data;
+    std::size_t lutIndex = 0;
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        const ParameterDefinition& parameter = parameters[i];
+        const std::string& text = values.text(i);
+        const int offset = static_cast<int>(data.size());
+        std::string ignored;
+        if (parameter.type == ParameterType::CURVE) {
+            ToneCurve curve;
+            if (text.empty() || !ToneCurve::parse(text, parameter.curve, curve, ignored) || curve.isNeutral()) continue;
+            const std::vector<float> samples = curve.table();
+            data.insert(data.end(), samples.begin(), samples.end());
+            tableOffsets[i] = offset;
+        } else if (parameter.type == ParameterType::COLOR) {
+            float rgb[3];
+            if (!parseColor(text, rgb) && !parseColor(parameter.neutralText, rgb)) continue;
+            data.insert(data.end(), rgb, rgb + 3);
+            tableOffsets[i] = offset;
+        } else if (parameter.type == ParameterType::LUT) {
+            const std::shared_ptr<const CubeLut>& lut = luts[lutIndex++];
+            if (!lut) continue;
+            data.push_back(static_cast<float>(lut->size));
+            data.insert(data.end(), lut->domainMin, lut->domainMin + 3);
+            data.insert(data.end(), lut->domainMax, lut->domainMax + 3);
+            data.insert(data.end(), lut->values.begin(), lut->values.end());
+            tableOffsets[i] = offset;
+        }
+    }
+    tableKey.clear();
+    tableLuts.clear();
+    if (tableCount < std::max<std::size_t>(data.size(), 1)) {
+        if (tables != nullptr) cudaFree(tables);
+        tables = nullptr;
+        tableCount = 0;
+        const std::size_t wanted = std::max<std::size_t>(data.size(), 1);
+        if (cudaMalloc(&tables, wanted * sizeof(float)) != cudaSuccess) {
+            cudaGetLastError();
+            tables = nullptr;
+            std::cerr << "[Eklenti] " << adjustmentId << ": parametre tablosu ayrılamadı\n";
+            return false;
+        }
+        tableCount = wanted;
+    }
+    if (!data.empty() && cudaMemcpy(tables, data.data(), data.size() * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) {
+        cudaGetLastError();
+        return false;
+    }
+    tableKey = std::move(key);
+    tableLuts = std::move(luts);
+    return true;
+}
+
+void KernelProgram::run(EngineFactory& engine, const AdjustmentValues& values, const std::vector<ParameterDefinition>& parameters) {
     std::lock_guard lock(mutex);
-    if (!ensureLoaded()) return;
+    if (!ensureLoaded() || !updateTables(values, parameters)) return;
 
     const int width = engine.getWidth();
     const int height = engine.getHeight();
@@ -314,8 +458,10 @@ void KernelProgram::run(EngineFactory& engine, const AdjustmentValues& values, i
 
     KvImageHost image{data, scratch, width, height, channels};
     KvParamsHost params{};
-    std::copy(values.begin(), values.end(), params.values);
-    params.count = parameterCount;
+    std::copy(values.numbers.begin(), values.numbers.end(), params.values);
+    params.count = static_cast<int>(parameters.size());
+    std::copy(tableOffsets.begin(), tableOffsets.end(), params.offsets);
+    params.tables = tables;
     void* arguments[] = {&image, &params};
     launchLocked(width, height, arguments);
 }

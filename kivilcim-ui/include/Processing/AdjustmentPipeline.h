@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_PROCESSING_ADJUSTMENTPIPELINE_H
 
 #include "Cuda/CudaBuffer.cuh"
+#include "Data/ColorToolData.h"
 #include "Data/LayerData.h"
 #include "Data/ToolData.h"
 #include "Mask/SelectionMask.h"
@@ -113,6 +114,17 @@ namespace Kui {
         [[nodiscard]] int getDocumentWidth() const { return documentWidth; }
         [[nodiscard]] int getDocumentHeight() const { return documentHeight; }
 
+        // Özellikler panelinde açık olan ayar: onun gördüğü görüntü (kendisinden önceki ayarlar uygulanmış)
+        // yakalanır. Eğri / seviye histogramı, LUT galerisi ve görüntüden sürükleme bunu kullanır. -1: yok.
+        // render()'dan önce çağrılır.
+        void watchAdjustment(int adjustmentId) { watchedAdjustment = adjustmentId; }
+        // İzlenen ayarın girişi; henüz yoksa nullptr.
+        [[nodiscard]] const Kdata::AdjustmentInput* getAdjustmentInput() const {
+            return watchedAdjustment >= 0 && input.adjustmentId == watchedAdjustment ? &input : nullptr;
+        }
+        // Birleştirilmiş görüntünün histogramı; görüntü değiştiyse o an hesaplanır. Yoksa nullptr.
+        const Krender::ImageHistogram* compositeHistogram();
+
         // Ayarlanmış arka plan (float RGB, satır 0 alt kenar) istenen boyutta. Proxy boyutundaysa
         // getAdjustedRgb(); değilse kaynak bu boyutta ekransız bir hatta yeniden işlenir (önbellekli,
         // ayarlar değişince yenilenir). Pano, arka plandan belge çözünürlüğünde kopyalamak için kullanır.
@@ -146,7 +158,11 @@ namespace Kui {
 
         bool uploadSource(const float* pixels, int width, int height, int sourceWidth, int sourceHeight);
         // Motorun güncel görüntüsüne (float RGB) ayar listesini uygular.
-        void applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments);
+        // coverage: katmanın RGBA8'i (yakalanan histogramda saydam pikseller sayılmaz); contentKey: imzası.
+        void applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments,
+                              const unsigned char* coverage = nullptr, std::uint64_t contentKey = 0);
+        // İzlenen ayar bu listede ve girişi değiştiyse onun girişinin imzası; yoksa 0.
+        [[nodiscard]] std::uint64_t pendingCapture(const std::vector<Kdata::LayerAdjustment>& adjustments, std::uint64_t contentKey) const;
         void applyAdjustment(const Kdata::LayerAdjustment& adjustment);
         // Maskeli ayarın proxy boyutlu maskesi (yalnızca şekil / yumuşatma değişince yeniden üretilir).
         const unsigned char* adjustmentMask(const Kdata::LayerAdjustment& adjustment);
@@ -178,6 +194,14 @@ namespace Kui {
         std::unordered_map<int, AdjustedLayer> adjustedLayers;          // ayarlı piksel katmanları
         std::unordered_map<int, std::unique_ptr<Kutil::SelectionMask>> adjustmentMasks;   // ayar id → maske
         Kivilcim::Core::Cuda::CudaBuffer<float> maskScratch;            // maskeli ayar öncesi görüntü
+
+        static constexpr int INPUT_SIDE = 512;
+        int watchedAdjustment = -1;
+        Kdata::AdjustmentInput input;
+        std::uint64_t inputKey = 0;
+        std::uint64_t sourceKey = 0;             // yüklenen kaynağın sırası (giriş imzasında)
+        Krender::ImageHistogram histogram;
+        bool histogramValid = false;
 
         const LightingPipeline* lightingSource = nullptr;
         MaterialPipeline* materialSource = nullptr;

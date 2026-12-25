@@ -2,12 +2,24 @@
 #define KIVILCIM_RENDER_RENDER_KERNELPROGRAM_H
 
 #include "Render/AdjustmentRegistry.h"
+#include "Render/CubeLut.h"
 
+#include <array>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace Krender {
+
+    // KvParams'ın sunucu tarafındaki eşi (cihazdaki düzenle birebir).
+    struct KvParamsHost {
+        float values[MAX_ADJUSTMENT_PARAMETERS];
+        int count;
+        int offsets[MAX_ADJUSTMENT_PARAMETERS];   // tables içindeki yer; -1: sayı ya da etkisiz
+        const float* tables;                      // cihazda
+    };
 
     // Çekirdek eklentisinin (KADEME cekirdek) bir ayarı: CUDA kaynağı ilk kullanımda NVRTC ile derlenir,
     // sürücü API'siyle yüklenir ve motorun float RGB tamponunda çalıştırılır.
@@ -15,7 +27,8 @@ namespace Krender {
     // Eklentiye sunulan sözleşme (kaynak "kivilcim_eklenti.cuh" başlığını içerebilir; derleyici onu verir):
     //   extern "C" __global__ void <GIRIS>(KvImage image, KvParams params)
     //   KvImage : data (yazılır), source (çekirdekten önceki kopya), width, height, channels (3)
-    //   KvParams: values[16] (manifestteki PARAMETRE sırasıyla), count
+    //   KvParams: values[32] (manifestteki parametre sırasıyla), count; eğri, renk ve LUT kvCurve,
+    //             kvColor ve kvLut ile okunur (tablolar değer değişince cihaza yüklenir)
     // Izgara 16x16 bloklarla görüntüyü kaplar. Derleme hatası eklentiyi "hatalı" işaretler;
     // ayar etkisiz geçer, uygulama etkilenmez.
     class KernelProgram {
@@ -31,7 +44,7 @@ namespace Krender {
         // Çekirdeği width x height ızgarasında verilen bağımsız değişkenlerle başlatır (GECIS).
         bool launch(int width, int height, void** arguments);
 
-        void run(EngineFactory& engine, const AdjustmentValues& values, int parameterCount);
+        void run(EngineFactory& engine, const AdjustmentValues& values, const std::vector<ParameterDefinition>& parameters);
 
         // Eklentilere verilen başlığın metni (belgeleme ve test için).
         static const char* headerSource();
@@ -39,6 +52,7 @@ namespace Krender {
     private:
         bool ensureLoaded();
         bool launchLocked(int width, int height, void** arguments);
+        bool updateTables(const AdjustmentValues& values, const std::vector<ParameterDefinition>& parameters);
 
         std::string pluginId;
         std::string adjustmentId;
@@ -52,6 +66,12 @@ namespace Krender {
         void* function = nullptr;    // CUfunction
         float* scratch = nullptr;    // KvImage::source
         std::size_t scratchCount = 0;
+
+        float* tables = nullptr;     // KvParams::tables
+        std::size_t tableCount = 0;
+        std::string tableKey;        // yüklü tabloların metinleri
+        std::vector<std::shared_ptr<const CubeLut>> tableLuts;   // yüklü LUT'lar (dosya değişince yenilenir)
+        std::array<int, MAX_ADJUSTMENT_PARAMETERS> tableOffsets{};
     };
 
 } // namespace Krender

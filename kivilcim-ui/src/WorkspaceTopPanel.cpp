@@ -429,6 +429,10 @@ bool WorkspaceTopPanel::render(
             }
         }
         ImGui::Separator();
+        const bool hasAdjustments = state->layers.hasActiveLayer() &&
+                                    Kui::LayerAdjustments::hasVisible(state->layers.layers[state->layers.activeLayerIndex].adjustments);
+        if (ImGui::MenuItem("Ayarları LUT olarak kaydet...", nullptr, false, hasAdjustments)) state->colorTools.exportRequested = true;
+        ImGui::SetItemTooltip("Seçili katmanın ayarlarını .cube dosyasına yazar; başka programlarda da kullanılır.");
         if (ImGui::MenuItem("Eklentileri yönet...")) {
             Kivilcim::UI::PreferencesPanel::requestTab(Kivilcim::UI::PreferencesPanel::PLUGINS_TAB);
             state->showPreferences = true;

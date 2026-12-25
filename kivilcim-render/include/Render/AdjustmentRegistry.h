@@ -1,7 +1,10 @@
 #ifndef KIVILCIM_RENDER_RENDER_ADJUSTMENTREGISTRY_H
 #define KIVILCIM_RENDER_RENDER_ADJUSTMENTREGISTRY_H
 
+#include "Render/ToneCurve.h"
+
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -11,10 +14,31 @@ class EngineFactory;
 namespace Krender {
 
     // Bir ayarın en çok bu kadar parametresi olur (çekirdek eklentilerine KvParams ile geçer).
-    constexpr int MAX_ADJUSTMENT_PARAMETERS = 16;
+    constexpr int MAX_ADJUSTMENT_PARAMETERS = 32;
 
-    // Parametre değerleri, tanımdaki sırayla.
-    using AdjustmentValues = std::array<float, MAX_ADJUSTMENT_PARAMETERS>;
+    // Parametre türleri. Sayı dışındakilerin değeri metindir (AdjustmentValues::texts):
+    //   CURVE "0,0;0.5,0.6;1,1" (ToneCurve), COLOR "#rrggbb", LUT başvurusu (LutLibrary).
+    enum class ParameterType { NUMBER, CURVE, COLOR, LUT };
+
+    // Parametre değerleri, tanımdaki sırayla. Metin parametresinin sayısı 0, sayınınki boş metindir.
+    class AdjustmentValues {
+    public:
+        std::array<float, MAX_ADJUSTMENT_PARAMETERS> numbers{};
+        std::vector<std::string> texts;       // gerekince büyür; eksik olan boş metindir
+
+        float& operator[](std::size_t index) { return numbers[index]; }
+        float operator[](std::size_t index) const { return numbers[index]; }
+        [[nodiscard]] std::size_t size() const { return numbers.size(); }
+        [[nodiscard]] const std::string& text(std::size_t index) const {
+            static const std::string empty;
+            return index < texts.size() ? texts[index] : empty;
+        }
+        void setText(std::size_t index, std::string value) {
+            if (index >= numbers.size()) return;
+            if (texts.size() <= index) texts.resize(index + 1);
+            texts[index] = std::move(value);
+        }
+    };
 
     struct ParameterDefinition {
         std::string key;          // ör. "parlaklik"; projede değer bu anahtarla saklanır
@@ -25,10 +49,33 @@ namespace Krender {
         float maximum = 1.0f;
         std::string format = "%.2f";   // kaydırıcıda gösterim (printf)
 
+        ParameterType type = ParameterType::NUMBER;
+        std::string neutralText;                  // COLOR'ın varsayılanı; CURVE ve LUT'ta boş (etkisiz)
+        CurveKind curve = CurveKind::TONE;        // yalnızca CURVE
+        int group = -1;                           // AdjustmentDefinition::groups sırası; -1: grupsuz
+
+        [[nodiscard]] bool isText() const { return type != ParameterType::NUMBER; }
+        // Metin bu türe uygun mu (boş metin her zaman uygundur).
+        [[nodiscard]] bool accepts(const std::string& text, std::string& error) const;
+
         [[nodiscard]] const std::string& displayName(bool english = false) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };
+
+    // Özellikler panelinde sekme olarak gösterilen parametre grubu (manifestte GRUP).
+    struct ParameterGroup {
+        std::string nameTr;
+        std::string nameEn;
+        [[nodiscard]] const std::string& displayName(bool english = false) const {
+            return english && !nameEn.empty() ? nameEn : nameTr;
+        }
+    };
+
+    // Parametrelerin özel düzenleyicisi (manifestte GORUNUM); STANDARD: türüne göre satırlar.
+    //   LEVELS: her grupta siyah, gama, beyaz, çıkış siyahı, çıkış beyazı (histogram üstünde tutamaklar)
+    //   RANGES: her grupta 8 renk aralığı (görüntüden sürükleyerek ayarlanabilir)
+    enum class AdjustmentView { STANDARD, LEVELS, RANGES };
 
     // Motorun güncel görüntüsüne (float RGB) ayarı uygular. Etkisiz parametreler atlanır.
     using AdjustmentFunction = std::function<void(EngineFactory& engine, const AdjustmentValues& values)>;
@@ -42,7 +89,11 @@ namespace Krender {
         std::string pluginId;     // tanımı getiren eklenti (yerleşikler: kivilcim.yerlesik)
         std::string iconFile;     // UTF-8 mutlak yol (AYAR içindeki IKON, yoksa eklentinin IKON'u); boş: varsayılan
         std::vector<ParameterDefinition> parameters;
+        std::vector<ParameterGroup> groups;
+        AdjustmentView view = AdjustmentView::STANDARD;
+        bool pointwise = false;   // sonuç yalnızca pikselin kendi rengine bağlı (LUT'a yazılabilir)
         AdjustmentFunction apply;
+        std::function<bool()> prepare;   // çekirdeği önceden derler (yoksa gerekmez)
 
         [[nodiscard]] const std::string& displayName(bool english = false) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
@@ -91,6 +142,14 @@ namespace Krender {
         inline constexpr const char* SHADOWS_HIGHLIGHTS = "ayar.golge_isik";            // golge, isik
         inline constexpr const char* HUE_SATURATION = "ayar.ton_doygunluk";             // aci, doygunluk, aciklik
         inline constexpr const char* BLUR_SHARPEN = "ayar.bulaniklik_netlik";           // bulaniklik, netlik
+
+        // Programla gelen renk paketi (resources/eklentiler/kivilcim.renk); eklentilerle aynı yoldan yüklenir.
+        inline constexpr const char* COLOR_PLUGIN = "kivilcim.renk";
+        inline constexpr const char* LEVELS = "kivilcim.renk/seviyeler";     // <kanal>_siyah, _gama, _beyaz, _cikis_siyah, _cikis_beyaz
+        inline constexpr const char* CURVES = "kivilcim.renk/egriler";       // rgb, kirmizi, yesil, mavi, parlaklik
+        inline constexpr const char* HUE_CURVES = "kivilcim.renk/ton_egrileri";
+        inline constexpr const char* COLOR_RANGES = "kivilcim.renk/hsl";     // ton_<renk>, doygunluk_<renk>, parlaklik_<renk>
+        inline constexpr const char* LUT = "kivilcim.renk/lut";              // lut, yogunluk
     }
 
 } // namespace Krender

@@ -167,6 +167,7 @@ bool AdjustmentPipeline::uploadSource(const float* pixels, int width, int height
         documentHeight = std::max(1, static_cast<int>(sourceHeight * scale + 0.5));
     }
     hasRendered = false;
+    ++sourceKey;
     backgroundSignature = 0;
     adjustedLayers.clear();
     lastLayers.clear();
@@ -272,7 +273,17 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
                              LayerAdjustments::signature(layer.adjustments)});
     }
 
-    if (hasRendered && signature == lastLayers && layerStack.getContentRevision() == lastContentRevision) {
+    // Özelliklerde başka ayar açıldıysa yalnızca onun girişi yakalanır (aşağıda).
+    bool capture = false;
+    if (watchedAdjustment >= 0) {
+        for (const Kdata::Layer& layer : layers.layers) {
+            if (!layer.isBackground && !layer.isVisible) continue;
+            const std::uint64_t key = layer.isBackground ? 0 : static_cast<std::uint64_t>(layerStack.getContentRevision()) + 1;
+            if (pendingCapture(layer.adjustments, key) != 0) capture = true;
+        }
+    }
+
+    if (!capture && hasRendered && signature == lastLayers && layerStack.getContentRevision() == lastContentRevision) {
         return false;
     }
 
@@ -292,6 +303,7 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
         }
         processBackground(background);
         hasRendered = true;
+        histogramValid = false;
 
         composite(layers, layerStack);
         if (offscreen) return true;
@@ -332,7 +344,7 @@ void AdjustmentPipeline::processBackground(const Kdata::Layer* background) {
     const std::vector<Kdata::LayerAdjustment>& adjustments = background ? background->adjustments : noAdjustments;
 
     const std::uint64_t signature = LayerAdjustments::signature(adjustments);
-    if (hasRendered && signature == backgroundSignature) return;
+    if (hasRendered && signature == backgroundSignature && pendingCapture(adjustments, 0) == 0) return;
 
     // Her seferinde değişmeyen orijinalden başlanır (tahribatsız).
     engine->updateDeviceData(sourceFloat.data());
@@ -343,7 +355,9 @@ void AdjustmentPipeline::processBackground(const Kdata::Layer* background) {
 
 const unsigned char* AdjustmentPipeline::processPixelLayer(const Kdata::Layer& layer, const unsigned char* pixels,
                                                            unsigned long long contentRevision) {
-    if (!LayerAdjustments::hasVisible(layer.adjustments)) {
+    const std::uint64_t contentKey = static_cast<std::uint64_t>(contentRevision) + 1;
+    const bool capture = pendingCapture(layer.adjustments, contentKey) != 0;
+    if (!capture && !LayerAdjustments::hasVisible(layer.adjustments)) {
         adjustedLayers.erase(layer.id);
         return pixels;
     }
@@ -352,13 +366,13 @@ const unsigned char* AdjustmentPipeline::processPixelLayer(const Kdata::Layer& l
     const std::uint64_t signature = LayerAdjustments::signature(layer.adjustments) ^
                                     (static_cast<std::uint64_t>(contentRevision) * 0x9E3779B97F4A7C15ull);
     AdjustedLayer& cached = adjustedLayers[layer.id];
-    if (!cached.pixels.empty() && cached.signature == signature) {
+    if (!capture && !cached.pixels.empty() && cached.signature == signature) {
         return cached.pixels.data();
     }
 
     cached.pixels.resizeDiscard(static_cast<std::size_t>(proxyWidth) * proxyHeight * 4);
     OperationWrapper::convertRgba8ToRgb(pixels, engine->getDeviceData(), proxyWidth, proxyHeight, CHANNELS);
-    applyAdjustments(layer.adjustments);
+    applyAdjustments(layer.adjustments, pixels, contentKey);
     OperationWrapper::convertRgbToRgba8KeepAlpha(engine->getDeviceData(), pixels, cached.pixels.data(),
                                                  proxyWidth, proxyHeight, CHANNELS);
     cached.signature = signature;
@@ -470,8 +484,45 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
     return scaled.pixels.data();
 }
 
-void AdjustmentPipeline::applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments) {
+std::uint64_t AdjustmentPipeline::pendingCapture(const std::vector<Kdata::LayerAdjustment>& adjustments,
+                                                 std::uint64_t contentKey) const {
+    if (watchedAdjustment < 0) return 0;
+    const auto found = std::find_if(adjustments.begin(), adjustments.end(),
+                                    [this](const Kdata::LayerAdjustment& adjustment) { return adjustment.id == watchedAdjustment; });
+    if (found == adjustments.end()) return 0;
+    std::uint64_t key = LayerAdjustments::signature({adjustments.begin(), found});
+    for (const std::uint64_t part : {contentKey, sourceKey, static_cast<std::uint64_t>(watchedAdjustment)}) {
+        key = (key ^ part) * 1099511628211ull;
+    }
+    key |= 1;   // 0 "gerek yok" demektir
+    return key == inputKey ? 0 : key;
+}
+
+const Krender::ImageHistogram* AdjustmentPipeline::compositeHistogram() {
+    if (!hasRendered || compositeBuffer.empty()) return nullptr;
+    if (!histogramValid) {
+        histogramValid = true;   // hatada her karede yeniden denenmez
+        try {
+            histogram = Krender::ImageHistogram::compute(compositeBuffer.data(), proxyWidth, proxyHeight, 4);
+        } catch (const std::exception& error) {
+            histogram = {};
+            std::cerr << "[AdjustmentPipeline] Histogram: " << error.what() << "\n";
+        }
+    }
+    return &histogram;
+}
+
+void AdjustmentPipeline::applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments,
+                                          const unsigned char* coverage, std::uint64_t contentKey) {
+    const std::uint64_t captureKey = pendingCapture(adjustments, contentKey);
     for (const Kdata::LayerAdjustment& adjustment : adjustments) {
+        if (captureKey != 0 && adjustment.id == watchedAdjustment) {
+            inputKey = captureKey;
+            input.histogram = Krender::ImageHistogram::compute(engine->getDeviceData(), proxyWidth, proxyHeight, CHANNELS, coverage);
+            input.image = Krender::SmallCopy::make(engine->getDeviceData(), proxyWidth, proxyHeight, CHANNELS, INPUT_SIDE);
+            input.adjustmentId = watchedAdjustment;
+            ++input.revision;
+        }
         if (!adjustment.isVisible) continue;
 
         const unsigned char* mask = adjustment.hasMask() ? adjustmentMask(adjustment) : nullptr;
