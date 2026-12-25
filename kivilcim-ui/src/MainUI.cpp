@@ -24,6 +24,7 @@
 #include "Plugins/PluginIcons.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/ColorProfile.h"
+#include "Render/TransitionRegistry.h"
 #include "Platform/DisplayProfile.h"
 #include "Dialogs/DialogFrame.h"
 #include "Plugin/ScriptHost.h"
@@ -702,7 +703,7 @@ bool MainUI::writeExport(std::string& message) {
     Kio::DocumentWriter writer(context.format, context.quality, context.keepTransparency,
                                std::max(1, appState.project.resolution));
     if (allPages && context.format == Kio::ExportFormat::PPTX && pages.presentation) {
-        // Sunum ayarları: müzik, sayfa sesleri, otomatik geçiş, döngü, slayt boyutu.
+        // Sunum ayarları: müzik, sayfa sesleri ve geçişleri, otomatik ilerleme, döngü, slayt boyutu.
         const Kdata::PresentationSettings& settings = pages.settings;
         Kio::PresentationOptions options;
         const auto clip = [](const std::string& path, float volume) {
@@ -716,6 +717,17 @@ bool MainUI::writeExport(std::string& message) {
         options.music = clip(settings.musicPath, settings.musicVolume);
         options.musicLoop = settings.musicLoop;
         for (const int index : order) options.pageAudio.push_back(clip(pages.pages[index].audioPath, pages.pages[index].audioVolume));
+        for (const int index : order) {
+            // PowerPoint karşılığı olmayan geçiş Solma yazılır; eklentisi eksik olan (gösterimdeki gibi) atlanır.
+            const Kdata::PageTransition& transition = pages.pages[index].transition;
+            Kio::PresentationOptions::Transition slide;
+            if (const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(transition.id)) {
+                slide.kind = definition->powerPoint.empty() ? "fade" : definition->powerPoint;
+                slide.seconds = transition.duration;
+                slide.direction = transition.direction;
+            }
+            options.pageTransitions.push_back(slide);
+        }
         options.autoAdvance = settings.autoAdvance;
         options.advanceAfterAudio = settings.advanceAfterAudio;
         options.loopShow = settings.loopShow;

@@ -347,8 +347,10 @@ std::string audioTiming(const std::vector<SlideAudio>& audio, int firstSpid) {
     std::string calls;
     for (std::size_t j = 0; j < audio.size(); ++j) {
         const std::string spid = std::to_string(firstSpid + static_cast<int>(j));
-        const std::string duration = audio[j].seconds > 0.0f && !audio[j].loop
-            ? std::to_string(static_cast<long long>(std::llround(audio[j].seconds * 1000.0f))) : std::string("indefinite");
+        // Bu yalnızca "çal" komutunun süresi; çalmayı p:audio düğümü sürdürür. Müzik slaydı bekletmesin diye 1 ms:
+        // "indefinite" yazılınca OnlyOffice otomatik ilerlemiyor ve ilk tıklamayı yutuyordu.
+        const std::string duration = audio[j].music || audio[j].seconds <= 0.0f
+            ? std::string("1") : std::to_string(static_cast<long long>(std::llround(audio[j].seconds * 1000.0f)));
         calls += "<p:par><p:cTn id=\"" + std::to_string(id++) + "\" presetID=\"1\" presetClass=\"mediacall\" presetSubtype=\"0\" fill=\"hold\" nodeType=\"" +
                  (j == 0 ? "afterEffect" : "withEffect") + "\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>"
                  "<p:cmd type=\"call\" cmd=\"playFrom(0.0)\"><p:cBhvr><p:cTn id=\"" + std::to_string(id++) + "\" dur=\"" + duration +
@@ -383,6 +385,36 @@ std::string mediaContentType(const std::string& name) {
     if (extension == "wav") return "audio/wav";
     if (extension == "flac") return "audio/flac";
     return "application/octet-stream";
+}
+
+// Geçişin p:transition içindeki öğesi.
+std::string transitionElement(const PresentationOptions::Transition& transition) {
+    const std::string& kind = transition.kind;
+    if (kind == "fadeBlack") return "<p:fade thruBlk=\"1\"/>";
+    if (kind == "push" || kind == "wipe" || kind == "cover" || kind == "pull") {
+        const char* const directions[] = {"l", "r", "u", "d"};
+        return "<p:" + kind + " dir=\"" + directions[std::clamp(transition.direction, 0, 3)] + "\"/>";
+    }
+    for (const char* plain : {"dissolve", "circle", "zoom", "blinds", "checker", "split", "wedge", "wheel"}) {
+        if (kind == plain) return "<p:" + kind + "/>";
+    }
+    return "<p:fade/>";
+}
+
+// Slaydın geçişi ve otomatik ilerlemesi (advanceSeconds 0: yalnızca tıklamayla). Kesin süre PowerPoint 2010
+// uzantısındadır (p14:dur); onu bilmeyen okuyucu Fallback'teki yavaş / orta / hızlı değerini kullanır.
+std::string slideTransition(const PresentationOptions::Transition& transition, float advanceSeconds) {
+    const auto milliseconds = [](float seconds) { return std::to_string(static_cast<long long>(std::llround(seconds * 1000.0f))); };
+    const std::string advance = advanceSeconds > 0.0f ? " advClick=\"1\" advTm=\"" + milliseconds(advanceSeconds) + "\"" : std::string();
+    if (transition.kind.empty()) return advance.empty() ? std::string() : "<p:transition" + advance + "/>";
+
+    const std::string speed = transition.seconds < 0.6f ? "fast" : transition.seconds < 1.0f ? "med" : "slow";
+    const std::string element = transitionElement(transition);
+    const std::string open = "<p:transition spd=\"" + speed + "\"";
+    return "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">"
+           "<mc:Choice xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" Requires=\"p14\">" +
+           open + " p14:dur=\"" + milliseconds(std::max(transition.seconds, 0.01f)) + "\"" + advance + ">" + element + "</p:transition></mc:Choice>"
+           "<mc:Fallback>" + open + advance + ">" + element + "</p:transition></mc:Fallback></mc:AlternateContent>";
 }
 
 // PowerPoint sunumu: slayt boyutu ilk sayfadan (ya da seçenekten); her sayfa bir slayt, görüntü slayta oranıyla
@@ -489,12 +521,11 @@ std::vector<unsigned char> buildPptx(const std::vector<EncodedPage>& pages, int 
         }
         if (!audio.empty()) audioRels += relationship("rIdP", "image", "../media/ses_afis.png");
 
-        // Otomatik geçiş: saniye; sayfa sesini beklemek isteniyorsa en az sesin süresi kadar.
-        std::string transition;
-        if (options.autoAdvance > 0.0f) {
-            const float seconds = options.advanceAfterAudio ? std::max(options.autoAdvance, longest) : options.autoAdvance;
-            transition = "<p:transition advClick=\"1\" advTm=\"" + std::to_string(static_cast<long long>(std::llround(seconds * 1000.0f))) + "\"/>";
-        }
+        // Otomatik ilerleme: saniye; sayfa sesini beklemek isteniyorsa en az sesin süresi kadar.
+        const float advance = options.autoAdvance <= 0.0f ? 0.0f
+            : options.advanceAfterAudio ? std::max(options.autoAdvance, longest) : options.autoAdvance;
+        const std::string transition = slideTransition(
+            i < options.pageTransitions.size() ? options.pageTransitions[i] : PresentationOptions::Transition{}, advance);
 
         zip.add("ppt/slides/slide" + n + ".xml", std::string(XML_HEADER) + "<p:sld" + NS_PRESENTATION + "><p:cSld><p:spTree>" +
             EMPTY_TREE +

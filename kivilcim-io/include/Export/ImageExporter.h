@@ -67,9 +67,17 @@ namespace Kio {
             float volume = 1.0f;
             float seconds = 0.0f;       // süre (zamanlama için; 0: bilinmiyor)
         };
+        // Slaydın giriş geçişi. kind: fade, fadeBlack, push, wipe, cover, pull, dissolve, circle, zoom, blinds,
+        // checker, split, wedge, wheel (bilinmeyen: fade); boş: geçiş yok.
+        struct Transition {
+            std::string kind;
+            float seconds = 0.7f;
+            int direction = 0;          // hareketin yönü: 0 sol, 1 sağ, 2 yukarı, 3 aşağı (push, wipe, cover, pull)
+        };
         Clip music;
         bool musicLoop = true;
         std::vector<Clip> pageAudio;    // sayfa sırasıyla
+        std::vector<Transition> pageTransitions;   // sayfa sırasıyla
         float autoAdvance = 0.0f;       // saniye; 0: tıklamayla
         bool advanceAfterAudio = false; // otomatik geçişte sayfa sesi bitene kadar bekle
         bool loopShow = false;          // Esc'e kadar döngü

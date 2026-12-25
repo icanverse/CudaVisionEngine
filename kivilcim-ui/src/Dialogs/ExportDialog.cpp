@@ -6,6 +6,7 @@
 #include "Persistence/FileDialogs.h"
 #include "Plugins/PluginUi.h"
 #include "Export/ImageExporter.h"
+#include "Render/TransitionRegistry.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace Kui {
 
@@ -209,12 +211,31 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     const bool document = Kio::ImageExporter::isDocumentFormat(context.format);
     if (!pluginSelected) {
     const char* note = nullptr;
-    char noteBuffer[160];
+    char noteBuffer[384];
     if (context.format == Kdata::ExportFormat::PPTX || context.format == Kdata::ExportFormat::ODP) {
         const char* reader = context.format == Kdata::ExportFormat::PPTX ? "PowerPoint, Google Slaytlar ve Keynote açar."
                                                                          : "LibreOffice Impress açar.";
         if (allPages) {
             std::snprintf(noteBuffer, sizeof(noteBuffer), "%d slaytlık sunum (slayt boyutu ilk sayfadan): %s", pageCount, reader);
+            // Geçişler: PowerPoint'te karşılığı olmayanlar Solma olur, eklentisi kurulu olmayanlar yazılmaz.
+            int transitions = 0, replaced = 0, missing = 0;
+            for (const Kdata::PageData& page : state.pages.pages) {
+                if (page.transition.id.empty()) continue;
+                ++transitions;
+                const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(page.transition.id);
+                if (definition == nullptr) ++missing;
+                else if (definition->powerPoint.empty()) ++replaced;
+            }
+            const auto append = [&noteBuffer](const char* format, int count) {
+                const std::size_t used = std::strlen(noteBuffer);
+                std::snprintf(noteBuffer + used, sizeof(noteBuffer) - used, format, count);
+            };
+            if (context.format == Kdata::ExportFormat::ODP) {
+                if (transitions > 0) append(" Geçişler (%d) yalnızca PPTX'e yazılır.", transitions);
+            } else {
+                if (replaced > 0) append(" PowerPoint'te karşılığı olmayan %d geçiş Solma olarak yazılır.", replaced);
+                if (missing > 0) append(" Eklentisi kurulu olmayan %d geçiş yazılmaz.", missing);
+            }
         } else {
             std::snprintf(noteBuffer, sizeof(noteBuffer), "Tek slaytlık sunum: %s", reader);
         }
