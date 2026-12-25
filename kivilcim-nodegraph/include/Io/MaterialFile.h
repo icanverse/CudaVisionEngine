@@ -19,6 +19,7 @@ namespace Knode {
     //   VALUE 5 renk 0.1 0.9 1.0              (vektör / renk)
     //   LINK 1 konum 3 konum                  (kaynak düğüm, çıkış, hedef düğüm, giriş)
     //   EXPOSE 7 b                            (dışarı açık giriş: katman ayarlarında görünür)
+    //   EXPOSE 3 olcek 1 40 Damar boyutu      (isteğe bağlı: en az, en çok ve paneldeki ad)
     //
     // Tür ve port adları Türkçe karaktersizdir (NodeCatalog kimlikleri). Varsayılan
     // değerdeki girişler yazılmaz. Bilinmeyen satırlar uyarı olarak atlanır.

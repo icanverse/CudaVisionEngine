@@ -1,0 +1,45 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Sis
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 carp 250 230
+NODE 5 yumusakGurultu 500 0
+NODE 6 uv 0 460
+NODE 7 yumusakAdim 250 460
+NODE 8 yumusakAdim 750 0
+NODE 9 carp 1000 0
+NODE 10 noktaCarpim 1250 0
+NODE 11 karistir 1500 0
+NODE 12 cikis 1750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 b 1 2.4 1
+VALUE 5 olcek 2.2
+VALUE 5 ayrinti 6
+VALUE 7 alt 0.95
+VALUE 7 ust 0
+VALUE 8 alt 0.25
+VALUE 8 ust 0.75
+VALUE 10 b 1 0 0
+VALUE 11 b 0.8 0.83 0.88
+VALUE 12 opaklik 0.95
+
+LINK 1 renk 3 a
+LINK 2 konum 4 a
+LINK 4 sonuc 5 konum
+LINK 6 v 7 x
+LINK 5 deger 8 x
+LINK 8 deger 9 a
+LINK 7 deger 9 b
+LINK 9 sonuc 10 a
+LINK 1 renk 11 a
+LINK 10 deger 11 t
+LINK 11 sonuc 12 renk
+
+EXPOSE 5 olcek 0.6 8 Sis boyutu
+EXPOSE 7 alt 0.2 1.6 Yükseklik
+EXPOSE 11 b 0 0 Sis rengi
+EXPOSE 12 opaklik 0 1 Yoğunluk

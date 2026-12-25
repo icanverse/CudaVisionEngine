@@ -5,6 +5,7 @@
 #include "Layers/QuickContextToolbox.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+#include "Dialogs/DialogFrame.h"
 #include "Processing/LayerAdjustments.h"
 #include "Persistence/FileDialogs.h"
 #include "Io/MaterialFile.h"
@@ -149,6 +150,19 @@ bool propertySlider(const char* label, const char* id, float* value, float minVa
     return Kui::SircaWidgets::propertySlider(label, id, value, minValue, maxValue, format, options);
 }
 
+// Materyal ayarı: adı uzun olabilir, bu yüzden etiket sütunu daha geniştir.
+constexpr float VALUE_COLUMN = 170.0f;
+
+bool exposedSlider(const char* label, float* value, float minimum, float maximum, float resetValue) {
+    ImGui::AlignTextToFramePadding();
+    fieldLabel(label);
+    ImGui::SameLine(VALUE_COLUMN);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    Kui::SircaWidgets::SliderOptions options;
+    options.resetValue = resetValue;
+    return Kui::SircaWidgets::slider("##Exposed", value, minimum, maximum, maximum - minimum >= 50.0f ? "%.0f" : "%.2f", options);
+}
+
 // Hazır renkler: panel genişliğine eşit dağılır; tıklanınca rengi alır (alfa korunur).
 void swatchRow(float* color) {
     static const ImVec4 presets[] = {
@@ -230,6 +244,8 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
         if (ImGui::Button("Kapat##EklentiPaneli")) state->tools.activePluginPanel.clear();
     } else if (activeLayer != nullptr && activeLayer->type == Kdata::LayerType::MATERIAL) {
         renderMaterialLayer(state, *activeLayer);
+    } else if (activeLayer != nullptr && activeLayer->type == Kdata::LayerType::DEPTH) {
+        renderDepthLayer(state, *activeLayer);
     } else {
         renderCanvasTool(state);
     }
@@ -501,6 +517,24 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
     }
 }
 
+// Fiziksel katman tuvalde çizilmez: ne işe yaradığı ve sonraki adım burada gösterilir.
+void QuickInspectorToolbox::renderDepthLayer(Kdata::WorkspaceStateData* state, const Kdata::Layer& layer) {
+    toolHeading(Icon::Depth_Map, layer.name, "Derinlik hazır. Tuvalde görünmez; etkisini görmek için ışık ya da materyal ekleyin.");
+    const ImVec2 size(-FLT_MIN, 0.0f);
+    if (Kui::DialogFrame::accentButton("Sanal ışık ekle...##Depth", size)) {
+        state->editors.lightingCtx.editingLayerId = -1;
+        state->editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
+    }
+    if (Kui::DialogFrame::secondaryButton("Materyal ekle...##Depth", size)) {
+        state->editors.nodeGraphCtx.galleryLayerId = -1;
+        state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
+    }
+    if (Kui::DialogFrame::secondaryButton("Derinliği düzenle...##Depth", size)) {
+        state->editors.isoDepthCtx.editingLayerId = layer.id;
+        state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
+    }
+}
+
 void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state, Kdata::Layer& layer) {
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
     Kdata::MaterialLayerSettings& material = layer.material;
@@ -529,7 +563,7 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
     const bool fileDiffers = !material.filePath.empty() && !fileText.empty() && fileText != material.graphText;
 
     const std::string source = material.filePath.empty()
-        ? std::string("Gömülü materyal (dosyasız)")
+        ? std::string()
         : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(material.filePath).filename());
     toolHeading(Icon::Material, materialParsed ? materialGraph.name : layer.name, source);
 
@@ -542,13 +576,18 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
 
     ImGui::BeginChild("##MaterialLayerBody", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
 
-    if (ImGui::SmallButton("Grafiği düzenle##Mat")) {
+    if (ImGui::Button("Materyali değiştir...##Mat")) {
+        state->editors.nodeGraphCtx.galleryLayerId = layer.id;
+        state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Gelişmiş düzenle##Mat")) {
         state->editors.nodeGraphCtx.editingMaterialLayerId = layer.id;
         state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
     }
     if (fileDiffers) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Dosyadan güncelle##Mat")) {
+        if (ImGui::Button("Dosyadan güncelle##Mat")) {
             material.graphText = fileText;
             // Dosyada artık dışarı açık olmayan değerler atılır (bir sonraki karede grafik yeniden okunur).
             Knode::NodeGraph updated;
@@ -566,78 +605,13 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
         ImGui::SetItemTooltip("Materyal dosyası değişmiş; katmandaki kopyayı dosyadakiyle değiştirir.");
     }
 
-    // Maske
-    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::Text("Alan: %s", material.maskShapes.empty() ? "tüm görüntü" : "seçim (maskeli)");
-    ImGui::PopStyleColor();
-    const bool hasSelection = state->selection.hasSelection();
-    ImGui::BeginDisabled(!hasSelection);
-    if (ImGui::SmallButton(material.maskShapes.empty() ? "Seçime uygula##MatMask" : "Maskeyi seçimle güncelle##MatMask")) {
-        material.maskShapes = state->selection.shapes;
-        material.maskFeather = state->tools.selectionCtx.feather;
-    }
-    ImGui::EndDisabled();
-    if (!hasSelection) ImGui::SetItemTooltip("Önce tuvalde bir alan seçin");
-    if (!material.maskShapes.empty()) {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Maskeyi kaldır##MatMask")) {
-            material.maskShapes.clear();
-            material.maskFeather = 0.0f;
-        }
-    }
-    ImGui::Dummy(ImVec2(0.0f, 4.0f));
-
-    // İzdüşüm: düz veya fiziksel katmanın derinliğine sarılı
-    std::vector<const Kdata::Layer*> depthLayers;
-    for (const Kdata::Layer& candidate : state->layers.layers) {
-        if (candidate.type == Kdata::LayerType::DEPTH) depthLayers.push_back(&candidate);
-    }
-    fieldLabel("İzdüşüm");
-    ImGui::SameLine(110.0f);
-    int projection = static_cast<int>(material.projection);
-    if (ImGui::RadioButton("Düz##MatProj", projection == 0)) projection = 0;
-    ImGui::SameLine();
-    ImGui::BeginDisabled(depthLayers.empty());
-    if (ImGui::RadioButton("Derinliğe sarılı##MatProj", projection == 1)) projection = 1;
-    ImGui::EndDisabled();
-    if (depthLayers.empty()) ImGui::SetItemTooltip("Fiziksel derinlik katmanı yok");
-    if (projection != static_cast<int>(material.projection)) {
-        material.projection = static_cast<Kdata::MaterialProjection>(projection);
-        if (material.projection == Kdata::MaterialProjection::DEPTH && material.depthLayerId < 0 && !depthLayers.empty()) {
-            material.depthLayerId = depthLayers.front()->id;
-        }
-    }
-    if (material.projection == Kdata::MaterialProjection::DEPTH) {
-        const Kdata::Layer* current = nullptr;
-        for (const Kdata::Layer* candidate : depthLayers) {
-            if (candidate->id == material.depthLayerId) current = candidate;
-        }
-        fieldLabel("Derinlik");
-        ImGui::SameLine(110.0f);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##MatDepth", current != nullptr ? current->name.c_str() : "(yok)")) {
-            for (const Kdata::Layer* candidate : depthLayers) {
-                if (ImGui::Selectable(candidate->name.c_str(), candidate == current)) material.depthLayerId = candidate->id;
-            }
-            ImGui::EndCombo();
-        }
-        propertySlider("Kabartma", "##MatRelief", &material.relief, 0.0f, 0.3f, "%.3f", 0.06f);
-    }
-
-    // Desenin yerleşimi
-    propertySlider("Ölçek", "##MatScale", &material.scale, 0.1f, 10.0f, "%.2f", 1.0f);
-    propertySlider("Döndürme", "##MatRotation", &material.rotation, -180.0f, 180.0f, "%.0f°", 0.0f);
-    propertySlider("Kaydır X", "##MatOffsetX", &material.offsetX, -2.0f, 2.0f, "%.2f", 0.0f);
-    propertySlider("Kaydır Y", "##MatOffsetY", &material.offsetY, -2.0f, 2.0f, "%.2f", 0.0f);
-    propertySlider("Zaman", "##MatTime", &material.time, 0.0f, 60.0f, "%.1f s", 0.0f);
-
     // Dışarı açık değerler (grafikte girişe sağ tık › Dışarı aç)
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
-    fieldLabel("Materyal değerleri");
+    Kui::DialogFrame::sectionHeader("Ayarlar");
     if (!materialParsed) {
         hintText("Materyal okunamadı.");
     } else if (materialGraph.exposed().empty()) {
-        hintText("Dışarı açık değer yok. Grafikte bir girişe sağ tıklayıp \"Dışarı aç\" seçin.");
+        hintText("Bu materyalin ayarı yok. Gelişmiş düzenlemede bir değerin yanındaki düğmeyle buraya eklenebilir.");
     }
     const std::vector<Knode::ExposedInput> exposedInputs = materialParsed ? materialGraph.exposed() : std::vector<Knode::ExposedInput>{};
     for (const Knode::ExposedInput& exposedInput : exposedInputs) {
@@ -655,25 +629,29 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
         float xyz[3] = {stored ? stored->x : graphValue.x, stored ? stored->y : graphValue.y, stored ? stored->z : graphValue.z};
 
         ImGui::PushID(exposedInput.node * 64 + exposedInput.input);
-        const std::string label = std::string(definition->name(Knode::Language::TURKISH)) + " · " +
-                                  Knode::portName(port, Knode::Language::TURKISH);
+        const std::string label = !exposedInput.label.empty() ? exposedInput.label
+            : std::string(definition->name(Knode::Language::TURKISH)) + " · " + Knode::portName(port, Knode::Language::TURKISH);
         bool changed = false;
         switch (port.type) {
             case Knode::PortType::NUMBER: {
-                const float minimum = port.maximum > port.minimum ? port.minimum : -10.0f;
-                const float maximum = port.maximum > port.minimum ? port.maximum : 10.0f;
-                changed = propertySlider(label.c_str(), "##Exposed", &xyz[0], minimum, maximum, "%.3f", graphValue.x);
+                float minimum = port.maximum > port.minimum ? port.minimum : -10.0f;
+                float maximum = port.maximum > port.minimum ? port.maximum : 10.0f;
+                if (exposedInput.maximum > exposedInput.minimum) {
+                    minimum = exposedInput.minimum;
+                    maximum = exposedInput.maximum;
+                }
+                changed = exposedSlider(label.c_str(), &xyz[0], minimum, maximum, graphValue.x);
                 break;
             }
             case Knode::PortType::COLOR:
                 fieldLabel(label.c_str());
-                ImGui::SameLine(110.0f);
+                ImGui::SameLine(VALUE_COLUMN);
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 changed = ImGui::ColorEdit3("##Exposed", xyz, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_PickerHueWheel);
                 break;
             default:
                 fieldLabel(label.c_str());
-                ImGui::SameLine(110.0f);
+                ImGui::SameLine(VALUE_COLUMN);
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 changed = ImGui::DragFloat3("##Exposed", xyz, 0.01f, 0.0f, 0.0f, "%.2f");
                 break;
@@ -697,6 +675,84 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
         }
         ImGui::PopID();
     }
+
+    // Desenin yerleşimi
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    Kui::DialogFrame::sectionHeader("Yerleşim");
+    propertySlider("Ölçek", "##MatScale", &material.scale, 0.1f, 10.0f, "%.2f", 1.0f);
+    propertySlider("Döndürme", "##MatRotation", &material.rotation, -180.0f, 180.0f, "%.0f°", 0.0f);
+    propertySlider("Kaydır X", "##MatOffsetX", &material.offsetX, -2.0f, 2.0f, "%.2f", 0.0f);
+    propertySlider("Kaydır Y", "##MatOffsetY", &material.offsetY, -2.0f, 2.0f, "%.2f", 0.0f);
+    const bool usesTime = std::any_of(materialGraph.nodes().begin(), materialGraph.nodes().end(),
+                                      [](const Knode::Node& node) { return node.type == "zaman"; });
+    if (usesTime) propertySlider("Zaman", "##MatTime", &material.time, 0.0f, 60.0f, "%.1f s", 0.0f);
+
+    // İzdüşüm: düz veya fiziksel katmanın derinliğine sarılı
+    std::vector<const Kdata::Layer*> depthLayers;
+    for (const Kdata::Layer& candidate : state->layers.layers) {
+        if (candidate.type == Kdata::LayerType::DEPTH) depthLayers.push_back(&candidate);
+    }
+    fieldLabel("Yüzey");
+    ImGui::SameLine(110.0f);
+    int projection = static_cast<int>(material.projection);
+    if (ImGui::RadioButton("Düz##MatProj", projection == 0)) projection = 0;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(depthLayers.empty());
+    if (ImGui::RadioButton("Derinliği izle##MatProj", projection == 1)) projection = 1;
+    ImGui::EndDisabled();
+    if (depthLayers.empty()) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Derinlik oluştur...##Mat")) {
+            state->editors.isoDepthCtx.editingLayerId = -1;
+            state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
+        }
+        ImGui::SetItemTooltip("Materyalin görüntüdeki biçime uyması için önce fiziksel derinlik katmanı gerekir.");
+    }
+    if (projection != static_cast<int>(material.projection)) {
+        material.projection = static_cast<Kdata::MaterialProjection>(projection);
+        if (material.projection == Kdata::MaterialProjection::DEPTH && material.depthLayerId < 0 && !depthLayers.empty()) {
+            material.depthLayerId = depthLayers.front()->id;
+        }
+    }
+    if (material.projection == Kdata::MaterialProjection::DEPTH) {
+        const Kdata::Layer* current = nullptr;
+        for (const Kdata::Layer* candidate : depthLayers) {
+            if (candidate->id == material.depthLayerId) current = candidate;
+        }
+        fieldLabel("Derinlik");
+        ImGui::SameLine(110.0f);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##MatDepth", current != nullptr ? current->name.c_str() : "(yok)")) {
+            for (const Kdata::Layer* candidate : depthLayers) {
+                if (ImGui::Selectable(candidate->name.c_str(), candidate == current)) material.depthLayerId = candidate->id;
+            }
+            ImGui::EndCombo();
+        }
+        propertySlider("Kabartma", "##MatRelief", &material.relief, 0.0f, 0.3f, "%.3f", 0.06f);
+    }
+
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    Kui::DialogFrame::sectionHeader("Alan");
+    // Maske
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+    ImGui::Text("Alan: %s", material.maskShapes.empty() ? "tüm görüntü" : "seçim (maskeli)");
+    ImGui::PopStyleColor();
+    const bool hasSelection = state->selection.hasSelection();
+    ImGui::BeginDisabled(!hasSelection);
+    if (ImGui::SmallButton(material.maskShapes.empty() ? "Seçime uygula##MatMask" : "Maskeyi seçimle güncelle##MatMask")) {
+        material.maskShapes = state->selection.shapes;
+        material.maskFeather = state->tools.selectionCtx.feather;
+    }
+    ImGui::EndDisabled();
+    if (!hasSelection) ImGui::SetItemTooltip("Önce tuvalde bir alan seçin");
+    if (!material.maskShapes.empty()) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Maskeyi kaldır##MatMask")) {
+            material.maskShapes.clear();
+            material.maskFeather = 0.0f;
+        }
+    }
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
     ImGui::EndChild();
 }

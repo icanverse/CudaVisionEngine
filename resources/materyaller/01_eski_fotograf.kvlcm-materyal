@@ -1,0 +1,55 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Eski fotoğraf
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 karistir 500 0
+NODE 5 karistir 750 0
+NODE 6 yumusakGurultu 250 230
+NODE 7 karistir 500 230
+NODE 8 uv 0 460
+NODE 9 cikar 250 460
+NODE 10 uzunluk 500 460
+NODE 11 yumusakAdim 750 230
+NODE 12 karistir 1000 0
+NODE 13 carp 1000 230
+NODE 14 carp 1250 0
+NODE 15 cikis 1500 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 a 0.1 0.06 0.03
+VALUE 4 b 1 0.9 0.7
+VALUE 5 t 0.85
+VALUE 6 olcek 260
+VALUE 6 ayrinti 2
+VALUE 7 a 0.72 0.72 0.72
+VALUE 7 b 1.22 1.22 1.22
+VALUE 9 b 0.5 0.5 0
+VALUE 11 alt 0.32
+VALUE 11 ust 0.75
+VALUE 12 a 1 1 1
+VALUE 12 b 0.35 0.28 0.22
+
+LINK 1 renk 3 a
+LINK 3 deger 4 t
+LINK 1 renk 5 a
+LINK 4 sonuc 5 b
+LINK 2 konum 6 konum
+LINK 6 deger 7 t
+LINK 8 uv 9 a
+LINK 9 sonuc 10 v
+LINK 10 deger 11 x
+LINK 11 deger 12 t
+LINK 5 sonuc 13 a
+LINK 7 sonuc 13 b
+LINK 13 sonuc 14 a
+LINK 12 sonuc 14 b
+LINK 14 sonuc 15 renk
+
+EXPOSE 4 a 0 0 Koyu ton
+EXPOSE 4 b 0 0 Açık ton
+EXPOSE 5 t 0 1 Eskitme
+EXPOSE 6 olcek 60 500 Tane boyutu
+EXPOSE 12 b 0 0 Kenar rengi

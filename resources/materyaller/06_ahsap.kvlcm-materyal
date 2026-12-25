@@ -1,0 +1,67 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Ahşap baskı
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 carp 250 230
+NODE 5 yumusakGurultu 500 0
+NODE 6 sinus 750 0
+NODE 7 yumusakAdim 1000 0
+NODE 8 karistir 1250 0
+NODE 9 carp 250 460
+NODE 10 yumusakGurultu 500 230
+NODE 11 karistir 750 230
+NODE 12 carp 1500 0
+NODE 13 yumusakAdim 500 460
+NODE 14 karistir 750 460
+NODE 15 carp 1750 0
+NODE 16 karistir 2000 0
+NODE 17 cikis 2250 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 b 1.2 9 1
+VALUE 5 olcek 1.6
+VALUE 5 ayrinti 3
+VALUE 6 frekans 46
+VALUE 7 alt -1
+VALUE 7 ust 1
+VALUE 8 a 0.36 0.19 0.09
+VALUE 8 b 0.74 0.5 0.28
+VALUE 9 b 4 120 1
+VALUE 10 olcek 3
+VALUE 10 ayrinti 3
+VALUE 11 a 0.72 0.72 0.72
+VALUE 11 b 1.25 1.25 1.25
+VALUE 13 alt 0
+VALUE 13 ust 0.65
+VALUE 14 a 0.16 0.08 0.04
+VALUE 14 b 1.15 1.12 1.08
+VALUE 16 t 1
+
+LINK 1 renk 3 a
+LINK 2 konum 4 a
+LINK 4 sonuc 5 konum
+LINK 5 deger 6 x
+LINK 6 deger 7 x
+LINK 7 deger 8 t
+LINK 2 konum 9 a
+LINK 9 sonuc 10 konum
+LINK 10 deger 11 t
+LINK 8 sonuc 12 a
+LINK 11 sonuc 12 b
+LINK 3 deger 13 x
+LINK 13 deger 14 t
+LINK 12 sonuc 15 a
+LINK 14 sonuc 15 b
+LINK 1 renk 16 a
+LINK 15 sonuc 16 b
+LINK 16 sonuc 17 renk
+
+EXPOSE 5 olcek 0.5 6 Damar boyutu
+EXPOSE 6 frekans 10 120 Damar sıklığı
+EXPOSE 8 a 0 0 Koyu damar
+EXPOSE 8 b 0 0 Açık damar
+EXPOSE 14 a 0 0 Yakma tonu
+EXPOSE 16 t 0 1 Kaplama

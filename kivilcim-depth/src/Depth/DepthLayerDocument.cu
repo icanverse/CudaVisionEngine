@@ -187,6 +187,24 @@ void DepthLayerDocument::startManual(float baseDepth) {
     touch();
 }
 
+void DepthLayerDocument::invert() {
+    if (!base) return;
+
+    auto inverted = std::make_shared<DepthBase>();
+    inverted->host = base->host;
+    for (float& value : inverted->host) value = 1.0f - value;
+    inverted->map.resize(workingWidth, workingHeight);
+    inverted->map.upload(inverted->host);
+    replaceBase(inverted);
+
+    for (IsoContour& contour : contours) contour.level = 1.0f - contour.level;
+    for (DepthRegion& region : regions) {
+        region.depthA = 1.0f - region.depthA;
+        region.depthB = 1.0f - region.depthB;
+    }
+    rebuild();
+}
+
 void DepthLayerDocument::extractContours() {
     if (result.empty()) return;
     std::vector<float> current;

@@ -60,7 +60,11 @@ std::string MaterialFile::write(const NodeGraph& graph) {
     for (const ExposedInput& exposed : graph.exposed()) {
         const Node* node = graph.find(exposed.node);
         if (node == nullptr) continue;
-        out += "EXPOSE " + std::to_string(exposed.node) + " " + node->definition()->inputs[exposed.input].id + "\n";
+        out += "EXPOSE " + std::to_string(exposed.node) + " " + node->definition()->inputs[exposed.input].id;
+        if (!exposed.label.empty() || exposed.maximum > exposed.minimum) {
+            out += " " + number(exposed.minimum) + " " + number(exposed.maximum) + (exposed.label.empty() ? "" : " " + exposed.label);
+        }
+        out += "\n";
     }
     return out;
 }
@@ -77,7 +81,7 @@ bool MaterialFile::read(const std::string& text, NodeGraph& graph, std::vector<s
     std::vector<PendingLink> links;
     struct PendingValue { int lineNumber; int node; std::string port; float v[3]; int count; };
     std::vector<PendingValue> values;
-    struct PendingExpose { int lineNumber; int node; std::string port; };
+    struct PendingExpose { int lineNumber; int node; std::string port; std::string label; float minimum = 0.0f; float maximum = 0.0f; };
     std::vector<PendingExpose> exposes;
 
     std::istringstream stream(text);
@@ -127,8 +131,13 @@ bool MaterialFile::read(const std::string& text, NodeGraph& graph, std::vector<s
             if (value.count == 0) { warn("VALUE değeri yok"); continue; }
             values.push_back(value);
         } else if (key == "EXPOSE") {
-            PendingExpose expose{lineNumber, 0, {}};
+            PendingExpose expose{lineNumber, 0, {}, {}};
             if (!(words >> expose.node >> expose.port)) { warn("EXPOSE eksik"); continue; }
+            if (words >> expose.minimum >> expose.maximum) {   // isteğe bağlı: en az, en çok, ad
+                std::getline(words, expose.label);
+                const std::size_t start = expose.label.find_first_not_of(" \t");
+                expose.label = start == std::string::npos ? "" : expose.label.substr(start);
+            }
             exposes.push_back(expose);
         } else if (key == "LINK") {
             PendingLink link{lineNumber, 0, {}, 0, {}};
@@ -194,6 +203,7 @@ bool MaterialFile::read(const std::string& text, NodeGraph& graph, std::vector<s
             continue;
         }
         result.setExposed(expose.node, input, true);
+        result.describeExposed(expose.node, input, expose.label, expose.minimum, expose.maximum);
     }
     graph = std::move(result);
     return true;

@@ -51,7 +51,15 @@ namespace Kui {
 
         void renderCanvas(const AdjustmentPipeline& pipeline);
         void renderSidePanel(Kdata::WorkspaceStateData& state, LayerStack& layerStack);
-        void renderDepthPicker(const char* id, float& value, float height);
+        bool renderDepthPicker(const char* id, float& value, float height);   // değiştiyse true
+        void renderFooter(Kdata::WorkspaceStateData& state, LayerStack& layerStack);
+        void renderDiscardPopup(Kdata::WorkspaceStateData& state);
+
+        // Seçili hattın / alanın derinliği kaydırıcıyla canlı değişir: sürüklerken hızlı
+        // sentez, bırakınca tam çözüm; bütün sürükleme tek geri alma adımıdır.
+        void syncDepthFromSelection();
+        void beginLevelEdit();
+        void updateLevelEdit();
 
         // Yerel geçmiş: her düzenlemeden önce pushUndo() çağrılır.
         void pushUndo();
@@ -67,6 +75,7 @@ namespace Kui {
         void cancelDraft();
 
         // Derinlik piksel koordinatı (satır 0 alt kenar) ↔ ekran.
+        [[nodiscard]] int contourAt(const ImVec2& mouse) const;   // yoksa -1
         [[nodiscard]] ImVec2 toScreen(const Kutil::RoiPoint& point) const;
         [[nodiscard]] Kutil::RoiPoint toDepth(const ImVec2& screen) const;
 
@@ -112,7 +121,10 @@ namespace Kui {
 
         // Görünüm
         float overlayOpacity = 0.55f;
-        bool showContours = true;
+        bool showContours = false;                   // kapalıyken yalnızca seçili / üstünde durulan hat çizilir
+        int hoveredContour = -1;
+        bool levelEditing = false;
+        bool discardRequested = false;
         ImVec2 imageMin = ImVec2(0.0f, 0.0f);
         ImVec2 imageSize = ImVec2(1.0f, 1.0f);
     };

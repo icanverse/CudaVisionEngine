@@ -65,6 +65,9 @@ namespace Kdepth {
         // Elle mod: taban sabit derinliğe çekilir, hat ve alanlar silinir.
         void startManual(float baseDepth = 0.0f);
 
+        // Uzak ile yakını yer değiştirir (taban, hatlar ve alanlar birlikte).
+        void invert();
+
         // Hatları mevcut sonuç haritasından yeniden çıkarır (elle düzenlemeler silinir).
         void extractContours();
 

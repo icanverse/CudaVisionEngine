@@ -1,0 +1,56 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Hologram
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakGurultu 250 230
+NODE 5 sinus 500 0
+NODE 6 kesir 750 0
+NODE 7 hsvRenk 1000 0
+NODE 8 carp 1250 0
+NODE 9 yumusakAdim 500 230
+NODE 10 karistir 1500 0
+NODE 11 karistir 1750 0
+NODE 12 ayir 250 460
+NODE 13 taramaCizgisi 500 460
+NODE 14 carp 750 230
+NODE 15 cikis 2000 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 olcek 1.5
+VALUE 4 ayrinti 3
+VALUE 5 frekans 5
+VALUE 7 doygunluk 0.55
+VALUE 7 parlaklik 1
+VALUE 8 b 0.22 0.22 0.3
+VALUE 9 alt 0
+VALUE 9 ust 0.8
+VALUE 11 t 0.7
+VALUE 13 frekans 700
+VALUE 14 b 0.07 0.09 0.12
+
+LINK 1 renk 3 a
+LINK 2 konum 4 konum
+LINK 4 deger 5 x
+LINK 5 deger 6 x
+LINK 6 deger 7 ton
+LINK 7 renk 8 a
+LINK 3 deger 9 x
+LINK 8 sonuc 10 a
+LINK 7 renk 10 b
+LINK 9 deger 10 t
+LINK 1 renk 11 a
+LINK 10 sonuc 11 b
+LINK 2 konum 12 v
+LINK 12 y 13 y
+LINK 13 maske 14 a
+LINK 11 sonuc 15 renk
+LINK 14 sonuc 15 isima
+
+EXPOSE 4 olcek 0.4 6 Desen boyutu
+EXPOSE 5 frekans 1 16 Renk geçişi
+EXPOSE 7 doygunluk 0 1 Doygunluk
+EXPOSE 11 t 0 1 Etki
+EXPOSE 13 frekans 100 1500 Çizgi sıklığı

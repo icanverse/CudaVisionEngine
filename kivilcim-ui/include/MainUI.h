@@ -27,6 +27,7 @@
 #include "Processing/MaterialPipeline.h"
 #include "Tools/LightingEditor.h"
 #include "Tools/LutGallery.h"
+#include "Tools/MaterialGallery.h"
 #include "Tools/NodeGraphEditor.h"
 #include "Dialogs/SaveAsDialog.h"
 #include "Dialogs/ExportDialog.h"
@@ -161,6 +162,7 @@ private:
     Kui::MaterialPipeline materialPipeline;
     Kui::LightingEditor lightingEditor;
     Kui::NodeGraphEditor nodeGraphEditor;
+    Kui::MaterialGallery materialGallery;
     Kui::LutGallery lutGallery;
     Kui::SaveAsDialog saveAsDialog;
     Kui::ExportDialog exportDialog;

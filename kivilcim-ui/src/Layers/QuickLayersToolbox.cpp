@@ -237,7 +237,11 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         Kui::LayerAdjustments::selectLayer(*state, layerIndex);
         if (isDepth && ImGui::MenuItem("Derinliği düzenle...")) openDepthEditor(state, layer.id);
         if (isLight && ImGui::MenuItem("Işıkları düzenle...")) openLightingEditor(state, layer.id);
-        if (isMaterial && ImGui::MenuItem("Materyal grafiğini düzenle...")) openMaterialGraph(state, layer.id);
+        if (isMaterial && ImGui::MenuItem("Materyali değiştir...")) {
+            state->editors.nodeGraphCtx.galleryLayerId = layer.id;
+            state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
+        }
+        if (isMaterial && ImGui::MenuItem("Materyal düğümlerini düzenle...")) openMaterialGraph(state, layer.id);
         if (ImGui::MenuItem("Yeniden adlandır")) beginRename(layer);
         if (ImGui::MenuItem("Çoğalt", nullptr, false, canDuplicate(state->layers))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;

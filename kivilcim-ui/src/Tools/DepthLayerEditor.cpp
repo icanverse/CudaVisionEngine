@@ -6,6 +6,7 @@
 #include "Depth/DepthPalette.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Processing/AdjustmentPipeline.h"
+#include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "Theme/SircaTheme.h"
@@ -130,6 +131,9 @@ void DepthLayerEditor::close() {
     selectedPoint = -1;
     selectedRegion = -1;
     draggingPoint = false;
+    hoveredContour = -1;
+    levelEditing = false;
+    discardRequested = false;
     pendingAnalysisFrames = 0;
     analysisSetsInitialState = false;
     undoStack.clear();
@@ -178,9 +182,36 @@ void DepthLayerEditor::clampSelection() {
         selectedPoint >= static_cast<int>(document->contours[selectedContour].points.size())) {
         selectedPoint = -1;
     }
+    syncDepthFromSelection();
     draggingPoint = false;
     draftPoints.clear();
     gradientStage = 0;
+}
+
+// Geri al / yinele / ters çevir seçili şeklin derinliğini değiştirir; kaydırıcı ona uyar.
+void DepthLayerEditor::syncDepthFromSelection() {
+    if (selectedContour >= 0) currentDepth = document->contours[selectedContour].level;
+    else if (selectedRegion >= 0) currentDepth = document->regions[selectedRegion].depthA;
+}
+
+void DepthLayerEditor::beginLevelEdit() {
+    if (levelEditing || document == nullptr) return;
+    pushUndo();
+    levelEditing = true;
+    document->setInteractive(true);
+    lastLiveEditTime = 0.0;
+}
+
+void DepthLayerEditor::updateLevelEdit() {
+    if (!levelEditing || document == nullptr) return;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        levelEditing = false;
+        document->setInteractive(false);
+        rebuildDepth();
+    } else if (ImGui::GetTime() - lastLiveEditTime >= LIVE_EDIT_INTERVAL) {
+        lastLiveEditTime = ImGui::GetTime();
+        rebuildDepth();
+    }
 }
 
 void DepthLayerEditor::requestAnalysis() {
@@ -282,6 +313,7 @@ void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const Adjustment
             ImGui::BeginChild("DepthCanvasRegion", ImVec2(canvasWidth, 0.0f), ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             runPendingAnalysis();
+            updateLevelEdit();
             renderCanvas(pipeline);
             if (pendingAnalysisFrames > 0) {
                 // Analiz sürerken tuval kararır ve durum yazılır.
@@ -303,17 +335,20 @@ void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const Adjustment
             ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.dockPanelBg);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 10.0f));
             ImGui::BeginChild("DepthSidePanel", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
+            // Eylem düğmeleri altta sabit durur; üstündeki ayarlar kayar.
+            const float footerHeight = ImGui::GetFrameHeight() + 22.0f;
+            ImGui::BeginChild("DepthSettings", ImVec2(0.0f, -footerHeight));
             renderSidePanel(state, layerStack);
+            ImGui::EndChild();
+            renderFooter(state, layerStack);
             ImGui::EndChild();
             ImGui::PopStyleVar();
             ImGui::PopStyleColor();
         }
     }
+    if (!windowOpen) discardRequested = true;
+    renderDiscardPopup(state);
     ImGui::End();
-
-    if (!windowOpen) {
-        cancelAndClose(state);
-    }
 }
 
 // =====================================================================
@@ -394,10 +429,12 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
     }
 
     // Hatlar
-    if (showContours) {
+    hoveredContour = hovered && tool == EditorTool::SELECT && !draggingPoint ? contourAt(mouse) : -1;
+    {
         for (int c = 0; c < static_cast<int>(document->contours.size()); ++c) {
             const Kdepth::IsoContour& contour = document->contours[c];
             if (contour.points.empty()) continue;
+            if (!showContours && c != selectedContour && c != hoveredContour) continue;
 
             std::vector<ImVec2> screenPoints;
             screenPoints.reserve(contour.points.size());
@@ -447,10 +484,10 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
     const char* statusText = nullptr;
     switch (tool) {
         case EditorTool::SELECT:
-            statusText = "Seç: hat noktasını sürükle · Delete: noktayı / alanı sil";
+            statusText = "Bir sınıra ya da alana tıkla, derinliğini sağdan ayarla · Noktaları sürükle · Delete: sil";
             break;
         case EditorTool::DRAW_LINE:
-            statusText = "Hat: tıklayarak nokta ekle · Enter / sağ tık: bitir · Esc: vazgeç";
+            statusText = "Sınır: tıklayarak nokta ekle · Enter / sağ tık: bitir · Esc: vazgeç";
             break;
         case EditorTool::REGION:
             statusText = gradientStage == 1 ? "Gradyan başlangıcını tıkla (uzak uç)"
@@ -461,6 +498,25 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
     Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
     drawList->AddText(ImVec2(canvasMin.x + 12.0f, canvasMax.y - 22.0f), Kui::SircaTheme::u32(palette.textMuted), statusText);
     Kui::SircaTheme::popFont();
+}
+
+int DepthLayerEditor::contourAt(const ImVec2& mouse) const {
+    int found = -1;
+    float bestDistance = SEGMENT_HIT_DISTANCE;
+    for (int c = 0; c < static_cast<int>(document->contours.size()); ++c) {
+        const auto& contour = document->contours[c];
+        const int count = static_cast<int>(contour.points.size());
+        const int segments = contour.closed ? count : count - 1;
+        for (int s = 0; s < segments; ++s) {
+            const float distance = distanceToSegment(mouse, toScreen(contour.points[s]),
+                                                     toScreen(contour.points[(s + 1) % count]));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                found = c;
+            }
+        }
+    }
+    return found;
 }
 
 void DepthLayerEditor::handleSelectTool(bool hovered, const ImVec2& mouse) {
@@ -486,21 +542,7 @@ void DepthLayerEditor::handleSelectTool(bool hovered, const ImVec2& mouse) {
 
         // 2. Bir hattın üstüne tıklandıysa onu seç
         if (!draggingPoint) {
-            selectedContour = -1;
-            float bestDistance = SEGMENT_HIT_DISTANCE;
-            for (int c = 0; c < static_cast<int>(document->contours.size()); ++c) {
-                const auto& contour = document->contours[c];
-                const int count = static_cast<int>(contour.points.size());
-                const int segments = contour.closed ? count : count - 1;
-                for (int s = 0; s < segments; ++s) {
-                    const float distance = distanceToSegment(mouse, toScreen(contour.points[s]),
-                                                             toScreen(contour.points[(s + 1) % count]));
-                    if (distance < bestDistance) {
-                        bestDistance = distance;
-                        selectedContour = c;
-                    }
-                }
-            }
+            selectedContour = contourAt(mouse);
 
             // 3. Alan içi
             selectedRegion = -1;
@@ -509,6 +551,7 @@ void DepthLayerEditor::handleSelectTool(bool hovered, const ImVec2& mouse) {
                 for (int r = static_cast<int>(document->regions.size()) - 1; r >= 0; --r) {
                     if (document->regions[r].polygon.contains(depthPoint.x, depthPoint.y)) {
                         selectedRegion = r;
+                        currentDepth = document->regions[r].depthA;
                         break;
                     }
                 }
@@ -550,6 +593,11 @@ void DepthLayerEditor::handleSelectTool(bool hovered, const ImVec2& mouse) {
                 selectedContour = -1;
             }
             selectedPoint = -1;
+            rebuildDepth();
+        } else if (selectedContour >= 0) {
+            pushUndo();
+            document->contours.erase(document->contours.begin() + selectedContour);
+            selectedContour = -1;
             rebuildDepth();
         } else if (selectedRegion >= 0) {
             pushUndo();
@@ -654,7 +702,7 @@ void DepthLayerEditor::cancelDraft() {
 // YAN PANEL
 // =====================================================================
 
-void DepthLayerEditor::renderDepthPicker(const char* id, float& value, float height) {
+bool DepthLayerEditor::renderDepthPicker(const char* id, float& value, float height) {
     // Mavi (uzak) → kırmızı (yakın) şerit; tıklayıp sürükleyerek derinlik seçilir.
     const float width = ImGui::GetContentRegionAvail().x;
     const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -671,8 +719,11 @@ void DepthLayerEditor::renderDepthPicker(const char* id, float& value, float hei
     drawList->AddRect(min, max, Kui::SircaTheme::u32(Kui::SircaTheme::palette().border), 3.0f);
 
     ImGui::InvisibleButton(id, ImVec2(width, height));
+    bool changed = false;
     if (ImGui::IsItemActive()) {
-        value = std::clamp((ImGui::GetIO().MousePos.x - min.x) / width, 0.0f, 1.0f);
+        const float picked = std::clamp((ImGui::GetIO().MousePos.x - min.x) / width, 0.0f, 1.0f);
+        changed = picked != value;
+        value = picked;
     }
 
     const float markerX = min.x + width * value;
@@ -680,16 +731,18 @@ void DepthLayerEditor::renderDepthPicker(const char* id, float& value, float hei
                                 ImVec2(markerX, max.y), IM_COL32(255, 255, 255, 255));
     drawList->AddLine(ImVec2(markerX, min.y), ImVec2(markerX, max.y), IM_COL32(255, 255, 255, 230), 2.0f);
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
+    return changed;
 }
 
 void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
+    (void)state;
+    (void)layerStack;
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
-    const bool isNew = pendingDocument != nullptr;
 
     Kui::SircaTheme::pushFont(Kui::FontRole::TITLE);
     ImGui::TextUnformatted("Fiziksel Katman");
     Kui::SircaTheme::popFont();
-    hint("Derinlik verisi sanal ışıklandırma için kullanılır; tuvalde çizilmez.");
+    hint("Neyin yakın, neyin uzak olduğunu belirler. Sanal ışık ve materyaller bu bilgiyle görüntünün biçimine uyar.");
 
     // Geri al / yinele (editörün kendi geçmişi)
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 5.0f));
@@ -704,11 +757,12 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
     ImGui::PopStyleVar(2);
 
     // ------------------------------------------------ Yöntem
-    sectionTitle("Yöntem");
+    sectionTitle("Başlangıç");
     int modeIndex = document->mode == Kdepth::DepthMode::AUTOMATIC ? 0 : 1;
     if (ImGui::RadioButton("Otomatik", &modeIndex, 0) && document->mode != Kdepth::DepthMode::AUTOMATIC) {
         requestAnalysis();
     }
+    ImGui::SetItemTooltip("Derinliği görüntüden tahmin eder; sonra düzeltebilirsiniz.");
     ImGui::SameLine(0.0f, 18.0f);
     if (ImGui::RadioButton("Elle (sıfırdan)", &modeIndex, 1) && document->mode != Kdepth::DepthMode::MANUAL) {
         pushUndo();
@@ -717,36 +771,17 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
         selectedContour = selectedRegion = selectedPoint = -1;
         rebuildDepth();
     }
+    ImGui::SetItemTooltip("Her yer uzak başlar; yakın alanları siz çizersiniz.");
 
-    // Geri bildirim: son analiz ve güncelleme süreleri
-    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::Text("Analiz %.0f ms  ·  Güncelleme %.0f ms", document->getLastAnalysisMs(), document->getLastSynthesisMs());
-    ImGui::PopStyleColor();
-
-    if (document->mode == Kdepth::DepthMode::AUTOMATIC) {
-        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-        ImGui::Text("Analiz: %s", document->getEstimatorName());
-        ImGui::PopStyleColor();
-
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        Kui::SircaWidgets::sliderInt("##LevelCount", &document->contourSettings.levelCount, 3, 16, "%d seviye");
-        if (ImGui::Button("Hatları yeniden çıkar")) {
-            pushUndo();
-            document->regions.clear();
-            document->extractContours();
-            selectedContour = selectedRegion = selectedPoint = -1;
-            rebuildDepth();
-        }
-        ImGui::SetItemTooltip("Hatlar mevcut derinlikten yeniden üretilir; elle yapılan düzenlemeler silinir.");
+    if (ImGui::Button("Uzak / yakın ters çevir")) {
+        pushUndo();
+        document->invert();
+        refreshPreview();
+        syncDepthFromSelection();
+    }
+    ImGui::SetItemTooltip("Tahmin yakın yerleri uzak gösterdiyse tek tıkla düzeltir.");
+    if (document->mode == Kdepth::DepthMode::MANUAL) {
         ImGui::SameLine();
-        if (ImGui::Button("Yeniden analiz et")) requestAnalysis();
-    } else {
-        bool anchorBorders = document->synthesisSettings.anchorBorders;
-        if (Kui::SircaWidgets::toggle("Kenarları uzak tut", &anchorBorders)) {
-            pushUndo();
-            document->synthesisSettings.anchorBorders = anchorBorders;
-            rebuildDepth();
-        }
         if (ImGui::Button("Temizle")) {
             pushUndo();
             document->startManual(0.0f);
@@ -757,69 +792,74 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
 
     // ------------------------------------------------ Araç
     sectionTitle("Araç");
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 6.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    struct ToolOption { EditorTool value; const char* id; Icon icon; const char* tooltip; };
-    static const ToolOption toolOptions[] = {
-        { EditorTool::SELECT,    "DepthToolSelect##Depth", Icon::Move,          "Seç ve sürükle" },
-        { EditorTool::DRAW_LINE, "DepthToolLine##Depth",   Icon::Pen,           "İzohips hattı çiz" },
-        { EditorTool::REGION,    "DepthToolRegion##Depth", Icon::Lasso_Polygon, "Alan doldur" }
-    };
-    for (const ToolOption& option : toolOptions) {
-        if (ToolboxUI::toolButton(option.id, option.icon, 20.0f, tool == option.value, option.tooltip)) {
-            if (tool != option.value) cancelDraft();
-            tool = option.value;
-        }
-        ImGui::SameLine();
+    static const char* const TOOLS[] = {"Seç", "Sınır çiz", "Alan doldur"};
+    int toolIndex = static_cast<int>(tool);
+    if (Kui::DialogFrame::segmented("##DepthTool", &toolIndex, TOOLS, 3)) {
+        cancelDraft();
+        tool = static_cast<EditorTool>(toolIndex);
+        if (tool != EditorTool::SELECT) selectedContour = selectedRegion = selectedPoint = -1;
     }
-    ImGui::PopStyleVar(2);
-    ImGui::NewLine();
-
     if (tool == EditorTool::DRAW_LINE) {
-        Kui::SircaWidgets::toggle("Kapalı hat", &closeNewLines);
-    }
-
-    // ------------------------------------------------ Derinlik
-    sectionTitle("Derinlik");
-    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::TextUnformatted("Uzak");
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize("Yakın").x);
-    ImGui::TextUnformatted("Yakın");
-    ImGui::PopStyleColor();
-
-    if (tool == EditorTool::REGION) {
+        Kui::SircaWidgets::toggle("Kapalı sınır", &closeNewLines);
+    } else if (tool == EditorTool::REGION) {
         int fillIndex = regionFillMode == Kdepth::RegionFillMode::CONSTANT ? 0 : 1;
         if (ImGui::RadioButton("Tek derinlik", &fillIndex, 0)) regionFillMode = Kdepth::RegionFillMode::CONSTANT;
         ImGui::SameLine(0.0f, 18.0f);
-        if (ImGui::RadioButton("Gradyan", &fillIndex, 1)) regionFillMode = Kdepth::RegionFillMode::GRADIENT;
+        if (ImGui::RadioButton("Geçişli", &fillIndex, 1)) regionFillMode = Kdepth::RegionFillMode::GRADIENT;
     }
 
-    if (tool == EditorTool::REGION && regionFillMode == Kdepth::RegionFillMode::GRADIENT) {
-        ImGui::TextDisabled("Uzak uç");
-        renderDepthPicker("##GradientA", gradientDepthA, 16.0f);
-        ImGui::TextDisabled("Yakın uç");
-        renderDepthPicker("##GradientB", gradientDepthB, 16.0f);
+    // ------------------------------------------------ Derinlik
+    // Seçim varsa kaydırıcı onu canlı değiştirir; yoksa çizilecek şeklin derinliğidir.
+    Kdepth::IsoContour* contour = selectedContour >= 0 && selectedContour < static_cast<int>(document->contours.size())
+                                      ? &document->contours[selectedContour] : nullptr;
+    Kdepth::DepthRegion* region = contour == nullptr && selectedRegion >= 0 && selectedRegion < static_cast<int>(document->regions.size())
+                                      ? &document->regions[selectedRegion] : nullptr;
+    sectionTitle(contour != nullptr ? "Seçili sınırın derinliği" : region != nullptr ? "Seçili alanın derinliği" : "Derinlik");
+    if (tool == EditorTool::SELECT && contour == nullptr && region == nullptr) {
+        hint("Görüntüde bir sınıra ya da alana tıklayın; derinliği buradan ayarlanır. Sınırlar üzerine gelince görünür.");
     } else {
-        renderDepthPicker("##CurrentDepth", currentDepth, 22.0f);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        Kui::SircaWidgets::slider("##CurrentDepthValue", &currentDepth, 0.0f, 1.0f, "%.2f");
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+        ImGui::TextUnformatted("Uzak");
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize("Yakın").x);
+        ImGui::TextUnformatted("Yakın");
+        ImGui::PopStyleColor();
+
+        const bool gradient = region != nullptr ? region->fillMode == Kdepth::RegionFillMode::GRADIENT
+                                                : contour == nullptr && tool == EditorTool::REGION && regionFillMode == Kdepth::RegionFillMode::GRADIENT;
+        if (gradient) {
+            float depthA = region != nullptr ? region->depthA : gradientDepthA;
+            float depthB = region != nullptr ? region->depthB : gradientDepthB;
+            ImGui::TextDisabled("Başlangıç ucu");
+            bool changed = renderDepthPicker("##GradientA", depthA, 16.0f);
+            ImGui::TextDisabled("Bitiş ucu");
+            changed = renderDepthPicker("##GradientB", depthB, 16.0f) || changed;
+            if (changed && region != nullptr) {
+                beginLevelEdit();
+                region->depthA = depthA;
+                region->depthB = depthB;
+            } else if (changed) {
+                gradientDepthA = depthA;
+                gradientDepthB = depthB;
+            }
+        } else {
+            bool changed = renderDepthPicker("##CurrentDepth", currentDepth, 22.0f);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            changed = Kui::SircaWidgets::slider("##CurrentDepthValue", &currentDepth, 0.0f, 1.0f, "%.2f") || changed;
+            if (changed && contour != nullptr) {
+                beginLevelEdit();
+                contour->level = currentDepth;
+            } else if (changed && region != nullptr) {
+                beginLevelEdit();
+                region->depthA = region->depthB = currentDepth;
+            }
+        }
     }
 
-    // Seçili hat: derinliği değiştir
-    if (selectedContour >= 0 && selectedContour < static_cast<int>(document->contours.size())) {
-        Kdepth::IsoContour& contour = document->contours[selectedContour];
-        ImGui::Dummy(ImVec2(0.0f, 4.0f));
-        ImGui::Text("Seçili hat · %d nokta", static_cast<int>(contour.points.size()));
-        if (ImGui::Button("Seçili derinliği uygula")) {
-            pushUndo();
-            contour.level = currentDepth;
-            rebuildDepth();
-        }
-        ImGui::SameLine();
-        bool closed = contour.closed;
+    if (contour != nullptr) {
+        bool closed = contour->closed;
         if (Kui::SircaWidgets::toggle("Kapalı", &closed)) {
             pushUndo();
-            document->contours[selectedContour].closed = closed;
+            contour->closed = closed;
             selectedContour = document->applyContourEdit(selectedContour, CONTOUR_MARGIN);
             refreshPreview();
         }
@@ -831,94 +871,121 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
             selectedPoint = -1;
             rebuildDepth();
         }
-    } else if (selectedRegion >= 0 && selectedRegion < static_cast<int>(document->regions.size())) {
-        Kdepth::DepthRegion& region = document->regions[selectedRegion];
-        ImGui::Dummy(ImVec2(0.0f, 4.0f));
-        ImGui::TextUnformatted(region.fillMode == Kdepth::RegionFillMode::CONSTANT ? "Seçili alan · tek derinlik"
-                                                                                   : "Seçili alan · gradyan");
-        if (region.fillMode == Kdepth::RegionFillMode::CONSTANT && ImGui::Button("Seçili derinliği uygula##Region")) {
-            pushUndo();
-            region.depthA = region.depthB = currentDepth;
-            rebuildDepth();
-        }
-        if (region.fillMode == Kdepth::RegionFillMode::CONSTANT) ImGui::SameLine();
-        if (ImGui::Button("Sil##Region")) {
-            pushUndo();
-            document->regions.erase(document->regions.begin() + selectedRegion);
-            selectedRegion = -1;
-            rebuildDepth();
-        }
-    }
-
-    // ------------------------------------------------ Liste
-    sectionTitle("Hatlar ve alanlar");
-    const float listHeight = std::max(80.0f, ImGui::GetContentRegionAvail().y - 150.0f);
-    if (ImGui::BeginListBox("##DepthShapes", ImVec2(-FLT_MIN, listHeight))) {
-        for (int c = 0; c < static_cast<int>(document->contours.size()); ++c) {
-            const Kdepth::IsoContour& contour = document->contours[c];
-            char label[64];
-            std::snprintf(label, sizeof(label), "Hat  %.2f  ·  %d nokta##contour%d",
-                          contour.level, static_cast<int>(contour.points.size()), c);
-
-            const ImVec2 swatch = ImGui::GetCursorScreenPos();
-            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(swatch.x, swatch.y + 4.0f),
-                                                      ImVec2(swatch.x + 10.0f, swatch.y + 14.0f),
-                                                      depthColorU32(contour.level), 2.0f);
-            ImGui::SetCursorScreenPos(ImVec2(swatch.x + 16.0f, swatch.y));
-            if (ImGui::Selectable(label, c == selectedContour)) {
-                selectedContour = c;
-                selectedRegion = -1;
-                selectedPoint = -1;
-                currentDepth = contour.level;
-            }
-        }
-        for (int r = 0; r < static_cast<int>(document->regions.size()); ++r) {
-            char label[64];
-            std::snprintf(label, sizeof(label), "Alan %d  ·  %s##region%d", r + 1,
-                          document->regions[r].fillMode == Kdepth::RegionFillMode::CONSTANT ? "tek derinlik" : "gradyan", r);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 16.0f);
-            if (ImGui::Selectable(label, r == selectedRegion)) {
-                selectedRegion = r;
-                selectedContour = -1;
-            }
-        }
-        ImGui::EndListBox();
+    } else if (region != nullptr && ImGui::Button("Sil##Region")) {
+        pushUndo();
+        document->regions.erase(document->regions.begin() + selectedRegion);
+        selectedRegion = -1;
+        rebuildDepth();
     }
 
     // ------------------------------------------------ Görünüm
     sectionTitle("Görünüm");
-    Kui::SircaWidgets::toggle("Hatları göster", &showContours);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Derinlik rengi");
+    ImGui::SameLine(118.0f);
     ToolboxUI::percentSlider("##OverlayOpacity", overlayOpacity, ImGui::GetContentRegionAvail().x);
+    Kui::SircaWidgets::toggle("Tüm sınırları göster", &showContours);
 
-    // ------------------------------------------------ Eylemler
-    ImGui::Dummy(ImVec2(0.0f, 6.0f));
-    const float buttonWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    if (ImGui::Button("Vazgeç", ImVec2(buttonWidth, 0.0f))) {
-        cancelAndClose(state);
-        return;
-    }
-    ImGui::SetItemTooltip(isNew ? "Katman oluşturulmadan kapatılır"
-                                : "Bu oturumdaki düzenlemeler geri alınır");
-    ImGui::SameLine();
-
-    ImGui::PushStyleColor(ImGuiCol_Button, palette.accent);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
-    ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-    const bool apply = ImGui::Button(isNew ? "Katmanlara ekle" : "Tamam", ImVec2(buttonWidth, 0.0f));
-    ImGui::PopStyleColor(4);
-
-    if (apply) {
-        if (isNew) {
-            // Belge katman listesine taşınır; adı "Fiziksel Katman".
-            layerStack.addDepthLayer(state.layers, std::move(pendingDocument));
+    // ------------------------------------------------ Gelişmiş
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    if (!ImGui::CollapsingHeader("Gelişmiş##Depth")) return;
+    if (document->mode == Kdepth::DepthMode::AUTOMATIC) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Sınır sayısı");
+        ImGui::SameLine(118.0f);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        Kui::SircaWidgets::sliderInt("##LevelCount", &document->contourSettings.levelCount, 3, 16, "%d");
+        if (ImGui::Button("Sınırları yeniden çıkar")) {
+            pushUndo();
+            document->regions.clear();
+            document->extractContours();
+            selectedContour = selectedRegion = selectedPoint = -1;
+            rebuildDepth();
         }
-        layerStack.markContentChanged();
-        state.editors.activeEditor = Kdata::ExclusiveEditor::NONE;
-        close();
+        ImGui::SetItemTooltip("Yukarıdaki sayıyla yeniden üretir; elle yapılan düzenlemeler silinir (Ctrl+Z ile döner).");
+        if (ImGui::Button("Yeniden analiz et")) requestAnalysis();
+        ImGui::SetItemTooltip("Baştan tahmin eder; elle yapılan düzenlemeler silinir (Ctrl+Z ile döner).");
+    } else {
+        bool anchorBorders = document->synthesisSettings.anchorBorders;
+        if (Kui::SircaWidgets::toggle("Kenarları uzak tut", &anchorBorders)) {
+            pushUndo();
+            document->synthesisSettings.anchorBorders = anchorBorders;
+            rebuildDepth();
+        }
     }
+    if (ImGui::BeginListBox("##DepthShapes", ImVec2(-FLT_MIN, 150.0f))) {
+        for (int r = 0; r < static_cast<int>(document->regions.size()); ++r) {
+            char label[64];
+            std::snprintf(label, sizeof(label), "Alan %d##region%d", r + 1, r);
+            if (ImGui::Selectable(label, r == selectedRegion)) {
+                tool = EditorTool::SELECT;
+                selectedRegion = r;
+                selectedContour = selectedPoint = -1;
+                currentDepth = document->regions[r].depthA;
+            }
+        }
+        for (int c = 0; c < static_cast<int>(document->contours.size()); ++c) {
+            const float level = document->contours[c].level;
+            char label[64];
+            std::snprintf(label, sizeof(label), "Sınır %d  ·  derinlik %.2f##contour%d", c + 1, level, c);
+            const ImVec2 swatch = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(swatch.x, swatch.y + 4.0f), ImVec2(swatch.x + 10.0f, swatch.y + 14.0f),
+                                                      depthColorU32(level), 2.0f);
+            ImGui::SetCursorScreenPos(ImVec2(swatch.x + 16.0f, swatch.y));
+            if (ImGui::Selectable(label, c == selectedContour)) {
+                tool = EditorTool::SELECT;
+                selectedContour = c;
+                selectedRegion = selectedPoint = -1;
+                currentDepth = level;
+            }
+        }
+        ImGui::EndListBox();
+    }
+}
+
+void DepthLayerEditor::renderFooter(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
+    const bool isNew = pendingDocument != nullptr;
+    ImGui::Separator();
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    const float buttonWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (Kui::DialogFrame::secondaryButton("Vazgeç", ImVec2(buttonWidth, 0.0f))) discardRequested = true;
+    ImGui::SetItemTooltip(isNew ? "Katman oluşturulmadan kapatılır" : "Bu oturumdaki düzenlemeler geri alınır");
+    ImGui::SameLine();
+    if (!Kui::DialogFrame::accentButton(isNew ? "Katmanlara ekle" : "Tamam", ImVec2(buttonWidth, 0.0f))) return;
+
+    if (isNew) {
+        // Belge katman listesine taşınır; adı "Fiziksel Katman".
+        layerStack.addDepthLayer(state.layers, std::move(pendingDocument));
+        Kui::LayerAdjustments::selectLayer(state, state.layers.activeLayerIndex);   // Özellikler sonraki adımı gösterir
+    }
+    layerStack.markContentChanged();
+    state.editors.activeEditor = Kdata::ExclusiveEditor::NONE;
+    close();
+}
+
+// Vazgeç / X: elle düzenleme yapıldıysa önce sorulur.
+void DepthLayerEditor::renderDiscardPopup(Kdata::WorkspaceStateData& state) {
+    constexpr const char* POPUP = "Düzenlemeler silinsin mi?##Depth";
+    if (discardRequested) {
+        discardRequested = false;
+        if (document == nullptr || undoStack.empty()) {
+            cancelAndClose(state);
+            return;
+        }
+        ImGui::OpenPopup(POPUP);
+    }
+    if (!ImGui::BeginPopupModal(POPUP, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextUnformatted("Bu penceredeki derinlik düzenlemeleri kaybolacak.");
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+    if (Kui::DialogFrame::dangerButton("Sil ve kapat", ImVec2(130.0f, 0.0f))) {
+        ImGui::CloseCurrentPopup();
+        cancelAndClose(state);
+    }
+    ImGui::SameLine();
+    if (Kui::DialogFrame::secondaryButton("Düzenlemeye dön", ImVec2(150.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 } // namespace Kui

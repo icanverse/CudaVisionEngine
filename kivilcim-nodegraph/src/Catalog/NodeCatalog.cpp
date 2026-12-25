@@ -97,6 +97,19 @@ std::vector<NodeDefinition> build() {
         {"karma", "Karma", "Hash", C::NOISE, {vec("konum", "Konum", "Position")}, {outNum()}, "{o0} = kn_hash3({i0});", IN_ALL,
          "Konumdan sabit rastgele sayı.", "Stable random number from a position."},
 
+        {"yumusakGurultu", "Yumuşak gürültü", "Smooth noise", C::NOISE,
+         {vec("konum", "Konum", "Position"), num("olcek", "Ölçek", "Scale", 6.0f), num("ayrinti", "Ayrıntı", "Detail", 4.0f, 1.0f, 8.0f), num("zaman", "Zaman", "Time", 0.0f)},
+         {outNum()}, "{o0} = kn_softNoise({i0}, {i1}, {i2}, {i3});", IN_ALL,
+         "Bulut, damar ve leke gibi doğal dokular (0-1).", "Natural patterns such as clouds, veins and stains (0-1)."},
+        {"dokuKabartma", "Doku kabartması", "Texture relief", C::NOISE,
+         {vec("konum", "Konum", "Position"), num("olcek", "Ölçek", "Scale", 60.0f), num("ayrinti", "Ayrıntı", "Detail", 3.0f, 1.0f, 8.0f), num("siddet", "Şiddet", "Strength", 1.0f)},
+         {outNum("isik", "Işık", "Light")}, "{o0} = kn_noiseRelief({i0}, {i1}, {i2}, {i3});", IN_ALL,
+         "Pürüzlü yüzeyin ışığı: renkle çarpın (1 düz yüzey).", "Light of a rough surface: multiply with a color (1 is flat)."},
+        {"hucre", "Hücre", "Cells", C::NOISE, {vec("konum", "Konum", "Position"), num("olcek", "Ölçek", "Scale", 8.0f)},
+         {outNum("uzaklik", "Uzaklık", "Distance"), outNum("kenar", "Kenar", "Edge"), outNum("rastgele", "Rastgele", "Random")},
+         "const float3 cells = kn_cells({i0}, {i1}); {o0} = cells.x; {o1} = cells.y; {o2} = cells.z;", IN_ALL,
+         "Vitray / taş gibi hücreler. Kenar 0 sınırdır; Rastgele her hücrede sabittir.", "Cells like stained glass or stone. Edge is 0 at borders; Random is constant per cell."},
+
         // ------------------------------------------------------------- desen
         {"taramaCizgisi", "Tarama çizgisi", "Scanlines", C::PATTERN,
          {num("y", "Yükseklik", "Height", 0.0f), num("zaman", "Zaman", "Time", 0.0f), num("frekans", "Frekans", "Frequency", 20.0f), num("hiz", "Hız", "Speed", -8.0f)},

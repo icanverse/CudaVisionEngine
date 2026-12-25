@@ -14,6 +14,7 @@ namespace Kdata {
         ISO_DEPTH,              // İzohips Derinlik Editörü
         LIGHTING,               // Sanal Işık Editörü
         NODE_GRAPH,             // Düğüm Grafiği Editörü
+        MATERIAL_GALLERY,       // Materyal galerisi
         TEXT_EDITOR,            // Gelişmiş Metin Editörü
         SAVE_AS_DIALOG,         // Farklı Kaydet Modalı
         EXPORT_SETTINGS,        // Çıktı Ayarları Penceresi
@@ -78,6 +79,12 @@ namespace Kdata {
         std::string createLayerGraph;      // .kvlcm-materyal metni
         std::string createLayerPath;       // UTF-8 dosya yolu (boş olabilir)
         std::string createLayerName;
+        // Sonuç: isteği yapan pencere bir sonraki karede okur ve temizler.
+        int createdLayerId = -1;
+        std::string createLayerError;      // boş değilse katman eklenemedi
+
+        // Galeri açılınca bu katmanın materyali değiştirilir (-1: yeni katman).
+        int galleryLayerId = -1;
 
         // Seçili materyal katmanının derleme durumu (MainUI yazar, Özellikler paneli gösterir; boş: hazır).
         std::string activeLayerStatus;

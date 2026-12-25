@@ -25,6 +25,7 @@ public:
 private:
     void renderAdjustment(Kdata::WorkspaceStateData* state);
     void renderCanvasTool(Kdata::WorkspaceStateData* state);
+    void renderDepthLayer(Kdata::WorkspaceStateData* state, const Kdata::Layer& layer);
     void renderMaterialLayer(Kdata::WorkspaceStateData* state, Kdata::Layer& layer);
 
     // Materyal katmanının grafiği (dışarı açık girişlerin listesi için; metin değişince yeniden okunur).

@@ -4,6 +4,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
+#include "Processing/AdjustmentPipeline.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
 
@@ -22,6 +23,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ed = ax::NodeEditor;
@@ -37,6 +39,8 @@ constexpr int THUMB_SIZE = 160;               // düğüm önizlemesi (çizilen 
 constexpr int MAX_THUMBS = 48;                // şerit: 160 × 7680
 constexpr float THUMB_DRAW = 88.0f;
 constexpr float PIN_RADIUS = 4.5f;
+constexpr int IMAGE_PREVIEW_SIDE = 640;        // kullanıcının görselinde önizleme
+constexpr std::size_t MAX_UNDO = 100;
 constexpr int PORT_SLOTS = 32;                 // pin kimliği: düğüm × 64 + (çıkış ? 32 : 0) + port
 constexpr Knode::Language LANGUAGE = Knode::Language::TURKISH;
 
@@ -129,6 +133,7 @@ struct NodeGraphEditor::Gpu {
 
     Kivilcim::Core::Cuda::CudaBuffer<float> previewPixels;
     std::unique_ptr<CudaDynamicTexture> previewTexture;
+    std::unique_ptr<CudaDynamicTexture> imageTexture;              // kullanıcının görselinde
 
     Kivilcim::Core::Cuda::CudaBuffer<float> thumbPixels;           // düşey şerit: düğüm başına THUMB × THUMB
     std::unique_ptr<CudaDynamicTexture> thumbTexture;
@@ -145,6 +150,7 @@ NodeGraphEditor::~NodeGraphEditor() {
 
 void NodeGraphEditor::release() {
     gpu.reset();
+    previewImage.release();
     if (editor != nullptr) {
         ed::DestroyEditor(editor);
         editor = nullptr;
@@ -155,17 +161,30 @@ void NodeGraphEditor::release() {
 void NodeGraphEditor::newGraph() {
     graph = Knode::NodeGraph();
     graph.name = "Yeni materyal";
-    // Başlangıç: renk → çıkış (önizlemede hemen bir şey görünsün).
+    graph.context = Knode::GraphContext::IMAGE;
+    // Başlangıç: görüntü + renk → karıştır → çıkış. Hemen uygulansa da görüntüyü kapatmaz.
     const Knode::Node output = *graph.outputNode();   // kopya: addNode listeyi büyütünce işaretçi geçersizleşir
-    if (Knode::Node* color = graph.addNode("renk", output.x - 260.0f, output.y)) {
-        const int colorId = color->id;
-        graph.connect(colorId, 0, output.id, 0);
+    const Knode::Node* added = graph.addNode("girdiRenk", output.x - 560.0f, output.y - 130.0f);
+    const int image = added != nullptr ? added->id : -1;
+    added = graph.addNode("renk", output.x - 560.0f, output.y + 90.0f);
+    const int color = added != nullptr ? added->id : -1;
+    added = graph.addNode("karistir", output.x - 270.0f, output.y - 20.0f);
+    const int mix = added != nullptr ? added->id : -1;
+    if (image >= 0 && color >= 0 && mix >= 0) {
+        graph.connect(image, 0, mix, 0);
+        graph.connect(color, 0, mix, 1);
+        graph.setValue(mix, 2, {0.35f, 0.0f, 0.0f});
+        graph.connect(mix, 0, output.id, 0);
     }
     filePath.clear();
     dirty = false;
     linkedLayerId = -1;
+    awaitingLayer = false;
     selectedNode = -1;
     message.clear();
+    undoStack.clear();
+    redoStack.clear();
+    historyText.clear();
     if (editor != nullptr) {
         ed::DestroyEditor(editor);
         editor = nullptr;
@@ -210,8 +229,50 @@ bool NodeGraphEditor::saveGraph(bool saveAs) {
     return true;
 }
 
+// ------------------------------------------------------------------ geri alma
+void NodeGraphEditor::trackHistory() {
+    // Sürükleme / yazma sürerken beklenir: bütün hareket tek adım olur.
+    if (ImGui::IsAnyItemActive() || ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
+    std::string text = Knode::MaterialFile::write(graph);
+    if (text == historyText) return;
+    if (!historyText.empty() && dirty) {
+        undoStack.push_back(std::move(historyText));
+        if (undoStack.size() > MAX_UNDO) undoStack.erase(undoStack.begin());
+        redoStack.clear();
+    }
+    historyText = std::move(text);
+}
+
+void NodeGraphEditor::stepHistory(bool forward) {
+    std::vector<std::string>& source = forward ? redoStack : undoStack;
+    std::vector<std::string>& target = forward ? undoStack : redoStack;
+    if (source.empty()) return;
+    Knode::NodeGraph restored;
+    std::vector<std::string> errors;
+    const std::string text = std::move(source.back());
+    source.pop_back();
+    if (!Knode::MaterialFile::read(text, restored, errors)) return;
+    target.push_back(Knode::MaterialFile::write(graph));
+    graph = std::move(restored);
+    historyText = Knode::MaterialFile::write(graph);
+    placedNodes.clear();        // konumlar grafikten yeniden verilir
+    if (graph.find(selectedNode) == nullptr) selectedNode = -1;
+    dirty = true;
+}
+
+// Bağlı katmanda duran grafik kayıtlı sayılır (proje dosyasına yazılır).
+bool NodeGraphEditor::hasUnsavedChanges(const Kdata::WorkspaceStateData& state) const {
+    if (!dirty) return false;
+    for (const Kdata::Layer& layer : state.layers.layers) {
+        if (layer.id == linkedLayerId && layer.type == Kdata::LayerType::MATERIAL) {
+            return layer.material.graphText != Knode::MaterialFile::write(graph);
+        }
+    }
+    return true;
+}
+
 void NodeGraphEditor::requestAction(PendingAction action, Kdata::WorkspaceStateData& state) {
-    if (dirty) {
+    if (hasUnsavedChanges(state)) {
         pendingAction = action;
         ImGui::OpenPopup("Kaydedilmemiş değişiklikler##NodeGraph");
         return;
@@ -274,9 +335,15 @@ void NodeGraphEditor::updateMaterial(float deltaTime) {
         g.previewTexture = std::make_unique<CudaDynamicTexture>(PREVIEW_SIZE, PREVIEW_SIZE);
         g.previewPixels.resizeDiscard(static_cast<std::size_t>(PREVIEW_SIZE) * PREVIEW_SIZE * 4);
     }
-    const bool previewOk = program->preview(g.previewPixels.data(), PREVIEW_SIZE, PREVIEW_SIZE, g.parameters.data(), time, -1,
-                                            static_cast<Knode::PreviewShape>(previewShape), time * 0.45f, nullptr, error);
-    if (previewOk) g.previewTexture->updateFromDeviceData(g.previewPixels.data(), 4, 1.0f);
+    // previewShape 0: kullanıcının görseli; 1-3: küre, küp, düzlem.
+    bool previewOk = false;
+    if (previewShape == 0 && !previewImage.empty()) {
+        previewOk = previewImage.render(*program, g.hostParameters, time, g.imageTexture, error);
+    } else {
+        previewOk = program->preview(g.previewPixels.data(), PREVIEW_SIZE, PREVIEW_SIZE, g.parameters.data(), time, -1,
+                                     static_cast<Knode::PreviewShape>(std::max(0, previewShape - 1)), time * 0.45f, nullptr, error);
+        if (previewOk) g.previewTexture->updateFromDeviceData(g.previewPixels.data(), 4, 1.0f);
+    }
 
     // Düğüm önizlemeleri: her düğümün ilk çıkışı, düşey şeritte kendi yuvasına.
     if (!g.thumbTexture) {
@@ -304,7 +371,7 @@ void NodeGraphEditor::updateMaterial(float deltaTime) {
 }
 
 // ------------------------------------------------------------------ pencere
-void NodeGraphEditor::render(Kdata::WorkspaceStateData& state) {
+void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline) {
     if (state.editors.activeEditor != Kdata::ExclusiveEditor::NODE_GRAPH) {
         isOpen = false;
         return;
@@ -312,6 +379,17 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state) {
     if (!isOpen) {
         isOpen = true;
         if (graph.nodes().size() <= 1 && filePath.empty()) newGraph();
+        // Materyal katmanı varsa birleşimde materyalin kendisi de görünür: yalnızca arka plan alınır.
+        const bool hasMaterial = std::any_of(state.layers.layers.begin(), state.layers.layers.end(), [](const Kdata::Layer& layer) {
+            return layer.type == Kdata::LayerType::MATERIAL;
+        });
+        if (!previewImage.capture(pipeline, IMAGE_PREVIEW_SIDE, hasMaterial)) previewImage.release();
+    }
+    if (awaitingLayer && !state.editors.nodeGraphCtx.createLayerRequested) {
+        // Yeni katman: editör ona bağlanır, sonraki değişiklikler aynı katmana gider.
+        awaitingLayer = false;
+        linkedLayerId = std::exchange(state.editors.nodeGraphCtx.createdLayerId, -1);
+        message = std::exchange(state.editors.nodeGraphCtx.createLayerError, {});
     }
     updateMaterial(ImGui::GetIO().DeltaTime);
 
@@ -320,9 +398,11 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state) {
     ImGui::SetNextWindowSize(ImVec2(1320.0f, 800.0f), ImGuiCond_FirstUseEver);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
-    const std::string title = "Materyal grafiği · " + graph.name + (linkedLayerId >= 0 ? " · katman" : "") + (dirty ? " *" : "") +
+    const std::string title = "Materyal düğümleri · " + graph.name + (hasUnsavedChanges(state) ? " *" : "") +
                               "###NodeGraphEditor";
-    const bool visible = ImGui::Begin(title.c_str(), &windowOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking);
+    const bool visible = ImGui::Begin(title.c_str(), &windowOpen,
+                                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
+                                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
 
@@ -364,9 +444,13 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state) {
         ImGui::PopStyleColor();
 
         renderStatus();
+        trackHistory();
 
         // Pencere kısayolları
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) stepHistory(false);
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) stepHistory(true);
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) saveGraph(false);
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) saveGraph(true);
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) requestAction(PendingAction::OPEN, state);
@@ -389,10 +473,18 @@ void NodeGraphEditor::renderHeader(Kdata::WorkspaceStateData& state) {
     ImGui::SameLine();
     if (ToolboxUI::toolButton("##NodeSaveAs", Icon::Oversave, 16.0f, false, "Farklı kaydet (Ctrl+Shift+S)")) saveGraph(true);
     ImGui::SameLine(0.0f, 16.0f);
+    ImGui::BeginDisabled(undoStack.empty());
+    if (ToolboxUI::toolButton("##NodeUndo", Icon::Undo, 16.0f, false, "Geri al (Ctrl+Z)")) stepHistory(false);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(redoStack.empty());
+    if (ToolboxUI::toolButton("##NodeRedo", Icon::Redo, 16.0f, false, "Yinele (Ctrl+Y)")) stepHistory(true);
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, 16.0f);
 
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-    const std::string file = filePath.empty() ? std::string("kaydedilmedi")
+    const std::string file = filePath.empty() ? std::string(linkedLayerId >= 0 ? "katmanda" : "kaydedilmedi")
                                               : FileDialogs::toUtf8(FileDialogs::fromUtf8(filePath).filename());
     ImGui::TextUnformatted(file.c_str());
     ImGui::PopStyleColor();
@@ -402,17 +494,19 @@ void NodeGraphEditor::renderHeader(Kdata::WorkspaceStateData& state) {
     // Sağda derleme durumu
     const Knode::MaterialCompiler* compiler = gpu ? gpu->compiler.get() : nullptr;
     std::string status = "Hazırlanıyor";
+    std::string detail;
     ImVec4 color = palette.textMuted;
     if (compiler != nullptr) {
         char text[64];
         switch (compiler->status()) {
-            case Knode::MaterialCompiler::Status::COMPILING: status = "Derleniyor…"; color = palette.accent; break;
+            case Knode::MaterialCompiler::Status::COMPILING: status = "Hazırlanıyor…"; color = palette.accent; break;
             case Knode::MaterialCompiler::Status::READY:
-                std::snprintf(text, sizeof(text), "Derlendi · %.0f ms · sm_%d", compiler->lastCompileMilliseconds(), compiler->architecture());
-                status = text;
+                std::snprintf(text, sizeof(text), "%.0f ms · sm_%d", compiler->lastCompileMilliseconds(), compiler->architecture());
+                detail = text;
+                status = "Hazır";
                 color = ImVec4(0.36f, 0.78f, 0.52f, 1.0f);
                 break;
-            case Knode::MaterialCompiler::Status::FAILED: status = "Derleme hatası"; color = palette.danger; break;
+            case Knode::MaterialCompiler::Status::FAILED: status = "Hata"; color = palette.danger; break;
             default: break;
         }
     }
@@ -421,7 +515,8 @@ void NodeGraphEditor::renderHeader(Kdata::WorkspaceStateData& state) {
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(status.c_str());
     ImGui::PopStyleColor();
-    if (compiler != nullptr && !compiler->log().empty()) ImGui::SetItemTooltip("%s", compiler->log().c_str());
+    if (compiler != nullptr && !compiler->log().empty()) detail += (detail.empty() ? "" : "\n") + compiler->log();
+    if (!detail.empty()) ImGui::SetItemTooltip("%s", detail.c_str());
     ImGui::PopStyleVar();
     ImGui::Separator();
 }
@@ -641,7 +736,7 @@ void NodeGraphEditor::renderCanvas() {
     // Tuvalin köşesinde yardım
     ImGui::SetCursorScreenPos(ImVec2(canvasMin.x + 10.0f, canvasMin.y + canvasSize.y - ImGui::GetTextLineHeight() - 8.0f));
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::TextUnformatted("Sağ tık: düğüm ekle · Del: sil · F: tümünü sığdır");
+    ImGui::TextUnformatted("Sağ tık: düğüm ekle · Del: sil · Ctrl+Z: geri al · F: tümünü sığdır");
     ImGui::PopStyleColor();
 }
 
@@ -752,15 +847,24 @@ void NodeGraphEditor::renderSidePanel() {
                                     SircaTheme::u32(palette.canvasGrid));
         }
     }
-    if (gpu && gpu->previewTexture) {
+    if (previewShape == 0 && !previewImage.empty()) {
+        if (gpu && gpu->imageTexture) {
+            // Görsel, kareye sığacak şekilde ortalanır (doku satır 0 alt kenar: v çevrilir).
+            const float aspect = static_cast<float>(previewImage.getWidth()) / static_cast<float>(previewImage.getHeight());
+            const ImVec2 size(aspect >= 1.0f ? side : side * aspect, aspect >= 1.0f ? side / aspect : side);
+            const ImVec2 imageMin(min.x + (side - size.x) * 0.5f, min.y + (side - size.y) * 0.5f);
+            drawList->AddImage(ImTextureRef(static_cast<ImTextureID>(static_cast<intptr_t>(gpu->imageTexture->getTextureID()))), imageMin,
+                               ImVec2(imageMin.x + size.x, imageMin.y + size.y), ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+        }
+    } else if (gpu && gpu->previewTexture) {
         drawList->AddImageRounded(ImTextureRef(static_cast<ImTextureID>(static_cast<intptr_t>(gpu->previewTexture->getTextureID()))), min,
                                   max, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32_WHITE, 8.0f);
     }
     drawList->AddRect(min, max, SircaTheme::u32(palette.border), 8.0f);
     ImGui::Dummy(ImVec2(side, side));
 
-    static const char* const SHAPES[] = {"Küre", "Küp", "Düzlem"};
-    DialogFrame::segmented("##PreviewShape", &previewShape, SHAPES, 3, side);
+    static const char* const SHAPES[] = {"Görselim", "Küre", "Küp", "Düzlem"};
+    DialogFrame::segmented("##PreviewShape", &previewShape, SHAPES, 4, side);
     SircaWidgets::toggle("##Animate", &animate);
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -796,7 +900,8 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
         ImGui::TextUnformatted(Knode::portName(port, LANGUAGE));
         ImGui::PopStyleColor();
         ImGui::SameLine(110.0f);
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        const float exposeWidth = ImGui::GetFrameHeight();
+        ImGui::SetNextItemWidth(-(exposeWidth + 6.0f));
 
         if (const Knode::NodeLink* link = graph.linkInto(node.id, static_cast<int>(i))) {
             const Knode::Node* source = graph.find(link->fromNode);
@@ -829,7 +934,7 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
             }
             if (ImGui::BeginPopupContextItem("##ValueMenu")) {
                 const bool exposed = graph.isExposed(node.id, static_cast<int>(i));
-                if (ImGui::MenuItem("Dışarı aç", nullptr, exposed)) {
+                if (ImGui::MenuItem("Özellikler panelinde göster", nullptr, exposed)) {
                     graph.setExposed(node.id, static_cast<int>(i), !exposed);
                     dirty = true;
                 }
@@ -840,11 +945,26 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
                 }
                 ImGui::EndPopup();
             }
-            if (graph.isExposed(node.id, static_cast<int>(i))) {
-                // Dışarı açık işareti (değerin solunda küçük nokta)
-                const ImVec2 min = ImGui::GetItemRectMin();
-                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(min.x - 8.0f, (min.y + ImGui::GetItemRectMax().y) * 0.5f), 3.0f,
-                                                            SircaTheme::u32(palette.accent));
+            // Özellikler paneline ekle / çıkar; açıkken paneldeki adı altta yazılır.
+            const bool exposed = graph.isExposed(node.id, static_cast<int>(i));
+            ImGui::SameLine(0.0f, 6.0f);
+            if (exposed) ImGui::PushStyleColor(ImGuiCol_Text, palette.accent);
+            if (ImGui::Button(exposed ? "−##Expose" : "+##Expose", ImVec2(exposeWidth, 0.0f))) {
+                graph.setExposed(node.id, static_cast<int>(i), !exposed);
+                dirty = true;
+            }
+            if (exposed) ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("%s", exposed ? "Katmanın Özellikler panelinden çıkar" : "Katmanın Özellikler paneline ayar olarak ekle");
+            if (const Knode::ExposedInput* info = graph.exposedInput(node.id, static_cast<int>(i))) {
+                char label[64];
+                std::snprintf(label, sizeof(label), "%s", info->label.c_str());
+                const float minimum = info->minimum, maximum = info->maximum;
+                ImGui::SetCursorPosX(110.0f);
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::InputTextWithHint("##ExposeLabel", "Paneldeki adı", label, sizeof(label))) {
+                    graph.describeExposed(node.id, static_cast<int>(i), label, minimum, maximum);
+                    dirty = true;
+                }
             }
         }
         ImGui::PopID();
@@ -853,7 +973,7 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
     if ((definition->contexts & Knode::contextBit(graph.context)) == 0) {
         ImGui::Dummy(ImVec2(0.0f, 6.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, palette.accent);
-        ImGui::TextWrapped("Bu girdi seçili bağlamda anlamlı değil; varsayılan değer verir.");
+        ImGui::TextWrapped("Bu girdi seçili kullanım yerinde bulunmaz; sabit bir değer verir.");
         ImGui::PopStyleColor();
     }
 }
@@ -889,7 +1009,7 @@ void NodeGraphEditor::renderMaterialSettings() {
     if (!warnings.empty()) {
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, palette.accent);
-        std::string text = "Bu bağlamda varsayılan değer veren girdiler: ";
+        std::string text = "Bu kullanım yerinde bulunmayan girdiler (sabit değer verir): ";
         for (std::size_t i = 0; i < warnings.size(); ++i) text += (i > 0 ? ", " : "") + warnings[i];
         ImGui::TextWrapped("%s", text.c_str());
         ImGui::PopStyleColor();
@@ -897,7 +1017,7 @@ void NodeGraphEditor::renderMaterialSettings() {
 
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::TextWrapped("Bir düğüm seçince girişleri burada ayarlanır. Değer değişimi yeniden derleme gerektirmez.");
+    ImGui::TextWrapped("Bir düğüme tıklayınca ayarları burada görünür.");
     ImGui::PopStyleColor();
 }
 
@@ -919,6 +1039,18 @@ void NodeGraphEditor::openLayerGraph(Kdata::WorkspaceStateData& state, int layer
     linkedLayerId = layerId;
 }
 
+// Katmandaki kopya güncellenir; katmanın değerlerinden artık panelde olmayanlar atılır.
+void NodeGraphEditor::applyToLayer(Kdata::Layer& layer, const std::string& text) {
+    layer.material.graphText = text;
+    std::vector<Kdata::MaterialValue> kept;
+    for (const Kdata::MaterialValue& value : layer.material.values) {
+        const Knode::Node* node = graph.find(value.node);
+        const int input = node != nullptr ? node->definition()->inputIndex(value.input) : -1;
+        if (input >= 0 && graph.isExposed(value.node, input)) kept.push_back(value);
+    }
+    layer.material.values = std::move(kept);
+}
+
 void NodeGraphEditor::renderLayerButton(Kdata::WorkspaceStateData& state) {
     Kdata::Layer* linked = nullptr;
     if (linkedLayerId >= 0) {
@@ -929,33 +1061,31 @@ void NodeGraphEditor::renderLayerButton(Kdata::WorkspaceStateData& state) {
     }
 
     if (linked != nullptr) {
-        // Bağlı katman: grafiğin kopyası güncellenir; katmanın dışarı açık değerleri korunur
-        // (artık dışarı açık olmayanlar atılır).
         const std::string text = Knode::MaterialFile::write(graph);
         const bool differs = text != linked->material.graphText;
-        ImGui::BeginDisabled(!differs);
-        if (ImGui::Button("Katmana uygula")) {
-            linked->material.graphText = text;
-            std::vector<Kdata::MaterialValue> kept;
-            for (const Kdata::MaterialValue& value : linked->material.values) {
-                const Knode::Node* node = graph.find(value.node);
-                const int input = node != nullptr ? node->definition()->inputIndex(value.input) : -1;
-                if (input >= 0 && graph.isExposed(value.node, input)) kept.push_back(value);
-            }
-            linked->material.values = std::move(kept);
+        SircaWidgets::toggle("Canlı uygula", &liveApply);
+        ImGui::SetItemTooltip("Açıkken her değişiklik \"%s\" katmanında hemen görünür.", linked->name.c_str());
+        if (liveApply) {
+            if (differs) applyToLayer(*linked, text);
+        } else {
+            ImGui::SameLine(0.0f, 12.0f);
+            ImGui::BeginDisabled(!differs);
+            if (ImGui::Button("Katmana uygula")) applyToLayer(*linked, text);
+            ImGui::EndDisabled();
         }
-        ImGui::EndDisabled();
-        ImGui::SetItemTooltip("\"%s\" katmanının grafiğini bu grafikle günceller.", linked->name.c_str());
         return;
     }
 
+    ImGui::BeginDisabled(awaitingLayer);
     if (ImGui::Button("Katman olarak uygula")) {
         Kdata::NodeGraphContext& request = state.editors.nodeGraphCtx;
         request.createLayerRequested = true;
         request.createLayerGraph = Knode::MaterialFile::write(graph);
         request.createLayerPath = filePath;
         request.createLayerName = graph.name;
+        awaitingLayer = true;
     }
+    ImGui::EndDisabled();
     ImGui::SetItemTooltip("Materyali görüntüye yeni bir materyal katmanı olarak ekler. Seçim varsa maske olur.");
 }
 

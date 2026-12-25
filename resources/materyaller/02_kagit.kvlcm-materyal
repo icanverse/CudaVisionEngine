@@ -1,0 +1,30 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Suluboya kâğıdı
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 karistir 250 230
+NODE 5 dokuKabartma 250 460
+NODE 6 carp 500 0
+NODE 7 cikis 750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 b 0.97 0.95 0.9
+VALUE 4 t 0.18
+VALUE 5 olcek 110
+VALUE 5 ayrinti 4
+VALUE 5 siddet 0.7
+
+LINK 1 renk 3 a
+LINK 1 renk 4 a
+LINK 2 konum 5 konum
+LINK 4 sonuc 6 a
+LINK 5 isik 6 b
+LINK 6 sonuc 7 renk
+
+EXPOSE 4 b 0 0 Kâğıt rengi
+EXPOSE 4 t 0 1 Solukluk
+EXPOSE 5 olcek 30 250 Doku boyutu
+EXPOSE 5 siddet 0 2 Pürüz

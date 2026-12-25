@@ -1,0 +1,49 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Mermer kabartma
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakGurultu 250 230
+NODE 5 sinus 500 0
+NODE 6 yumusakAdim 750 0
+NODE 7 karistir 1000 0
+NODE 8 yumusakAdim 500 230
+NODE 9 karistir 750 230
+NODE 10 carp 1250 0
+NODE 11 karistir 1500 0
+NODE 12 cikis 1750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 olcek 3.2
+VALUE 4 ayrinti 6
+VALUE 5 frekans 22
+VALUE 6 alt 0.72
+VALUE 6 ust 1
+VALUE 7 a 0.95 0.94 0.92
+VALUE 7 b 0.4 0.42 0.46
+VALUE 8 alt 0
+VALUE 8 ust 0.75
+VALUE 9 a 0.3 0.31 0.34
+VALUE 9 b 1.05 1.05 1.05
+VALUE 11 t 1
+
+LINK 1 renk 3 a
+LINK 2 konum 4 konum
+LINK 4 deger 5 x
+LINK 5 deger 6 x
+LINK 6 deger 7 t
+LINK 3 deger 8 x
+LINK 8 deger 9 t
+LINK 7 sonuc 10 a
+LINK 9 sonuc 10 b
+LINK 1 renk 11 a
+LINK 10 sonuc 11 b
+LINK 11 sonuc 12 renk
+
+EXPOSE 4 olcek 1 10 Damar boyutu
+EXPOSE 5 frekans 6 60 Damar sıklığı
+EXPOSE 7 a 0 0 Taş rengi
+EXPOSE 7 b 0 0 Damar rengi
+EXPOSE 11 t 0 1 Kaplama

@@ -1,0 +1,53 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Tuval kumaş
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 ayir 250 230
+NODE 5 sinus 500 0
+NODE 6 sinus 500 230
+NODE 7 topla 750 0
+NODE 8 noktaCarpim 1000 0
+NODE 9 yumusakAdim 1250 0
+NODE 10 karistir 1500 0
+NODE 11 yumusakGurultu 250 460
+NODE 12 karistir 500 460
+NODE 13 carp 1750 0
+NODE 14 carp 2000 0
+NODE 15 cikis 2250 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 5 frekans 900
+VALUE 6 frekans 900
+VALUE 8 b 0.5 0 0
+VALUE 9 alt -1.2
+VALUE 9 ust 1.2
+VALUE 10 a 0.62 0.6 0.57
+VALUE 10 b 1.22 1.21 1.18
+VALUE 11 olcek 70
+VALUE 11 ayrinti 3
+VALUE 12 a 0.86 0.86 0.86
+VALUE 12 b 1.12 1.12 1.12
+
+LINK 1 renk 3 a
+LINK 2 konum 4 v
+LINK 4 x 5 x
+LINK 4 y 6 x
+LINK 5 deger 7 a
+LINK 6 deger 7 b
+LINK 7 sonuc 8 a
+LINK 8 deger 9 x
+LINK 9 deger 10 t
+LINK 2 konum 11 konum
+LINK 11 deger 12 t
+LINK 1 renk 13 a
+LINK 10 sonuc 13 b
+LINK 13 sonuc 14 a
+LINK 12 sonuc 14 b
+LINK 14 sonuc 15 renk
+
+EXPOSE 5 frekans 200 2000 İplik sıklığı (yatay)
+EXPOSE 6 frekans 200 2000 İplik sıklığı (dikey)
+EXPOSE 10 a 0 0 İplik gölgesi

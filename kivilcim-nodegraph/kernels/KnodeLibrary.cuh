@@ -106,6 +106,62 @@ KN_DEVICE float kn_whiteNoise(float3 p, float scale, float time) {
     return kn_hash3(make_float3(p.x * scale + time * h, p.y * scale + time * h, p.z * scale + time * h));
 }
 
+// Yumuşak gürültü: 8 komşu kafes noktasının karışımı; detail kadar oktav üst üste biner. Sonuç 0-1.
+KN_DEVICE float kn_latticeNoise(float3 p) {
+    const float3 cell = make_float3(floorf(p.x), floorf(p.y), floorf(p.z));
+    const float fx = p.x - cell.x, fy = p.y - cell.y, fz = p.z - cell.z;
+    const float ux = fx * fx * (3.0f - 2.0f * fx), uy = fy * fy * (3.0f - 2.0f * fy), uz = fz * fz * (3.0f - 2.0f * fz);
+    float value = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        const float ox = (float)(i & 1), oy = (float)((i >> 1) & 1), oz = (float)((i >> 2) & 1);
+        const float weight = (ox > 0.5f ? ux : 1.0f - ux) * (oy > 0.5f ? uy : 1.0f - uy) * (oz > 0.5f ? uz : 1.0f - uz);
+        value += weight * kn_hash3(make_float3(cell.x + ox, cell.y + oy, cell.z + oz));
+    }
+    return value;
+}
+KN_DEVICE float kn_softNoise(float3 p, float scale, float detail, float time) {
+    float3 q = make_float3(p.x * scale, p.y * scale, p.z * scale + time);
+    const int octaves = (int)fmaxf(1.0f, fminf(detail, 8.0f));
+    float sum = 0.0f, total = 0.0f, amplitude = 1.0f;
+    for (int i = 0; i < octaves; ++i) {
+        sum += kn_latticeNoise(q) * amplitude;
+        total += amplitude;
+        amplitude *= 0.5f;
+        q = make_float3(q.x * 2.03f + 17.1f, q.y * 2.03f + 9.7f, q.z * 2.03f + 3.3f);
+    }
+    return sum / total;
+}
+// Aynı gürültü yükseklik sayılır, soldan üstten ışıkla aydınlatılır. 1 düz yüzey; altı gölge, üstü parlak.
+KN_DEVICE float kn_noiseRelief(float3 p, float scale, float detail, float strength) {
+    const float step = 0.35f / fmaxf(fabsf(scale), 1e-4f);
+    const float here = kn_softNoise(p, scale, detail, 0.0f);
+    const float right = kn_softNoise(make_float3(p.x + step, p.y, p.z), scale, detail, 0.0f);
+    const float up = kn_softNoise(make_float3(p.x, p.y + step, p.z), scale, detail, 0.0f);
+    return fmaxf(0.0f, 1.0f + ((right - here) - (up - here)) * strength);
+}
+// Hücreler (Voronoi, xy düzleminde): x = merkeze uzaklık, y = kenara yakınlık (0 kenar), z = hücrenin rastgele değeri.
+KN_DEVICE float3 kn_cells(float3 p, float scale) {
+    const float px = p.x * scale, py = p.y * scale;
+    const float cx = floorf(px), cy = floorf(py);
+    float nearest = 1e9f, second = 1e9f, id = 0.0f;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            const float gx = cx + i, gy = cy + j;
+            const float dx = gx + kn_hash3(make_float3(gx, gy, 1.7f)) - px;
+            const float dy = gy + kn_hash3(make_float3(gx, gy, 8.3f)) - py;
+            const float distance = sqrtf(dx * dx + dy * dy);
+            if (distance < nearest) {
+                second = nearest;
+                nearest = distance;
+                id = kn_hash3(make_float3(gx, gy, 4.1f));
+            } else if (distance < second) {
+                second = distance;
+            }
+        }
+    }
+    return make_float3(nearest, second - nearest, id);
+}
+
 // ------------------------------------------------------------------ desenler (0-1 maske döndürür)
 
 KN_DEVICE float kn_scanline(float y, float time, float frequency, float speed) {

@@ -1,0 +1,46 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Su altı
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakGurultu 250 230
+NODE 5 carp 500 0
+NODE 6 topla 750 0
+NODE 7 hucre 1000 0
+NODE 8 us 1250 0
+NODE 9 carp 250 460
+NODE 10 karistir 500 230
+NODE 11 karistir 1500 0
+NODE 12 cikis 1750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 olcek 5
+VALUE 4 ayrinti 3
+VALUE 5 b 0.16 0.16 0
+VALUE 7 olcek 9
+VALUE 8 us 4
+VALUE 9 b 0.55 0.95 1.05
+VALUE 10 b 0 0.3 0.42
+VALUE 10 t 0.35
+VALUE 11 a 0 0 0
+VALUE 11 b 0.3 0.6 0.6
+
+LINK 1 renk 3 a
+LINK 2 konum 4 konum
+LINK 4 deger 5 a
+LINK 2 konum 6 a
+LINK 5 sonuc 6 b
+LINK 6 sonuc 7 konum
+LINK 7 uzaklik 8 taban
+LINK 1 renk 9 a
+LINK 9 sonuc 10 a
+LINK 8 deger 11 t
+LINK 10 sonuc 12 renk
+LINK 11 sonuc 12 isima
+
+EXPOSE 7 olcek 3 30 Dalga sıklığı
+EXPOSE 10 b 0 0 Su rengi
+EXPOSE 10 t 0 1 Derinlik
+EXPOSE 11 b 0 0 Işık rengi

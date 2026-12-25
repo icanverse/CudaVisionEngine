@@ -1,0 +1,34 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Neon ağ
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 hucre 250 230
+NODE 5 yumusakAdim 500 0
+NODE 6 karistir 250 460
+NODE 7 karistir 750 0
+NODE 8 cikis 1000 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 olcek 9
+VALUE 5 alt 0.07
+VALUE 5 ust 0
+VALUE 6 b 0.02 0.02 0.06
+VALUE 6 t 0.55
+VALUE 7 a 0 0 0
+VALUE 7 b 0.1 0.95 1
+
+LINK 1 renk 3 a
+LINK 2 konum 4 konum
+LINK 4 kenar 5 x
+LINK 1 renk 6 a
+LINK 5 deger 7 t
+LINK 6 sonuc 8 renk
+LINK 7 sonuc 8 isima
+
+EXPOSE 4 olcek 3 40 Ağ sıklığı
+EXPOSE 5 alt 0.02 0.25 Çizgi kalınlığı
+EXPOSE 6 t 0 1 Karartma
+EXPOSE 7 b 0 0 Neon rengi

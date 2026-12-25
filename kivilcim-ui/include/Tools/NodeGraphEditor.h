@@ -5,14 +5,18 @@
 
 #include "Data/WorkspaceStateData.h"
 #include "Graph/NodeGraph.h"
+#include "Processing/MaterialPreviewImage.h"
 
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ax::NodeEditor { struct EditorContext; }
 
 namespace Kui {
+
+    class AdjustmentPipeline;
 
     // Materyal grafiği editörü (Araçlar › Materyal grafiği).
     //
@@ -24,9 +28,10 @@ namespace Kui {
     // küçük önizlemesi (prob) çizilir. Grafik .kvlcm-materyal dosyasına kaydedilir.
     //
     // Materyal katmanıyla: "Katman olarak uygula" grafiğin kopyasıyla yeni bir materyal
-    // katmanı ister (seçim maske olur). Katmanın grafiği düzenlenirken (çift tık) editör
-    // o katmana bağlıdır; "Katmana uygula" kopyayı günceller. Girişlerin sağ tık
-    // menüsündeki "Dışarı aç", değeri katmanın Özellikler panelinde ayarlanabilir yapar.
+    // katmanı ister (seçim maske olur) ve editör o katmana bağlanır. Bağlıyken değişiklikler
+    // katmana canlı yazılır ("Canlı" kapalıysa düğmeyle). Değerin yanındaki "+" düğmesi, onu
+    // katmanın Özellikler panelinde ayarlanabilir yapar. Geri alma: grafik metninin anlık
+    // görüntüleri (Ctrl+Z / Ctrl+Y).
     class NodeGraphEditor {
     public:
         NodeGraphEditor();
@@ -34,7 +39,7 @@ namespace Kui {
         NodeGraphEditor(const NodeGraphEditor&) = delete;
         NodeGraphEditor& operator=(const NodeGraphEditor&) = delete;
 
-        void render(Kdata::WorkspaceStateData& state);
+        void render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline);
 
         // GL / CUDA kaynakları bağlam kapanmadan bırakılır (MainUI yıkıcısı).
         void release();
@@ -66,6 +71,18 @@ namespace Kui {
         float time = 0.0f;
         std::string message;               // son dosya / çalışma hatası
         PendingAction pendingAction = PendingAction::NONE;
+        bool liveApply = true;             // bağlı katmana her değişiklik hemen yazılır
+        bool awaitingLayer = false;        // "Katman olarak uygula" isteğinin sonucu bekleniyor
+        MaterialPreviewImage previewImage; // önizleme: kullanıcının görseli
+
+        // Geri alma: her adım .kvlcm-materyal metni; historyText şimdiki hal.
+        std::vector<std::string> undoStack;
+        std::vector<std::string> redoStack;
+        std::string historyText;
+        void trackHistory();
+        void stepHistory(bool forward);
+        [[nodiscard]] bool hasUnsavedChanges(const Kdata::WorkspaceStateData& state) const;
+        void applyToLayer(Kdata::Layer& layer, const std::string& text);
 
         void newGraph();
         void openGraph();

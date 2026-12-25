@@ -156,14 +156,32 @@ bool NodeGraph::setValue(int node, int input, const NodeValue& value) {
 }
 
 bool NodeGraph::isExposed(int node, int input) const {
-    return std::find(exposedList.begin(), exposedList.end(), ExposedInput{node, input}) != exposedList.end();
+    return exposedInput(node, input) != nullptr;
+}
+
+const ExposedInput* NodeGraph::exposedInput(int node, int input) const {
+    for (const ExposedInput& entry : exposedList) if (entry.node == node && entry.input == input) return &entry;
+    return nullptr;
+}
+
+bool NodeGraph::describeExposed(int node, int input, const std::string& label, float minimum, float maximum) {
+    for (ExposedInput& entry : exposedList) {
+        if (entry.node != node || entry.input != input) continue;
+        entry.label = label;
+        entry.minimum = minimum;
+        entry.maximum = maximum;
+        return true;
+    }
+    return false;
 }
 
 bool NodeGraph::setExposed(int node, int input, bool exposed) {
     const Node* target = find(node);
     if (target == nullptr || input < 0 || input >= static_cast<int>(target->values.size())) return false;
-    const auto it = std::find(exposedList.begin(), exposedList.end(), ExposedInput{node, input});
-    if (exposed && it == exposedList.end()) exposedList.push_back({node, input});
+    const auto it = std::find_if(exposedList.begin(), exposedList.end(), [&](const ExposedInput& entry) {
+        return entry.node == node && entry.input == input;
+    });
+    if (exposed && it == exposedList.end()) exposedList.push_back({node, input, {}, 0.0f, 0.0f});
     else if (!exposed && it != exposedList.end()) exposedList.erase(it);
     return true;
 }

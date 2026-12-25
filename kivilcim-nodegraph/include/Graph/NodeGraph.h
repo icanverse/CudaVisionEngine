@@ -25,6 +25,10 @@ namespace Knode {
     struct ExposedInput {
         int node = 0;
         int input = 0;
+        // Özellikler panelindeki adı ve aralığı (boş ad: düğüm · giriş; aralık yoksa girişinki).
+        std::string label;
+        float minimum = 0.0f;
+        float maximum = 0.0f;
 
         bool operator==(const ExposedInput&) const = default;
     };
@@ -75,6 +79,8 @@ namespace Knode {
         [[nodiscard]] const std::vector<ExposedInput>& exposed() const { return exposedList; }
         [[nodiscard]] bool isExposed(int node, int input) const;
         bool setExposed(int node, int input, bool exposed);
+        [[nodiscard]] const ExposedInput* exposedInput(int node, int input) const;   // açık değilse nullptr
+        bool describeExposed(int node, int input, const std::string& label, float minimum, float maximum);
 
         // Kaynakları önce gelecek sırada düğüm kimlikleri (çevrim olamaz).
         [[nodiscard]] std::vector<int> topologicalOrder() const;

@@ -188,6 +188,7 @@ MainUI::~MainUI() {
     }
 
     nodeGraphEditor.release();
+    materialGallery.release();
     lutGallery.release();
     Kui::DialogFrame::releaseBackdrop();
     Kui::PluginIcons::shutdown();
@@ -896,6 +897,8 @@ void MainUI::createMaterialLayer() {
     Kdata::NodeGraphContext& request = appState.editors.nodeGraphCtx;
     if (!request.createLayerRequested) return;
     request.createLayerRequested = false;
+    request.createdLayerId = -1;
+    request.createLayerError.clear();
     if (request.createLayerGraph.empty() && !request.createLayerPath.empty()) {
         // Menüden: dosyadan okunur.
         std::ifstream file(Kui::FileDialogs::fromUtf8(request.createLayerPath), std::ios::binary);
@@ -906,7 +909,8 @@ void MainUI::createMaterialLayer() {
     Knode::NodeGraph graph;
     std::vector<std::string> errors;
     if (request.createLayerGraph.empty() || !Knode::MaterialFile::read(request.createLayerGraph, graph, errors)) {
-        std::cerr << "[Materyal] katman oluşturulamadı: " << (errors.empty() ? std::string("dosya okunamadı") : errors.front()) << "\n";
+        request.createLayerError = "Materyal uygulanamadı: " + (errors.empty() ? std::string("dosya okunamadı") : errors.front());
+        std::cerr << "[Materyal] " << request.createLayerError << "\n";
         request.createLayerGraph.clear();
         request.createLayerPath.clear();
         request.createLayerName.clear();
@@ -929,7 +933,10 @@ void MainUI::createMaterialLayer() {
             break;
         }
     }
-    if (layerStack.addMaterialLayer(appState.layers, settings, request.createLayerName) >= 0) {
+    request.createdLayerId = layerStack.addMaterialLayer(appState.layers, settings, request.createLayerName);
+    if (request.createdLayerId < 0) {
+        request.createLayerError = "Materyal katmanı eklenemedi.";
+    } else {
         Kui::LayerAdjustments::selectLayer(appState, appState.layers.activeLayerIndex);
     }
     request.createLayerGraph.clear();
@@ -943,6 +950,7 @@ void MainUI::processWorkspaceInput() {
         appState.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::SAVE_AS_DIALOG ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
         return;   // editorun / pencerenin kendi kisayollari var
@@ -1155,7 +1163,8 @@ void MainUI::renderPanels() {
 
         depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
         lightingEditor.render(appState, layerStack);
-        nodeGraphEditor.render(appState);
+        nodeGraphEditor.render(appState, adjustmentPipeline);
+        materialGallery.render(appState, adjustmentPipeline, layerStack, workspaceUI.getViewportId());
         lutGallery.render(appState, workspaceUI.getViewportId());
 
         // Dosya pencereleri (çalışma alanı penceresinin ortasında)
@@ -1173,6 +1182,8 @@ void MainUI::renderPanels() {
         // Editörler açıkken geçmiş askıdadır; kapanınca tüm oturum tek adım olur.
         workspaceHistory.setSuspended(appState.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH ||
                                       appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING ||
+                                      appState.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH ||
+                                      appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
                                       appState.colorTools.galleryOpen);
         workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive());
 

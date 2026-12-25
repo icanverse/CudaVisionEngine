@@ -1,0 +1,36 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Vitray
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 hucre 250 230
+NODE 5 hsvRenk 500 0
+NODE 6 carp 750 0
+NODE 7 yumusakAdim 500 230
+NODE 8 karistir 1000 0
+NODE 9 cikis 1250 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 olcek 16
+VALUE 5 doygunluk 0.45
+VALUE 5 parlaklik 1.35
+VALUE 7 alt 0.03
+VALUE 7 ust 0.09
+VALUE 8 a 0.03 0.03 0.04
+
+LINK 1 renk 3 a
+LINK 2 konum 4 konum
+LINK 4 rastgele 5 ton
+LINK 1 renk 6 a
+LINK 5 renk 6 b
+LINK 4 kenar 7 x
+LINK 6 sonuc 8 b
+LINK 7 deger 8 t
+LINK 8 sonuc 9 renk
+
+EXPOSE 4 olcek 4 50 Cam boyutu (küçük = iri)
+EXPOSE 5 doygunluk 0 1 Cam doygunluğu
+EXPOSE 7 ust 0.04 0.3 Kurşun kalınlığı
+EXPOSE 8 a 0 0 Kurşun rengi

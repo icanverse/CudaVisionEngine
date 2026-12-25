@@ -461,19 +461,11 @@ bool WorkspaceTopPanel::render(
                 state->editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
             }
             ImGui::SetItemTooltip("Fiziksel katmanın derinliğiyle sahneyi yeniden aydınlatır (yeni Işık katmanı).");
-            // Materyal katmanı: .kvlcm-materyal dosyasının kopyası; seçim varsa maske olur.
-            if (ImGui::MenuItem("Materyal katmanı...")) {
-                const std::string path = Kui::FileDialogs::openFile(Kui::AppPaths::defaultMaterialsDirectory(), "Materyal seç",
-                                                                    "Kıvılcım materyali", ".kvlcm-materyal");
-                if (!path.empty()) {
-                    Kdata::NodeGraphContext& request = state->editors.nodeGraphCtx;
-                    request.createLayerRequested = true;
-                    request.createLayerGraph.clear();
-                    request.createLayerPath = path;
-                    request.createLayerName.clear();
-                }
+            if (ImGui::MenuItem("Materyal...")) {
+                state->editors.nodeGraphCtx.galleryLayerId = -1;
+                state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
             }
-            ImGui::SetItemTooltip("Bir materyali görüntüye katman olarak uygular; seçim varsa yalnızca o alana.");
+            ImGui::SetItemTooltip("Hazır materyalleri kendi görüntünüzde gösterir; tıklanan hemen uygulanır.");
             ImGui::EndMenu();
         }
         ImGui::Separator();
@@ -484,10 +476,10 @@ bool WorkspaceTopPanel::render(
         }
         ImGui::SetItemTooltip("Düzenlemeleri Kıvılcım betiği olarak gösterir; bir klasördeki tüm görsellere uygulanabilir.");
         // Materyal grafiği: shader düğümlerini bağlayarak materyal üretir (kivilcim-nodegraph).
-        if (ImGui::MenuItem("Materyal grafiği", nullptr, state->editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH)) {
+        if (ImGui::MenuItem("Materyal düğümleri (gelişmiş)", nullptr, state->editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH)) {
             state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
         }
-        ImGui::SetItemTooltip("Shader düğümlerini birbirine bağlayarak materyal üretir; canlı önizlemeli.");
+        ImGui::SetItemTooltip("Düğümleri bağlayarak kendi materyalinizi üretirsiniz. Hazır olanlar: Oluştur › Materyal...");
         Kui::PluginUi::menuItems(Kplugin::MenuSlot::TOOLS, true);   // eklenti katkıları
         ImGui::EndPopup();
     }
