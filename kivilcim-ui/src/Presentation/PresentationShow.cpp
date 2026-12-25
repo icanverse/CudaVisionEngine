@@ -7,6 +7,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <iostream>
 
@@ -45,6 +46,14 @@ bool monitorRect(GLFWwindow* window, int& x, int& y, int& width, int& height) {
     return true;
 }
 
+// Gerçek zaman (sn). ImGui'nin saati kare başında ilerler: sayfa yüklemesi uzun süren karede geride kalır,
+// sonraki karede sıçrar; geçiş baştan atlardı.
+double now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+constexpr int MAX_TRANSITION_SIDE = 2560;   // 4K monitörde geçiş karesi küçük çizilip büyütülür (sayfa önizlemesi zaten 2048)
+
 bool pressed(ImGuiKey key) {
     return ImGui::IsKeyPressed(key, false);
 }
@@ -82,7 +91,14 @@ void PresentationShow::start(Kdata::WorkspaceStateData& state, GLFWwindow* works
     if (!settings.musicPath.empty()) {
         player.play(AudioPlayer::Channel::MUSIC, settings.musicPath, settings.musicVolume, settings.musicLoop);
     }
-    go(state, std::clamp(fromIndex, 0, pages.count() - 1));
+    // Geçişler baştan derlenir; ilk derleme bir saniyeyi bulabilir, gösterimin ortasında takılmasın.
+    for (const Kdata::PageData& page : pages.pages) {
+        if (const Krender::TransitionDefinition* definition = transitionOf(page); definition != nullptr) definition->prepare();
+    }
+    transitionArmed = false;
+    transitionPlaying = false;
+    pages.showBlank = true;
+    go(state, std::clamp(fromIndex, 0, pages.count() - 1), true);
     std::cout << "[Sunum] Gosterim basladi (" << pages.count() << " sayfa)\n";
 }
 
@@ -90,6 +106,11 @@ void PresentationShow::stop(Kdata::WorkspaceStateData& state) {
     if (!running) return;
     running = false;
     state.pages.showing = false;
+    state.pages.showBlank = false;
+    state.pages.transitionTexture = 0;
+    transitionArmed = false;
+    transitionPlaying = false;
+    transition.release();
     AudioPlayer::instance().stopAll();
     if (window != nullptr) {
         glfwSetWindowPos(window, savedX, savedY);
@@ -101,18 +122,70 @@ void PresentationShow::stop(Kdata::WorkspaceStateData& state) {
     std::cout << "[Sunum] Gosterim bitti\n";
 }
 
-void PresentationShow::go(Kdata::WorkspaceStateData& state, int index) {
+void PresentationShow::go(Kdata::WorkspaceStateData& state, int index, bool forward) {
     Kdata::PagesData& pages = state.pages;
     if (!pages.valid(index)) return;
+    if (transitionPlaying) finishTransition(state);
     pendingIndex = index;
+    // Sayfa değişince eski sayfanın dokusu yok olur; geçiş için şimdi kopyalanır. İlk sayfa siyahtan gelir.
+    transitionArmed = false;
+    if (forward && transitionOf(pages.pages[index]) != nullptr) {
+        transitionArmed = currentIndex < 0
+            ? transition.captureBlack(TransitionPlayer::Slot::FROM)
+            : transition.capture(TransitionPlayer::Slot::FROM, state.project.proxyID, static_cast<float>(state.project.projectWidth),
+                                 static_cast<float>(state.project.projectHeight), &state.crop);
+    }
     if (index != pages.activeIndex) pages.ask(Kdata::PageRequest::SWITCH_TO, index);
+    else enterPage(state);
+}
+
+void PresentationShow::finishTransition(Kdata::WorkspaceStateData& state) {
+    transitionPlaying = false;
+    state.pages.transitionTexture = 0;
+    pageStart = now();   // otomatik ilerlemenin süresi geçiş bitince başlar
+}
+
+void PresentationShow::renderTransition(Kdata::WorkspaceStateData& state) {
+    Kdata::PagesData& pages = state.pages;
+    if (!running || !transitionPlaying) return;
+    const Kdata::PageData& page = pages.pages[pages.activeIndex];
+    const Krender::TransitionDefinition* definition = transitionOf(page);
+    int width = 0, height = 0;
+    if (window != nullptr) glfwGetFramebufferSize(window, &width, &height);
+    if (definition == nullptr || width <= 0 || height <= 0) {
+        finishTransition(state);
+        return;
+    }
+    if (transitionStart < 0.0) {
+        if (!transition.capture(TransitionPlayer::Slot::TO, state.project.proxyID, static_cast<float>(state.project.projectWidth),
+                                static_cast<float>(state.project.projectHeight), &state.crop)) {
+            finishTransition(state);
+            return;
+        }
+        transitionStart = now();
+    }
+    const float progress = static_cast<float>((now() - transitionStart) / std::max(page.transition.duration, 0.05f));
+    if (progress >= 1.0f) {
+        finishTransition(state);
+        return;
+    }
+    if (const int side = std::max(width, height); side > MAX_TRANSITION_SIDE) {
+        width = std::max(1, static_cast<int>(static_cast<long long>(width) * MAX_TRANSITION_SIDE / side));
+        height = std::max(1, static_cast<int>(static_cast<long long>(height) * MAX_TRANSITION_SIDE / side));
+    }
+    pages.transitionTexture = transition.render(*definition, page.transition, progress, width, height);
+    if (pages.transitionTexture == 0) finishTransition(state);   // çekirdek hatası: doğrudan yeni sayfa
 }
 
 void PresentationShow::enterPage(Kdata::WorkspaceStateData& state) {
-    const Kdata::PagesData& pages = state.pages;
+    Kdata::PagesData& pages = state.pages;
     currentIndex = pages.activeIndex;
     pendingIndex = -1;
-    pageStart = ImGui::GetTime();
+    pageStart = now();
+    state.pages.showBlank = false;
+    transitionPlaying = transitionArmed;
+    transitionArmed = false;
+    transitionStart = -1.0;
     waitingAfterAudio = false;
     AudioPlayer& player = AudioPlayer::instance();
     const Kdata::PageData& page = pages.pages[currentIndex];
@@ -156,13 +229,17 @@ void PresentationShow::update(Kdata::WorkspaceStateData& state, GLFWwindow* work
 
     auto next = [&]() {
         if (busy) return;
-        if (currentIndex + 1 < pages.count()) go(state, currentIndex + 1);
-        else if (pages.settings.loopShow) go(state, 0);
+        if (transitionPlaying) {
+            finishTransition(state);   // geçiş sürerken basmak geçişi bitirir (sayfa atlanmaz)
+            return;
+        }
+        if (currentIndex + 1 < pages.count()) go(state, currentIndex + 1, true);
+        else if (pages.settings.loopShow) go(state, 0, true);
         else stop(state);
     };
     auto previous = [&]() {
         if (busy || currentIndex <= 0) return;
-        go(state, currentIndex - 1);
+        go(state, currentIndex - 1, false);
     };
 
     if (pressed(ImGuiKey_Escape)) {
@@ -177,9 +254,9 @@ void PresentationShow::update(Kdata::WorkspaceStateData& state, GLFWwindow* work
                pressed(ImGuiKey_Backspace) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
         previous();
     } else if (pressed(ImGuiKey_Home)) {
-        if (!busy) go(state, 0);
+        if (!busy) go(state, 0, false);
     } else if (pressed(ImGuiKey_End)) {
-        if (!busy) go(state, pages.count() - 1);
+        if (!busy) go(state, pages.count() - 1, currentIndex < pages.count() - 1);
     } else if (io.MouseWheel != 0.0f) {
         if (io.MouseWheel < 0.0f) next();
         else previous();
@@ -188,8 +265,8 @@ void PresentationShow::update(Kdata::WorkspaceStateData& state, GLFWwindow* work
 
     // Otomatik ilerleme
     const Kdata::PresentationSettings& settings = pages.settings;
-    if (settings.autoAdvance > 0.0f && !busy && currentIndex >= 0) {
-        const bool timeUp = ImGui::GetTime() - pageStart >= settings.autoAdvance;
+    if (settings.autoAdvance > 0.0f && !busy && !transitionPlaying && currentIndex >= 0) {
+        const bool timeUp = now() - pageStart >= settings.autoAdvance;
         const bool audioDone = !settings.advanceAfterAudio || !player.isPlaying(AudioPlayer::Channel::PAGE);
         if (timeUp && audioDone) next();
     }
@@ -211,7 +288,11 @@ void PresentationShow::draw(Kdata::WorkspaceStateData& state, unsigned int textu
     const float scale = std::min(areaWidth / std::max(visibleWidth, 1.0f), areaHeight / std::max(visibleHeight, 1.0f));
     const ImVec2 imageSize(visibleWidth * scale, visibleHeight * scale);
     const ImVec2 imageMin(min.x + (areaWidth - imageSize.x) * 0.5f, min.y + (areaHeight - imageSize.y) * 0.5f);
-    if (textureId != 0) {
+    if (state.pages.showBlank) {
+        // ilk sayfa açılıyor
+    } else if (state.pages.transitionTexture != 0) {
+        drawList->AddImage((ImTextureID)(intptr_t)state.pages.transitionTexture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+    } else if (textureId != 0) {
         drawList->AddImage((ImTextureID)(intptr_t)textureId, imageMin, ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y),
                            ImVec2(left, 1.0f - top), ImVec2(right, 1.0f - bottom));
     }

@@ -158,7 +158,7 @@ Katkı satırlarının ikinci sözcüğü öğenin yerel kimliğidir (küçük h
 | `MENU <yerel> <dosya\|duzen\|katmanlar\|filtreler\|araclar> "Ad" "Name" <işlem>` | Menünün sonunda | Yok |
 | `ALT_BAR <yerel> <ikon> "İpucu" "Tooltip" <işlem>` | Alt barda düğme | Yok |
 | `PANEL <yerel> "Başlık" "Title"` … `SON` | Sağ araç kutusunda düğme, denetimler Özellikler'de | Denetime göre |
-| `SAYFA_ARASI <yerel> <ikon> "Ad" "Name" <işlem>` | Sayfa şeridinde iki küçük resim arasında | 2: önceki, sonraki sayfa |
+| `SAYFA_ARASI <yerel> <ikon> "Ad" "Name" <işlem>` | Sayfa şeridinde iki küçük resim arasındaki düğmenin penceresinde (geçiş seçicinin altında) | 2: önceki, sonraki sayfa |
 | `DISA_AKTAR <yerel> <uzantı> "Ad" "Name" <işlem>` | Dışa aktarma penceresinde biçim | 1: hedef yol |
 
 İkon paket içi `.png` ya da yerleşik ikon adıdır (`Star`, `Info`, `Add`, `Link` …).

@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -7,6 +8,17 @@
 #include "ViewportData.h"
 
 namespace Kdata {
+
+    // Sayfanın giriş geçişi (gösterimde önceki sayfadan bu sayfaya geçerken oynar; geri giderken oynamaz).
+    // Geçiş bir eklentiden gelir (GECIS katkısı); eklentisi kurulu değilse geçiş atlanır ama seçim korunur.
+    struct PageTransition {
+        std::string id;                      // "<eklenti>/<geçiş>"; boş: geçiş yok
+        float duration = 0.7f;               // saniye
+        int direction = 0;                   // Krender::TransitionDirection
+        std::map<std::string, float> values; // parametre anahtarı → değer (yoksa tanımın varsayılanı)
+
+        bool operator==(const PageTransition&) const = default;
+    };
 
     // Projenin bir sayfası. Her sayfa kendi belgesidir: kendi arka planı (görsel ya da düz renk), kendi boyutu,
     // katmanları ve kırpması vardır. Yalnızca etkin sayfanın içeriği GPU'dadır; diğerleri diskte ya da
@@ -22,6 +34,8 @@ namespace Kdata {
         // Sayfa sesi (gösterimde sayfa açılınca çalar). UTF-8 mutlak yol; proje klasöründeyse göreli kaydedilir.
         std::string audioPath;
         float audioVolume = 1.0f;
+
+        PageTransition transition;
 
         ViewportData viewport;          // sayfaya dönünce görünüm korunur (kayda girmez)
         unsigned int thumbnail = 0;     // küçük resim dokusu (satır 0 alt kenar); sahibi MainUI
@@ -89,6 +103,8 @@ namespace Kdata {
         bool showRequested = false;     // gösterimi başlat (F5 / bar); MainUI karşılar
         bool showFromCurrent = false;   // showRequested: etkin sayfadan (değilse baştan)
         bool showing = false;           // tam ekran gösterim sürüyor (paneller gizli)
+        unsigned int transitionTexture = 0; // geçiş oynarken sayfa yerine çizilen kare (satır 0 alt kenar)
+        bool showBlank = false;         // gösterim başlıyor, ilk sayfa henüz hazır değil: siyah ekran
 
         // Görünüm (kayda girmez)
         bool stripOpen = true;          // alttaki sayfa şeridi

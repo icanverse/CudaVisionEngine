@@ -2,13 +2,13 @@
 
 #include "CanvasPanel.h"
 #include "Layers/ToolboxIconButton.h"
-#include "Plugins/PluginIcons.h"
 #include "Plugins/PluginUi.h"
 #include "Theme/SircaTheme.h"
 #include "Audio/AudioPlayer.h"
 #include "Presentation/PresentationAudio.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -19,7 +19,6 @@ namespace {
 constexpr float THUMB_HEIGHT = 58.0f;
 constexpr float THUMB_MIN_WIDTH = 44.0f;
 constexpr float THUMB_MAX_WIDTH = 118.0f;
-constexpr float THUMB_GAP = 8.0f;
 constexpr float STRIP_PADDING = 6.0f;
 constexpr float BAR_HEIGHT = 32.0f;
 constexpr float ICON = 18.0f;
@@ -31,12 +30,17 @@ constexpr float MUSIC_LANE = 12.0f;   // küçük resimlerin altındaki ince mü
 
 float stripHeight() { return THUMB_HEIGHT + STRIP_PADDING * 2.0f + 6.0f + MUSIC_LANE; }
 
-// Eklentilerin "sayfa arası" öğeleri varsa küçük resimler arası açılır ve ortaya küçük bir düğme gelir.
+// İki küçük resim arasında geçiş düğmesi: sonraki sayfanın giriş geçişi ve eklentilerin "sayfa arası" öğeleri.
 constexpr float BETWEEN_GAP = 22.0f;
-constexpr float BETWEEN_ICON = 14.0f;
-int betweenPrevious = -1;   // birden çok öğede açılan menünün sayfa kimlikleri
-int betweenNext = -1;
-bool openBetween = false;
+
+// Geçiş simgesi: üst üste binen iki sayfa (geçiş seçiliyse öndeki dolu).
+void drawTransitionGlyph(ImDrawList* drawList, const ImVec2& center, ImU32 color, bool filled) {
+    const ImVec2 backMin(center.x - 6.5f, center.y - 4.0f), backMax(center.x + 1.5f, center.y + 4.0f);
+    const ImVec2 frontMin(center.x - 1.5f, center.y - 4.0f), frontMax(center.x + 6.5f, center.y + 4.0f);
+    drawList->AddRect(backMin, backMax, color, 1.5f, 0, 1.2f);
+    if (filled) drawList->AddRectFilled(frontMin, frontMax, color, 1.5f);
+    else drawList->AddRect(frontMin, frontMax, color, 1.5f, 0, 1.2f);
+}
 
 float aspectOf(const Kdata::PageData& page) {
     if (page.width > 0 && page.height > 0) return static_cast<float>(page.width) / static_cast<float>(page.height);
@@ -167,11 +171,11 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
             ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseWheel * 60.0f);
         }
 
-        const std::vector<Kplugin::UiItem>& betweenItems = Kui::PluginUi::visible(Kplugin::UiPoint::BETWEEN_PAGES);
-        const float gap = betweenItems.empty() ? THUMB_GAP : BETWEEN_GAP;
+        const float gap = BETWEEN_GAP;
         float x = 2.0f;
         std::vector<ImVec2> thumbSpans;   // küçük resimlerin yatay aralığı (müzik şeridi için)
         thumbSpans.reserve(static_cast<std::size_t>(pages.count()));
+        ImVec2 contextAnchor;   // sağ tıklanan sayfanın üst kenarı
         for (int i = 0; i < pages.count(); ++i) {
             const Kdata::PageData& page = pages.pages[i];
             const float thumbWidth = std::clamp(THUMB_HEIGHT * aspectOf(page), THUMB_MIN_WIDTH, THUMB_MAX_WIDTH);
@@ -206,6 +210,8 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
 
             const ImVec2 min = ImGui::GetItemRectMin();
             const ImVec2 max = ImGui::GetItemRectMax();
+            const float thumbTop = min.y;
+            if (i == contextIndex) contextAnchor = ImVec2((min.x + max.x) * 0.5f, min.y);
             drawThumbnail(drawList, *state, i, min, max, hovered);
             if (ImGui::GetDragDropPayload() != nullptr && hovered) {
                 drawList->AddLine(ImVec2(min.x - gap * 0.5f, min.y), ImVec2(min.x - gap * 0.5f, max.y),
@@ -217,57 +223,37 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
             }
             ImGui::PopID();
 
-            // Sayfa arası düğmesi (eklenti): tek öğe doğrudan çağrılır, birden çoksa menü açılır.
-            if (!betweenItems.empty() && i + 1 < pages.count()) {
-                const int previousId = page.id;
-                const int nextId = pages.pages[i + 1].id;
+            // Sayfa arası: sonraki sayfanın giriş geçişi
+            if (i + 1 < pages.count()) {
+                const Kdata::PageData& nextPage = pages.pages[i + 1];
                 ImGui::SetCursorPos(ImVec2(x + thumbWidth + 1.0f, 2.0f + (THUMB_HEIGHT - BETWEEN_GAP) * 0.5f));
-                ImGui::PushID(previousId);
-                const bool pressed = ImGui::InvisibleButton("arasi", ImVec2(BETWEEN_GAP - 2.0f, BETWEEN_GAP));
-                const bool betweenHovered = ImGui::IsItemHovered();
-                const Kplugin::UiItem& first = betweenItems.front();
-                if (betweenHovered) {
-                    if (betweenItems.size() == 1) ImGui::SetItemTooltip("%s  (eklenti)", first.displayName().c_str());
-                    else ImGui::SetItemTooltip("Sayfa arası (eklentiler)");
+                ImGui::PushID(page.id);
+                if (ImGui::InvisibleButton("arasi", ImVec2(BETWEEN_GAP - 2.0f, BETWEEN_GAP))) {
+                    transitionPageId = nextPage.id;
+                    transitionAnchor = ImVec2((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f, thumbTop);
+                    openTransition = true;
                 }
-                const ImVec2 min = ImGui::GetItemRectMin();
-                const ImVec2 max = ImGui::GetItemRectMax();
-                const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
-                if (betweenHovered) drawList->AddCircleFilled(center, BETWEEN_GAP * 0.5f, Kui::SircaTheme::u32(palette.buttonHovered));
-                ImVec4 tint = betweenHovered ? palette.iconTint : palette.textFaint;
-                const Icon icon = betweenItems.size() == 1 ? Kui::PluginUi::icon(first) : Icon::Add;
-                const unsigned int texture = betweenItems.size() == 1 ? Kui::PluginUi::texture(first) : 0u;
-                Kui::PluginIcons::draw(drawList, texture, icon, ImVec2(center.x - BETWEEN_ICON * 0.5f, center.y - BETWEEN_ICON * 0.5f),
-                                       ImVec2(center.x + BETWEEN_ICON * 0.5f, center.y + BETWEEN_ICON * 0.5f), Kui::SircaTheme::u32(tint));
-                if (pressed) {
-                    if (betweenItems.size() == 1) {
-                        Kui::PluginUi::call(first, first.procedure,
-                                            {Kscript::ScriptArgument::ofPage(previousId), Kscript::ScriptArgument::ofPage(nextId)});
+                const bool betweenHovered = ImGui::IsItemHovered();
+                const bool chosen = !nextPage.transition.id.empty();
+                if (betweenHovered) {
+                    const Krender::TransitionDefinition* definition = Kui::transitionOf(nextPage);
+                    if (definition != nullptr) {
+                        ImGui::SetItemTooltip("Geçiş: %s · %.1f sn", definition->displayName().c_str(), nextPage.transition.duration);
                     } else {
-                        betweenPrevious = previousId;
-                        betweenNext = nextId;
-                        openBetween = true;
+                        ImGui::SetItemTooltip(chosen ? "Geçişin eklentisi kurulu değil" : "Geçiş ekle");
                     }
                 }
+                const ImVec2 betweenMin = ImGui::GetItemRectMin();
+                const ImVec2 betweenMax = ImGui::GetItemRectMax();
+                const ImVec2 center((betweenMin.x + betweenMax.x) * 0.5f, (betweenMin.y + betweenMax.y) * 0.5f);
+                if (betweenHovered) drawList->AddCircleFilled(center, BETWEEN_GAP * 0.5f, Kui::SircaTheme::u32(palette.buttonHovered));
+                const ImVec4 tint = chosen ? palette.accent : betweenHovered ? palette.iconTint
+                                                                              : Kui::SircaTheme::withAlpha(palette.textFaint, 0.6f);
+                drawTransitionGlyph(drawList, center, Kui::SircaTheme::u32(tint), chosen);
                 ImGui::PopID();
             }
             x += thumbWidth + gap;
         }
-        if (openBetween) {
-            ImGui::OpenPopup("Sayfa_Arasi");
-            openBetween = false;
-        }
-        if (ImGui::BeginPopup("Sayfa_Arasi")) {
-            for (const Kplugin::UiItem& item : betweenItems) {
-                const std::string label = item.displayName() + "##" + item.id;
-                if (ImGui::MenuItem(label.c_str())) {
-                    Kui::PluginUi::call(item, item.procedure,
-                                        {Kscript::ScriptArgument::ofPage(betweenPrevious), Kscript::ScriptArgument::ofPage(betweenNext)});
-                }
-            }
-            ImGui::EndPopup();
-        }
-
         renderMusicLane(state, thumbSpans);
 
         if (openMenu) {
@@ -312,6 +298,11 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
                     pages.ask(Kdata::PageRequest::MOVE_PAGE, contextIndex, contextIndex + 1);
                 }
                 ImGui::Separator();
+                if (ImGui::MenuItem(contextIndex > 0 ? "Geçiş..." : "Açılış geçişi...")) {
+                    transitionPageId = pages.pages[contextIndex].id;
+                    transitionAnchor = contextAnchor;
+                    openTransition = true;
+                }
                 renderAudioMenu(state, contextIndex);
                 ImGui::Separator();
                 renderTransferMenu(state, contextIndex);
@@ -603,6 +594,48 @@ void PageStrip::renderPopups(Kdata::WorkspaceStateData* state) {
         ImGui::OpenPopup("Kısayollar");
         openHelp = false;
     }
+
+    if (openTransition) {
+        ImGui::OpenPopup("Sayfa_Gecisi");
+        openTransition = false;
+    }
+    // Şeridin üstünde durur (küçük resimler görünür kalsın), çalışma alanı penceresinden taşmaz.
+    const ImGuiViewport* viewport = ImGui::GetWindowViewport();
+    const float half = Kui::TransitionPicker::WIDTH * 0.5f + 8.0f;
+    const float anchorX = std::clamp(transitionAnchor.x, viewport->Pos.x + half, std::max(viewport->Pos.x + half, viewport->Pos.x + viewport->Size.x - half));
+    ImGui::SetNextWindowPos(ImVec2(anchorX, transitionAnchor.y - 10.0f), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, std::max(200.0f, transitionAnchor.y - viewport->Pos.y - 20.0f)));
+    ImGui::SetNextWindowSize(ImVec2(Kui::TransitionPicker::WIDTH, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 12.0f));
+    if (ImGui::BeginPopup("Sayfa_Gecisi")) {
+        const auto found = std::find_if(pages.pages.begin(), pages.pages.end(),
+                                        [this](const Kdata::PageData& page) { return page.id == transitionPageId; });
+        const bool escape = !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        if (found == pages.pages.end() || escape) {
+            ImGui::CloseCurrentPopup();
+        } else {
+            const int index = static_cast<int>(found - pages.pages.begin());
+            transitionPicker.render(*state, index);
+            // Eklentilerin sayfa arası öğeleri (SAYFA_ARASI)
+            const std::vector<Kplugin::UiItem>& items = Kui::PluginUi::visible(Kplugin::UiPoint::BETWEEN_PAGES);
+            if (index > 0 && !items.empty()) {
+                ImGui::Separator();
+                for (const Kplugin::UiItem& item : items) {
+                    const std::string label = item.displayName() + "##" + item.id;
+                    if (ImGui::MenuItem(label.c_str())) {
+                        Kui::PluginUi::call(item, item.procedure,
+                                            {Kscript::ScriptArgument::ofPage(pages.pages[index - 1].id),
+                                             Kscript::ScriptArgument::ofPage(pages.pages[index].id)});
+                    }
+                    ImGui::SetItemTooltip("Eklenti");
+                }
+            }
+        }
+        ImGui::EndPopup();
+    } else {
+        transitionPicker.close();
+    }
+    ImGui::PopStyleVar();
 
     if (ImGui::BeginPopup("Sayfayı yeniden adlandır")) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();

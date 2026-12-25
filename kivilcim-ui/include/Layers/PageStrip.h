@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_LAYERS_PAGESTRIP_H
 
 #include "Data/WorkspaceStateData.h"
+#include "Presentation/TransitionPicker.h"
 #include "imgui.h"
 
 #include <vector>
@@ -34,6 +35,10 @@ private:
     bool openRename = false;
     bool openRemove = false;
     bool openHelp = false;
+    bool openTransition = false;    // geçiş seçicisi (iki küçük resim arası düğme / sağ tık menüsü)
+    int transitionPageId = -1;      // geçişi düzenlenen sayfa (kimlik: sayfalar taşınsa da doğru kalır)
+    ImVec2 transitionAnchor;        // seçicinin alt kenarının ortası (küçük resimlerin hemen üstü)
+    Kui::TransitionPicker transitionPicker;
     char renameBuffer[128] = {};
     int lastActiveIndex = -1;       // etkin sayfa değişince şerit ona kayar
 };

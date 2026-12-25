@@ -1105,6 +1105,7 @@ void MainUI::renderPanels() {
         materialPipeline.update(appState, layerStack);
         updateDisplayProfile();
         adjustmentPipeline.render(appState.layers, layerStack);
+        presentationShow.renderTransition(appState);
         {
             // Seçili materyal katmanının derleme durumu (Özellikler paneli)
             const Kdata::LayerData& layers = appState.layers;

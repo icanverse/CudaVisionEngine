@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Presentation/TransitionPlayer.h"
 #include "imgui.h"
 
 struct GLFWwindow;
@@ -19,6 +20,8 @@ namespace Kui {
         void update(Kdata::WorkspaceStateData& state, GLFWwindow* workspaceWindow);
         // Çalışma alanı kapanırken / belge değişirken.
         void stop(Kdata::WorkspaceStateData& state);
+        // Sayfa görüntüsü üretildikten sonra, çalışma alanı çizilmeden önce: geçişin bu karesi.
+        void renderTransition(Kdata::WorkspaceStateData& state);
         [[nodiscard]] bool active() const { return running; }
 
         // Gösterim çizimi (Workspace, gösterimdeyken panellerin yerine çağırır).
@@ -28,7 +31,8 @@ namespace Kui {
     private:
         void start(Kdata::WorkspaceStateData& state, GLFWwindow* window, int fromIndex);
         void enterPage(Kdata::WorkspaceStateData& state);
-        void go(Kdata::WorkspaceStateData& state, int index);
+        void go(Kdata::WorkspaceStateData& state, int index, bool forward);
+        void finishTransition(Kdata::WorkspaceStateData& state);
 
         bool running = false;
         int projectId = -1;
@@ -36,6 +40,11 @@ namespace Kui {
         int pendingIndex = -1;       // istenen sayfa (geçiş sürüyor)
         double pageStart = 0.0;
         bool waitingAfterAudio = false;
+
+        TransitionPlayer transition;
+        bool transitionArmed = false;     // eski sayfanın karesi alındı, yeni sayfa bekleniyor
+        bool transitionPlaying = false;
+        double transitionStart = -1.0;    // -1: ilk kare henüz çizilmedi
 
         GLFWwindow* window = nullptr;
         bool wasMaximized = false;

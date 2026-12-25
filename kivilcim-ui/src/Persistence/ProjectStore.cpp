@@ -6,6 +6,7 @@
 #include "Persistence/KvlcmSerializer.h"
 #include "Plugin/PluginRegistry.h"
 #include "Render/AdjustmentRegistry.h"
+#include "Render/TransitionRegistry.h"
 #include "Processing/AdjustmentPipeline.h"
 #include "Processing/LayerStack.h"
 #include "TextureUtility/TextureUtility.h"
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <cstdio>
 #include <set>
 #include <sstream>
@@ -422,6 +424,19 @@ bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::Pag
             std::snprintf(number, sizeof(number), "%.3f", page.audioVolume);
             file << "SES " << page.id << " " << quote(storedPath(root, page.audioPath)) << " " << number << "\n";
         }
+        // GECIS <sayfa> "<eklenti>/<geçiş>" <süre> <yön> [anahtar değer]...
+        for (const Kdata::PageData& page : pages.pages) {
+            const Kdata::PageTransition& transition = page.transition;
+            if (transition.id.empty()) continue;
+            std::snprintf(number, sizeof(number), "%.3f", transition.duration);
+            file << "GECIS " << page.id << " " << quote(transition.id) << " " << number << " "
+                 << Krender::directionKeyword(static_cast<Krender::TransitionDirection>(std::clamp(transition.direction, 0, 3)));
+            for (const auto& [key, value] : transition.values) {
+                std::snprintf(number, sizeof(number), "%.6g", value);
+                file << " " << key << " " << number;
+            }
+            file << "\n";
+        }
         if (!file) return false;
     }
     std::filesystem::rename(temporary, path, error);
@@ -456,6 +471,7 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
         float volume;
     };
     std::vector<AudioLine> audioLines;   // SES satırları sayfa satırlarından sonra gelir
+    std::map<int, Kdata::PageTransition> transitions;   // GECIS satırları (sayfa kimliğiyle)
 
     std::ifstream file(projectFolder(project) / PAGES_FILE, std::ios::binary);
     std::string line;
@@ -488,6 +504,14 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
                     } else if (words[0] == "SES" && words.size() >= 3) {
                         audioLines.push_back({std::stoi(words[1]), resolvedPath(projectFolder(project), words[2]),
                                               words.size() >= 4 ? std::clamp(std::stof(words[3]), 0.0f, 1.0f) : 1.0f});
+                    } else if (words[0] == "GECIS" && words.size() >= 5) {
+                        Kdata::PageTransition transition;
+                        transition.id = words[2];
+                        transition.duration = std::clamp(std::stof(words[3]), 0.1f, 10.0f);
+                        Krender::TransitionDirection direction = Krender::TransitionDirection::LEFT;
+                        if (Krender::parseDirection(words[4], direction)) transition.direction = static_cast<int>(direction);
+                        for (std::size_t i = 5; i + 1 < words.size(); i += 2) transition.values[words[i]] = std::stof(words[i + 1]);
+                        transitions[std::stoi(words[1])] = std::move(transition);
                     } else if (words[0] == "SAYFA" && words.size() >= 9) {
                         Kdata::PageData page;
                         page.id = std::stoi(words[1]);
@@ -528,6 +552,9 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
             page.audioPath = line.path;
             page.audioVolume = line.volume;
         }
+    }
+    for (Kdata::PageData& page : pages.pages) {
+        if (const auto found = transitions.find(page.id); found != transitions.end()) page.transition = found->second;
     }
 }
 
