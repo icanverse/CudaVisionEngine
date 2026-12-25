@@ -44,7 +44,7 @@ KivilcimHeadless --katalog-uret <eklentiler> <çıktı>     # yayımlama: zip'le
 | KADEME | Ne getirir | Kod çalıştırır mı |
 | --- | --- | --- |
 | `icerik` | ön ayar, LUT, betik, materyal, fırça ucu | Hayır |
-| `cekirdek` | CUDA çekirdeğiyle yeni ayar (ARKA_UC cuda gerekir) | Yalnızca ekran kartında, verilen görüntüde |
+| `cekirdek` | CUDA çekirdeğiyle yeni ayar ya da sayfa geçişi (ARKA_UC cuda gerekir) | Yalnızca ekran kartında, verilen görüntüde |
 | `betik` | Arayüz öğeleri (menü, alt bar, panel, sayfa arası, dışa aktarma) ve belge işlemleri | Evet, betik dilinde ve sınırlı: ağ yok; yalnızca açık belge, kendi klasörü ve kullanıcının seçtiği dosyalar |
 | `yerel` | DLL | Bu sürümde desteklenmiyor |
 
@@ -75,6 +75,12 @@ BETIK betik/ana.kvlcm-betik       # yalnızca KADEME betik'te, zorunlu
 
 İkonun beyaz ve şeffaf arka planlı bir PNG olması gerekir (64 px önerilir), çünkü Sırça
 ikonu temanın rengiyle boyar. İkon verilmezse kademeye göre varsayılan ikon kullanılır.
+
+### Uygulama özelliği (OZELLIK)
+
+`OZELLIK sunum` uygulamada hazır duran sunum araçlarını (tam ekran gösterim, müzik ve sayfa sesleri,
+sayfa geçişleri, Sunum ayarları) görünür yapar. Her kademede yazılabilir; bu sürümde tek ad `sunum`'dur.
+Eklenti kapatılınca araçlar gizlenir, belgelerdeki sunum verisi silinmez.
 
 ### Ayar (KADEME cekirdek)
 
@@ -129,6 +135,23 @@ Hazır yardımcılar:
 - `kvHash(x, y, tohum)`: konuma bağlı sözde rastgele sayı (0-1)
 
 Kaynak ilk kullanımda NVRTC ile derlenir; derleme hatası NVRTC günlüğüyle bildirilir.
+
+### Sayfa geçişi (KADEME cekirdek)
+
+```text
+GECIS perde "Perde" "Curtain"
+  KAYNAK kernels/perde.cu
+  GIRIS perde                      # extern "C" __global__ void perde(KvTransition t, KvParams params)
+  SURE 0.9                         # önerilen süre, saniye (0.1-10)
+  YONLU                            # isteğe bağlı: kullanıcı yön seçer
+  PPTX split                       # isteğe bağlı PowerPoint karşılığı; yoksa fade yazılır
+  PARAMETRE yumusaklik "Yumuşaklık" "Softness" 0.05 0 0.3 "%.2f"   # nötr değer burada varsayılandır
+SON
+```
+
+`t.progress` 0'da eski sayfa, 1'de yeni sayfa aynen görünmelidir. Yardımcılar: `kvPixel(t, x, y, u, v)`,
+`kvFrom(t, u, v)`, `kvTo(t, u, v)`, `kvStore(t, x, y, c)`, `kvDirection(t)`, `kvMix`, `kvSmooth`,
+`kvClamp01`. Deneme: `KivilcimHeadless --gecis-dene <eski> <yeni> <klasör> [kimlik]`.
 
 ### İçerik (KADEME icerik)
 
@@ -194,7 +217,12 @@ olay sayfaEklendi(sayfa) { yaz("eklendi: " + sayfa.ad()) }
   `disaAktar(yol, [bicim])`; sayfa: `ad()`, `numara()`, `adlandir(ad)`, `tasi(n)`.
 - Eklenti: `ayarOku`, `ayarYaz`, `bildir`, `dosyaSec`, `kayitYeriSec`, `yaz`.
 - Olaylar: `acildi`, `sayfaDegisti(sayfa)`, `sayfaEklendi(sayfa)`, `kaydedildi`,
-  `ayarDegisti(anahtar)`. Eklentinin kendi değişikliği kendisine dönmez.
+  `ayarDegisti(anahtar)`, `gosterimBasladi`, `gosterimBitti`. Eklentinin kendi değişikliği kendisine
+  dönmez; gösterim olayları her durumda gelir.
+- Sunum (Sunum eklentisi kurulu ve belge sunum olmalı): `belge.gosterimBaslat([n])`, `gosterimBitir()`,
+  `gosterimde()`, `muzik(dosya, [duzey])`, `otomatikIlerle(saniye)`, `slaytBoyutu(genislik, yukseklik)`;
+  `sayfa.gecis(kimlik, [saniye], [yon])`, `gecisKimligi()`, `ses(dosya, [duzey])`. Boş yazı müziği, geçişi
+  ya da sesi kaldırır.
 - Resim komutları eklenti betiklerinde kullanılamaz.
 
 Sınırlar: ağ yok. Okuma: paket içi göreli yollar ve kullanıcının seçtiği dosyalar. Yazma:

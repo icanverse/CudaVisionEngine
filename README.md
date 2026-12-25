@@ -92,7 +92,8 @@ aktarma gibi noktalara katkı yapan betikler.
   [Guide (English)](https://github.com/icanverse/K-v-lc-m-Plugins/blob/main/GUIDE.md)
 
 Eklentiler uygulamada Eklentiler ekranından kurulur: "Keşfet" sekmesindeki katalogdan, klasörden ya
-da zip'ten. Katalogdan inen paketler SHA-256 özetleriyle doğrulanır. İlk katalog henüz yayımlanmadı.
+da zip'ten. Katalogdan inen paketler SHA-256 özetleriyle doğrulanır. Sunum araçları (tam ekran gösterim,
+müzik, sayfa geçişleri) Sunum eklentisiyle gelir.
 
 ## Gereksinimler
 

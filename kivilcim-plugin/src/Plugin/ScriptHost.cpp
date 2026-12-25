@@ -284,7 +284,8 @@ void dispatchDifference(const DocumentSnapshot& before, const DocumentSnapshot& 
     if (after.activePageId != before.activePageId && after.activePageId >= 0) {
         fireAll("sayfaDegisti", {Kscript::ScriptArgument::ofPage(after.activePageId)}, except);
     }
-    if (after.showing != before.showing) fireAll(after.showing ? "gosterimBasladi" : "gosterimBitti", {}, except);
+    // Gösterim olayları isteyen eklentiye de gelir: gösterim istekten sonraki karede başlar, bitişi de aynı yoldan duyulsun.
+    if (after.showing != before.showing) fireAll(after.showing ? "gosterimBasladi" : "gosterimBitti", {}, {});
 }
 
 // --------------------------------------------------------------------- belge köprüsü (betik iş parçacığı)
