@@ -1,5 +1,7 @@
 #include "Presentation/PresentationShow.h"
 
+#include "Presentation/PresentationFeature.h"
+
 #include "Audio/AudioPlayer.h"
 #include "Data/WorkspaceStateData.h"
 #include "Theme/SircaTheme.h"
@@ -204,13 +206,28 @@ void PresentationShow::update(Kdata::WorkspaceStateData& state, GLFWwindow* work
     if (!running) {
         // Kısayol: F5 baştan, Shift+F5 bu sayfadan (metin yazılırken değil).
         const bool keyStart = pages.presentation && !io.WantTextInput && pressed(ImGuiKey_F5);
+        if (!PresentationFeature::available()) {
+            pages.showRequested = false;
+            pages.showFromCurrent = false;
+            pages.showFromIndex = -1;
+            if (keyStart) {
+                state.documents.message = "Gösterim için Sunum eklentisi gerekli: Dosya › Sunum araçlarını ekle...";
+                state.documents.messageError = false;
+                state.documents.messageUntil = ImGui::GetTime() + 5.0;
+            }
+            player.update(false);
+            return;
+        }
         if ((pages.showRequested || keyStart) && !pages.pages.empty()) {
             const bool fromCurrent = pages.showRequested ? pages.showFromCurrent : io.KeyShift;
+            const int fromIndex = pages.showRequested && pages.valid(pages.showFromIndex) ? pages.showFromIndex
+                                  : fromCurrent ? pages.activeIndex : 0;
             pages.showFromCurrent = false;
             pages.showRequested = false;
-            start(state, workspaceWindow, fromCurrent ? pages.activeIndex : 0);
+            start(state, workspaceWindow, fromIndex);
         }
         pages.showRequested = false;
+        pages.showFromIndex = -1;
         player.update(false);
         return;
     }

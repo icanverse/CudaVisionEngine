@@ -284,6 +284,7 @@ void dispatchDifference(const DocumentSnapshot& before, const DocumentSnapshot& 
     if (after.activePageId != before.activePageId && after.activePageId >= 0) {
         fireAll("sayfaDegisti", {Kscript::ScriptArgument::ofPage(after.activePageId)}, except);
     }
+    if (after.showing != before.showing) fireAll(after.showing ? "gosterimBasladi" : "gosterimBitti", {}, except);
 }
 
 // --------------------------------------------------------------------- belge köprüsü (betik iş parçacığı)
@@ -371,6 +372,60 @@ public:
         change.text = pathUtf8;
         change.extra = format;
         return finish(request(runtime, std::move(change)), error);
+    }
+
+    bool startShow(int number, std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::SHOW_START;
+        change.number = number;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    bool stopShow(std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::SHOW_STOP;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    bool showing() override { return runtime.view.open && runtime.view.showing; }
+    bool setMusic(const std::string& pathUtf8, double volume, std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::MUSIC;
+        change.text = pathUtf8;
+        change.value = volume;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    bool setPageSound(int pageId, const std::string& pathUtf8, double volume, std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::PAGE_SOUND;
+        change.pageId = pageId;
+        change.text = pathUtf8;
+        change.value = volume;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    bool setAutoAdvance(double seconds, std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::AUTO_ADVANCE;
+        change.value = seconds;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    bool setSlideSize(int width, int height, std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::SLIDE_SIZE;
+        change.number = width;
+        change.second = height;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    bool setTransition(int pageId, const std::string& id, double seconds, const std::string& direction, std::string& error) override {
+        DocumentChange change;
+        change.kind = DocumentChange::Kind::TRANSITION;
+        change.pageId = pageId;
+        change.text = id;
+        change.value = seconds;
+        change.extra = direction;
+        return finish(request(runtime, std::move(change)), error);
+    }
+    std::string transitionId(int pageId) override {
+        const auto found = runtime.view.transitions.find(pageId);
+        return found != runtime.view.transitions.end() ? found->second : std::string();
     }
 
     bool readSetting(const std::string& key, double& number, std::string& text, bool& isText) override {
@@ -669,11 +724,12 @@ void ScriptHost::update() {
         const DocumentSnapshot before = currentSnapshot();
         ChangeResult result = h.callbacks.apply ? h.callbacks.apply(pending->change) : ChangeResult{false, "belge yok", -1, {}};
         const DocumentSnapshot after = h.callbacks.snapshot ? h.callbacks.snapshot() : DocumentSnapshot{};
-        dispatchDifference(before, after, pending->change.pluginId);
         {
+            // Olaylardan önce: betik iş parçacığı görevi hemen alırsa yeni belgeyi görmeli.
             std::lock_guard lock(h.mutex);
             h.snapshot = after;
         }
+        dispatchDifference(before, after, pending->change.pluginId);
         if (!result.ok && !pending->waited) {
             // Beklenmeyen istek (bildirim) başarısızsa ileti olarak düşer.
             std::lock_guard lock(h.mutex);
@@ -687,9 +743,11 @@ void ScriptHost::update() {
         const DocumentSnapshot current = h.callbacks.snapshot();
         const DocumentSnapshot previous = currentSnapshot();
         if (!(current == previous)) {
+            {
+                std::lock_guard lock(h.mutex);
+                h.snapshot = current;
+            }
             dispatchDifference(previous, current, {});
-            std::lock_guard lock(h.mutex);
-            h.snapshot = current;
         }
     }
 

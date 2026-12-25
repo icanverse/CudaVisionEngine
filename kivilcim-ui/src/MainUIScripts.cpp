@@ -10,6 +10,9 @@
 #include "Export/ImageExporter.h"
 #include "Persistence/FileDialogs.h"
 #include "Plugin/ScriptHost.h"
+#include "Presentation/PresentationAudio.h"
+#include "Presentation/PresentationFeature.h"
+#include "Render/TransitionRegistry.h"
 
 #include <algorithm>
 #include <cctype>
@@ -72,6 +75,10 @@ Kplugin::DocumentSnapshot MainUI::scriptSnapshot() const {
     snapshot.pages.reserve(pages.pages.size());
     for (const Kdata::PageData& page : pages.pages) snapshot.pages.emplace_back(page.id, page.name);
     if (pages.valid(pages.activeIndex)) snapshot.activePageId = pages.pages[pages.activeIndex].id;
+    snapshot.showing = pages.showing;
+    for (const Kdata::PageData& page : pages.pages) {
+        if (!page.transition.id.empty()) snapshot.transitions.emplace(page.id, page.transition.id);
+    }
     return snapshot;
 }
 
@@ -114,7 +121,83 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
     const auto validNumber = [&pages](int number) { return number >= 1 && number <= pages.count(); };
     const std::string range = "1 – " + std::to_string(pages.count());
 
+    // Sunum araçları: arayüzdeki gibi yalnızca Sunum eklentisi kuruluyken ve sunum belgesinde.
+    const bool presentationChange = change.kind == Kind::SHOW_START || change.kind == Kind::SHOW_STOP || change.kind == Kind::MUSIC ||
+                                    change.kind == Kind::PAGE_SOUND || change.kind == Kind::AUTO_ADVANCE ||
+                                    change.kind == Kind::SLIDE_SIZE || change.kind == Kind::TRANSITION;
+    if (presentationChange) {
+        if (!Kui::PresentationFeature::available()) return failWith("Sunum eklentisi kurulu değil (Eklentiler › Keşfet)");
+        if (!pages.presentation) return failWith("belge sunum değil; önce Dosya › Sunuma çevir");
+    }
+    // Ses dosyası projeye kopyalanır (arayüzdeki "Ses ekle..." gibi); boş yol sesi kaldırır.
+    const auto importSound = [&](std::string& target, float& volume) {
+        std::string imported;
+        if (!change.text.empty()) {
+            std::string error;
+            imported = Kui::PresentationAudio::importFile(documentProject, change.text, error);
+            if (imported.empty()) {
+                result.ok = false;
+                result.error = "ses eklenemedi: " + error;
+                return;
+            }
+        }
+        target = imported;
+        volume = static_cast<float>(std::clamp(change.value, 0.0, 1.0));
+        pages.structureModified = true;
+    };
+
     switch (change.kind) {
+        case Kind::SHOW_START:
+            if (!validNumber(change.number)) return failWith("sayfa " + std::to_string(change.number) + " yok (" + range + ")");
+            if (presentationShow.active()) return failWith("gösterim zaten sürüyor");
+            pages.showRequested = true;
+            pages.showFromIndex = change.number - 1;
+            return result;
+        case Kind::SHOW_STOP:
+            presentationShow.stop(appState);
+            return result;
+        case Kind::MUSIC:
+            importSound(pages.settings.musicPath, pages.settings.musicVolume);
+            return result;
+        case Kind::PAGE_SOUND: {
+            const int index = indexOf(change.pageId);
+            if (index < 0) return failWith("sayfa artık yok");
+            importSound(pages.pages[index].audioPath, pages.pages[index].audioVolume);
+            return result;
+        }
+        case Kind::AUTO_ADVANCE:
+            pages.settings.autoAdvance = static_cast<float>(change.value);
+            pages.structureModified = true;
+            return result;
+        case Kind::SLIDE_SIZE:
+            pages.settings.slideWidth = change.number;
+            pages.settings.slideHeight = change.second;
+            pages.structureModified = true;
+            return result;
+        case Kind::TRANSITION: {
+            const int index = indexOf(change.pageId);
+            if (index < 0) return failWith("sayfa artık yok");
+            Kdata::PageTransition next;
+            if (!change.text.empty()) {
+                const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(change.text);
+                if (definition == nullptr) return failWith("geçiş bulunamadı: '" + change.text + "' (ör. kivilcim.gecisler/solma)");
+                next.id = definition->id;
+                next.duration = change.value > 0.0 ? static_cast<float>(change.value) : definition->duration;
+                next.direction = pages.pages[index].transition.direction;
+                if (!change.extra.empty()) {
+                    Krender::TransitionDirection direction = Krender::TransitionDirection::LEFT;
+                    if (!Krender::parseDirection(change.extra, direction)) {
+                        return failWith("bilinmeyen yön '" + change.extra + "' (sol, sag, yukari, asagi)");
+                    }
+                    next.direction = static_cast<int>(direction);
+                }
+            }
+            if (!(pages.pages[index].transition == next)) {
+                pages.pages[index].transition = next;
+                pages.structureModified = true;
+            }
+            return result;
+        }
         case Kind::ADD_PAGE: {
             // Tek sayfalı (sunum olmayan) belgede sayfa şeridi yok: sayfa eklemek sunuma çevirmeyi gerektirir.
             if (!pages.presentation) return failWith("belge sunum değil; önce Dosya › Sunuma çevir");

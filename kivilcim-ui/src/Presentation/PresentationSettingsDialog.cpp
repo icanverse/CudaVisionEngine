@@ -4,6 +4,7 @@
 #include "Data/WorkspaceStateData.h"
 #include "Dialogs/DialogFrame.h"
 #include "Presentation/PresentationAudio.h"
+#include "Presentation/PresentationFeature.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
 
@@ -121,7 +122,7 @@ bool audioRow(const char* id, Kdata::WorkspaceStateData& state, std::string& pat
 
 void PresentationSettingsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) {
     Kdata::PagesData& pages = state.pages;
-    if (!pages.settingsOpen || pages.pages.empty()) {
+    if (!pages.settingsOpen || pages.pages.empty() || !PresentationFeature::available()) {
         if (opened) AudioPlayer::instance().stop(AudioPlayer::Channel::PREVIEW);
         opened = false;
         pages.settingsOpen = false;

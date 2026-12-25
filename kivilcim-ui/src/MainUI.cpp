@@ -1,4 +1,6 @@
 #include "MainUI.h"
+
+#include "Presentation/PresentationFeature.h"
 #include "Audio/AudioPlayer.h"
 #include "Platform/Resources.h"
 #include "imgui.h"
@@ -240,6 +242,9 @@ void MainUI::openProject(int projectId) {
 
     // Sayfalar: kayıtlı liste, yoksa projenin kendisi tek sayfa. Yalnızca etkin sayfa GPU'ya yüklenir.
     Kui::ProjectStore::loadPages(documentProject, appState.pages);
+    if (appState.pages.presentation && !Kui::PresentationFeature::available() && Kui::PresentationFeature::hasData(appState.pages)) {
+        showDocumentMessage("Bu sunumun müzik, ses ve geçişleri Sunum eklentisi olmadan görünmez; belgede korunur.", false);
+    }
     if (pendingPresentation) {
         appState.pages.presentation = true;
         appState.pages.structureModified = true;
@@ -714,23 +719,26 @@ bool MainUI::writeExport(std::string& message) {
             result.seconds = Kui::AudioPlayer::durationSeconds(path);
             return result;
         };
-        options.music = clip(settings.musicPath, settings.musicVolume);
-        options.musicLoop = settings.musicLoop;
-        for (const int index : order) options.pageAudio.push_back(clip(pages.pages[index].audioPath, pages.pages[index].audioVolume));
-        for (const int index : order) {
-            // PowerPoint karşılığı olmayan geçiş Solma yazılır; eklentisi eksik olan (gösterimdeki gibi) atlanır.
-            const Kdata::PageTransition& transition = pages.pages[index].transition;
-            Kio::PresentationOptions::Transition slide;
-            if (const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(transition.id)) {
-                slide.kind = definition->powerPoint.empty() ? "fade" : definition->powerPoint;
-                slide.seconds = transition.duration;
-                slide.direction = transition.direction;
+        // Sunum araçları (eklenti) yoksa ekranda görünmeyen müzik, ses ve geçişler dosyaya da yazılmaz.
+        if (Kui::PresentationFeature::available()) {
+            options.music = clip(settings.musicPath, settings.musicVolume);
+            options.musicLoop = settings.musicLoop;
+            for (const int index : order) options.pageAudio.push_back(clip(pages.pages[index].audioPath, pages.pages[index].audioVolume));
+            for (const int index : order) {
+                // PowerPoint karşılığı olmayan geçiş Solma yazılır; eklentisi eksik olan (gösterimdeki gibi) atlanır.
+                const Kdata::PageTransition& transition = pages.pages[index].transition;
+                Kio::PresentationOptions::Transition slide;
+                if (const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(transition.id)) {
+                    slide.kind = definition->powerPoint.empty() ? "fade" : definition->powerPoint;
+                    slide.seconds = transition.duration;
+                    slide.direction = transition.direction;
+                }
+                options.pageTransitions.push_back(slide);
             }
-            options.pageTransitions.push_back(slide);
+            options.autoAdvance = settings.autoAdvance;
+            options.advanceAfterAudio = settings.advanceAfterAudio;
+            options.loopShow = settings.loopShow;
         }
-        options.autoAdvance = settings.autoAdvance;
-        options.advanceAfterAudio = settings.advanceAfterAudio;
-        options.loopShow = settings.loopShow;
         options.slideWidth = settings.slideWidth;
         options.slideHeight = settings.slideHeight;
         writer.setPresentation(options);

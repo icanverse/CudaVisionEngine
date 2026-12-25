@@ -42,6 +42,9 @@ namespace Kscript {
         // Belge (eklenti betikleri): açık belge ve sayfaları
         DOC_PAGE_COUNT, DOC_ACTIVE_PAGE, DOC_PAGE, DOC_ADD_PAGE, DOC_GO, DOC_EXPORT,
         PAGE_NAME, PAGE_INDEX, PAGE_MOVE, PAGE_RENAME,
+        // Sunum araçları (OZELLIK sunum açıkken): gösterim, müzik, sayfa sesi, geçiş
+        DOC_SHOW_START, DOC_SHOW_STOP, DOC_SHOWING, DOC_MUSIC, DOC_AUTO_ADVANCE, DOC_SLIDE_SIZE,
+        PAGE_TRANSITION, PAGE_TRANSITION_ID, PAGE_SOUND,
         // Eklenti ayarları ve bildirim
         SETTING, SETTING_WRITE, NOTIFY, PICK_OPEN, PICK_SAVE
     };

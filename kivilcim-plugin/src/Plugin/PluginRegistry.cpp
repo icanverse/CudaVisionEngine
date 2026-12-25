@@ -2,6 +2,7 @@
 
 #include "Platform/Resources.h"
 #include "Plugin/ContentRegistry.h"
+#include "Plugin/FeatureRegistry.h"
 #include "Plugin/UiContributionRegistry.h"
 #include "Plugin/Sha256.h"
 
@@ -61,6 +62,7 @@ void ensureCoreHandlers() {
     static std::once_flag once;
     std::call_once(once, [] {
         ContentRegistry::install();
+        FeatureRegistry::install();
         UiContributionRegistry::install();
     });
 }

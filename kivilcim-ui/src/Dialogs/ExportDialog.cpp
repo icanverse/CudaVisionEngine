@@ -6,6 +6,7 @@
 #include "Persistence/FileDialogs.h"
 #include "Plugins/PluginUi.h"
 #include "Export/ImageExporter.h"
+#include "Presentation/PresentationFeature.h"
 #include "Render/TransitionRegistry.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
@@ -217,10 +218,11 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
                                                                          : "LibreOffice Impress açar.";
         if (allPages) {
             std::snprintf(noteBuffer, sizeof(noteBuffer), "%d slaytlık sunum (slayt boyutu ilk sayfadan): %s", pageCount, reader);
+            const bool tools = PresentationFeature::available();
             // Geçişler: PowerPoint'te karşılığı olmayanlar Solma olur, eklentisi kurulu olmayanlar yazılmaz.
             int transitions = 0, replaced = 0, missing = 0;
             for (const Kdata::PageData& page : state.pages.pages) {
-                if (page.transition.id.empty()) continue;
+                if (!tools || page.transition.id.empty()) continue;
                 ++transitions;
                 const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(page.transition.id);
                 if (definition == nullptr) ++missing;
@@ -230,7 +232,13 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
                 const std::size_t used = std::strlen(noteBuffer);
                 std::snprintf(noteBuffer + used, sizeof(noteBuffer) - used, format, count);
             };
-            if (context.format == Kdata::ExportFormat::ODP) {
+            if (!tools) {
+                if (state.pages.presentation && PresentationFeature::hasData(state.pages)) {
+                    const std::size_t used = std::strlen(noteBuffer);
+                    std::snprintf(noteBuffer + used, sizeof(noteBuffer) - used,
+                                  " Sunum eklentisi kurulu olmadığı için müzik, sesler ve geçişler yazılmaz.");
+                }
+            } else if (context.format == Kdata::ExportFormat::ODP) {
                 if (transitions > 0) append(" Geçişler (%d) yalnızca PPTX'e yazılır.", transitions);
             } else {
                 if (replaced > 0) append(" PowerPoint'te karşılığı olmayan %d geçiş Solma olarak yazılır.", replaced);

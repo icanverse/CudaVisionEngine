@@ -37,6 +37,10 @@ std::string pickAndImport(const Kdata::ProjectData& project, const char* title, 
     for (const char* const* e = AudioPlayer::extensions(); *e != nullptr; ++e) extensions.push_back(std::string(".") + *e);
     const std::string chosen = FileDialogs::openFile("", title, "Ses dosyaları (WAV, MP3, FLAC)", extensions);
     if (chosen.empty()) return {};
+    return importFile(project, chosen, error);
+}
+
+std::string importFile(const Kdata::ProjectData& project, const std::string& chosen, std::string& error) {
     if (!AudioPlayer::isSupported(chosen)) {
         error = "Bu ses biçimi desteklenmiyor (WAV, MP3, FLAC).";
         return {};

@@ -7,6 +7,7 @@
 #include "Data/ToolRegistry.h"
 #include "Plugin/ContentRegistry.h"
 #include "PreferencesPanel.h"
+#include "Presentation/PresentationFeature.h"
 
 #include <algorithm>
 #include <cmath>
@@ -262,11 +263,17 @@ bool WorkspaceTopPanel::render(
             }
             ImGui::SetItemTooltip(pages.count() <= 1 ? "Belge tek görsel olarak düzenlenir; sayfa şeridi gizlenir."
                                                      : "Önce tek sayfa kalacak şekilde diğer sayfaları silin.");
-            if (ImGui::MenuItem("Sunum ayarları...")) pages.settingsOpen = true;
-            ImGui::SetItemTooltip("Slayt boyutu, arka plan müziği, sayfa sesleri, otomatik geçiş.");
-            if (ImGui::MenuItem("Gösterimi başlat", "F5")) {
-                pages.showRequested = true;
-                pages.showFromCurrent = false;
+            if (Kui::PresentationFeature::available()) {
+                if (ImGui::MenuItem("Sunum ayarları...")) pages.settingsOpen = true;
+                ImGui::SetItemTooltip("Slayt boyutu, arka plan müziği, sayfa sesleri, otomatik geçiş.");
+                if (ImGui::MenuItem("Gösterimi başlat", "F5")) {
+                    pages.showRequested = true;
+                    pages.showFromCurrent = false;
+                }
+            } else {
+                if (ImGui::MenuItem("Sunum araçlarını ekle...")) Kui::PresentationFeature::openPluginPage(*state);
+                ImGui::SetItemTooltip("Tam ekran gösterim, müzik, sayfa sesleri ve geçişler Sunum eklentisiyle gelir.\n"
+                                      "Eklentiler sayfasını açar.");
             }
         }
         Kui::PluginUi::menuItems(Kplugin::MenuSlot::FILE, true);   // eklenti katkıları

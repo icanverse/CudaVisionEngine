@@ -16,6 +16,9 @@ namespace Kui::PresentationAudio {
     // Ses dosyası seçtirir ve projenin sesler/ klasörüne kopyalar. İptal ya da hata: boş (hata iletisi error'da).
     std::string pickAndImport(const Kdata::ProjectData& project, const char* title, std::string& error);
 
+    // Verilen ses dosyasını projenin sesler/ klasörüne kopyalar; hata: boş + error.
+    std::string importFile(const Kdata::ProjectData& project, const std::string& pathUtf8, std::string& error);
+
     // Yolun yalnızca dosya adı (UTF-8).
     std::string fileName(const std::string& pathUtf8);
 

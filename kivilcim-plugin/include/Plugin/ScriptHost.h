@@ -4,6 +4,7 @@
 #include "Script/Interpreter.h"
 
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,21 +17,26 @@ namespace Kplugin {
         int documentId = -1;                                // belge değişince "acildi" olayı
         std::vector<std::pair<int, std::string>> pages;     // (sayfa kimliği, ad), sırayla
         int activePageId = -1;
+        bool showing = false;                               // tam ekran gösterim ("gosterimBasladi" / "gosterimBitti")
+        std::map<int, std::string> transitions;             // sayfa kimliği → giriş geçişi (yalnızca geçişi olanlar)
 
         bool operator==(const DocumentSnapshot&) const = default;
     };
 
     // Betiğin istediği belge değişikliği; ana iş parçacığında, kare başında uygulanır.
     struct DocumentChange {
-        enum class Kind { ADD_PAGE, GO_TO, MOVE_PAGE, RENAME_PAGE, EXPORT, NOTIFY, PICK_OPEN, PICK_SAVE };
+        enum class Kind { ADD_PAGE, GO_TO, MOVE_PAGE, RENAME_PAGE, EXPORT, NOTIFY, PICK_OPEN, PICK_SAVE,
+                          SHOW_START, SHOW_STOP, MUSIC, PAGE_SOUND, AUTO_ADVANCE, SLIDE_SIZE, TRANSITION };
         Kind kind = Kind::NOTIFY;
         std::string pluginId;
         std::string pluginName;   // bildirimlerde
-        int pageId = -1;          // MOVE_PAGE / RENAME_PAGE
-        int number = 0;           // GO_TO / MOVE_PAGE: 1'den başlayan sayfa numarası
+        int pageId = -1;          // MOVE_PAGE / RENAME_PAGE / PAGE_SOUND / TRANSITION
+        int number = 0;           // GO_TO / MOVE_PAGE / SHOW_START: 1'den başlayan sayfa numarası; SLIDE_SIZE: genişlik
+        int second = 0;           // SLIDE_SIZE: yükseklik
+        double value = 0.0;       // MUSIC / PAGE_SOUND: düzey; AUTO_ADVANCE: sn; TRANSITION: sn (<= 0: geçişinki)
         std::string text;         // ADD_PAGE: görsel (boş: boş sayfa); RENAME: ad; EXPORT: yol; NOTIFY: ileti;
-                                  // PICK_*: başlık
-        std::string extra;        // EXPORT: biçim; PICK_*: uzantılar ("png,jpg")
+                                  // PICK_*: başlık; MUSIC / PAGE_SOUND: dosya, TRANSITION: kimlik (boş: kaldır)
+        std::string extra;        // EXPORT: biçim; PICK_*: uzantılar ("png,jpg"); TRANSITION: yön (boş: korunur)
     };
 
     struct ChangeResult {

@@ -24,6 +24,7 @@
 #include "Plugin/Catalog.h"
 #include "Headless/ScriptRunner.h"
 #include "Plugin/ContentRegistry.h"
+#include "Plugin/FeatureRegistry.h"
 #include "Plugin/PluginInstaller.h"
 #include "Plugin/PluginRegistry.h"
 #include "Plugin/UiContributionRegistry.h"
@@ -141,6 +142,10 @@ int listPlugins() {
             }
         }
         std::cout << "\n";
+    }
+    std::cout << "Özellikler:\n";
+    for (const Kplugin::FeatureItem& item : Kplugin::FeatureRegistry::all()) {
+        std::cout << "  " << item.feature << " (" << Kplugin::FeatureRegistry::displayName(item.feature) << ") <- " << item.pluginId << "\n";
     }
     std::cout << "Arayüz:\n";
     for (const Kplugin::UiItem& item : Kplugin::UiContributionRegistry::all()) {

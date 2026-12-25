@@ -75,6 +75,18 @@ namespace Kscript {
         virtual bool renamePage(int pageId, const std::string& name, std::string& error) = 0;
         virtual bool exportDocument(const std::string& pathUtf8, const std::string& format, std::string& error) = 0;
 
+        // Sunum araçları; uygulamayan sunucu "kullanılamaz" der. Boş yol / kimlik kaldırır.
+        virtual bool startShow(int, std::string& error) { return noPresentation(error); }
+        virtual bool stopShow(std::string& error) { return noPresentation(error); }
+        virtual bool showing() { return false; }
+        virtual bool setMusic(const std::string&, double, std::string& error) { return noPresentation(error); }
+        virtual bool setAutoAdvance(double, std::string& error) { return noPresentation(error); }
+        virtual bool setSlideSize(int, int, std::string& error) { return noPresentation(error); }
+        // seconds <= 0: geçişin kendi süresi; direction boş: sayfanın yönü korunur.
+        virtual bool setTransition(int, const std::string&, double, const std::string&, std::string& error) { return noPresentation(error); }
+        virtual std::string transitionId(int) { return {}; }
+        virtual bool setPageSound(int, const std::string&, double, std::string& error) { return noPresentation(error); }
+
         // Eklenti ayarları: sayı ya da yazı. Yoksa false.
         virtual bool readSetting(const std::string& key, double& number, std::string& text, bool& isText) = 0;
         virtual void writeSetting(const std::string& key, double number, const std::string& text, bool isText) = 0;
@@ -82,6 +94,12 @@ namespace Kscript {
         // Kullanıcıya dosya penceresi açtırır (açma ya da kaydetme). extensions: "png,jpg" (boş: hepsi).
         // İptal: boş yazı. Seçilen dosya betiğe izinli olur.
         virtual std::string pickFile(const std::string& title, const std::string& extensions, bool save) = 0;
+
+    private:
+        static bool noPresentation(std::string& error) {
+            error = "sunum komutları burada kullanılamaz";
+            return false;
+        }
     };
 
     // Yüklü betikteki bir işleme / olaya dışarıdan verilen argüman.

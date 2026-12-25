@@ -75,6 +75,7 @@ namespace Kplugin {
     //     PARAMETRE miktar "Miktar" "Amount" 0 0 1 "%.2f"
     //   SON
     //   ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak" "Warm"
+    //   OZELLIK sunum                       # uygulamada hazır duran bir özelliği açar (FeatureRegistry)
     struct Manifest {
         int formatVersion = 0;
         std::string id;

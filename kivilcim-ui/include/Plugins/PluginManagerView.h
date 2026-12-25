@@ -25,6 +25,9 @@ namespace Kui {
         // Liste ve ayrıntı. wide: ayrıntı listenin sağında (yoksa altında).
         void render(bool wide);
 
+        // Bir sonraki çizimde bu eklentiyi gösterir: kuruluysa Kurulu listesinde seçili, değilse Keşfet'te aranmış.
+        void showPlugin(const std::string& id);
+
         [[nodiscard]] int pluginCount() const;
         // Oturumda yeniden başlatma gerektiren bir değişiklik yapıldı mı (aç/kapat, kaldırma, güncelleme).
         [[nodiscard]] bool restartNeeded() const;

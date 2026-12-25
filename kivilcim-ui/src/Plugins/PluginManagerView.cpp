@@ -4,6 +4,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/FileDialogs.h"
 #include "Plugin/ContentRegistry.h"
+#include "Plugin/FeatureRegistry.h"
 #include "Plugins/PluginIcons.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/TransitionRegistry.h"
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
 #include <system_error>
 #include <thread>
@@ -143,6 +145,21 @@ struct PluginManagerView::PackageJob {
 PluginManagerView& PluginManagerView::instance() {
     static PluginManagerView view;
     return view;
+}
+
+void PluginManagerView::showPlugin(const std::string& id) {
+    refresh();
+    for (const PluginInfo& plugin : plugins) {
+        if (plugin.manifest.id != id || plugin.removed) continue;
+        tab = 0;
+        search[0] = '\0';
+        selectedId = id;
+        selectedFolder = utf8(plugin.folder);
+        return;
+    }
+    tab = 1;
+    std::snprintf(search, sizeof(search), "%s", id.c_str());
+    if (!catalogLoaded && !catalogJob) startCatalog();
 }
 
 int PluginManagerView::pluginCount() const {
@@ -448,8 +465,20 @@ void PluginManagerView::renderDetail(const PluginInfo& plugin) {
             ImGui::BulletText("%s: %s", contentKindName(item.kind), item.nameTr.c_str());
             ++contributions;
         }
+        for (const Kplugin::FeatureItem& item : Kplugin::FeatureRegistry::all()) {
+            if (item.pluginId != manifest.id) continue;
+            ImGui::BulletText("Özellik: %s", Kplugin::FeatureRegistry::displayName(item.feature));
+            ++contributions;
+        }
     } else {
         for (const Kplugin::Contribution& contribution : manifest.contributions) {
+            if (contribution.point == "OZELLIK") {
+                const std::string feature = contribution.arguments.empty() ? std::string() : contribution.arguments[0];
+                const std::string shown = Kplugin::FeatureRegistry::displayName(feature);
+                ImGui::BulletText("Özellik: %s", (shown.empty() ? feature : shown).c_str());
+                ++contributions;
+                continue;
+            }
             const std::string name = contribution.arguments.size() > 1 ? contribution.arguments[1]
                                      : contribution.arguments.empty() ? std::string() : contribution.arguments[0];
             ImGui::BulletText("%s %s", contribution.point == "AYAR" ? "Ayar:" : contribution.point == "GECIS" ? "Sayfa geçişi:" : "İçerik:", name.c_str());

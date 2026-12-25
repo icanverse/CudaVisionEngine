@@ -102,6 +102,7 @@ namespace Kdata {
         bool settingsOpen = false;      // Sunum ayarları penceresi (kayda girmez)
         bool showRequested = false;     // gösterimi başlat (F5 / bar); MainUI karşılar
         bool showFromCurrent = false;   // showRequested: etkin sayfadan (değilse baştan)
+        int showFromIndex = -1;         // showRequested: bu sayfadan (-1: yukarıdaki kurala göre); betik ister
         bool showing = false;           // tam ekran gösterim sürüyor (paneller gizli)
         unsigned int transitionTexture = 0; // geçiş oynarken sayfa yerine çizilen kare (satır 0 alt kenar)
         bool showBlank = false;         // gösterim başlıyor, ilk sayfa henüz hazır değil: siyah ekran

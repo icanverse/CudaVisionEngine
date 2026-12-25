@@ -907,6 +907,59 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
                 if (!document->renamePage(pageId, string(0), error)) return fail(expression.nameRange, error);
                 out = target;
                 return true;
+            case CommandId::DOC_SHOW_START:
+                numberValue = 1;
+                if (given(0) && !wholeNumber(0, numberValue)) return false;
+                if (!document->startShow(numberValue, error)) return fail(expression.nameRange, error);
+                return true;
+            case CommandId::DOC_SHOW_STOP:
+                if (!document->stopShow(error)) return fail(expression.nameRange, error);
+                return true;
+            case CommandId::DOC_SHOWING:
+                out.type = ValueType::NUMBER;
+                out.number = document->showing() ? 1.0 : 0.0;
+                return true;
+            case CommandId::DOC_MUSIC:
+            case CommandId::PAGE_SOUND: {
+                std::string file = string(0);
+                if (!file.empty() && !resolve(file, false, expression.arguments[0]->range)) return false;
+                const double volume = number(1);
+                if (!(volume >= 0.0 && volume <= 1.0)) return fail(expression.arguments[1]->range, "Ses düzeyi 0 ile 1 arasında olmalı.");
+                const bool ok = command.id == CommandId::DOC_MUSIC ? document->setMusic(file, volume, error)
+                                                                   : document->setPageSound(pageId, file, volume, error);
+                if (!ok) return fail(expression.nameRange, error);
+                if (command.id == CommandId::PAGE_SOUND) out = target;
+                return true;
+            }
+            case CommandId::DOC_AUTO_ADVANCE: {
+                const double seconds = number(0);
+                if (seconds != 0.0 && !(seconds >= 1.0 && seconds <= 600.0)) {
+                    return fail(expression.arguments[0]->range, "Süre 0 (elle) ya da 1 ile 600 saniye arasında olmalı.");
+                }
+                if (!document->setAutoAdvance(seconds, error)) return fail(expression.nameRange, error);
+                return true;
+            }
+            case CommandId::DOC_SLIDE_SIZE: {
+                const double width = number(0), height = number(1);
+                const auto valid = [](double side) { return std::floor(side) == side && side >= 16.0 && side <= 8192.0; };
+                if (!valid(width)) return fail(expression.arguments[0]->range, "Genişlik 16 ile 8192 arasında tam sayı olmalı.");
+                if (!valid(height)) return fail(expression.arguments[1]->range, "Yükseklik 16 ile 8192 arasında tam sayı olmalı.");
+                if (!document->setSlideSize(static_cast<int>(width), static_cast<int>(height), error)) return fail(expression.nameRange, error);
+                return true;
+            }
+            case CommandId::PAGE_TRANSITION: {
+                const double seconds = number(1);
+                if (given(1) && !(seconds >= 0.2 && seconds <= 5.0)) {
+                    return fail(expression.arguments[1]->range, "Geçiş süresi 0.2 ile 5 saniye arasında olmalı.");
+                }
+                if (!document->setTransition(pageId, string(0), seconds, string(2), error)) return fail(expression.nameRange, error);
+                out = target;
+                return true;
+            }
+            case CommandId::PAGE_TRANSITION_ID:
+                out.type = ValueType::STRING;
+                out.text = document->transitionId(pageId);
+                return true;
             default:
                 return fail(expression.nameRange, "'" + expression.text + "' " + typeName(target.type) + " üzerinde çağrılamaz.");
         }
