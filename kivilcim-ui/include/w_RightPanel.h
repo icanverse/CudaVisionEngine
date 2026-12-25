@@ -60,6 +60,9 @@ private:
     int bgContentMode;
     float bgColor[3];
     int selectedPreset;
+    // Tuvalin basılı boyutu (inç). docWidth/docHeight her zaman pikseldir; birim yalnızca alanların gösterimidir.
+    double physicalWidth = 0.0;
+    double physicalHeight = 0.0;
 
     std::string untitledName;
     std::string projectSavePath;
@@ -100,4 +103,7 @@ private:
     void renderAdvanced();
     void applyPreset(int presetIndex);
     void updatePresetFromSize();
+    double dotsPerInch() const;
+    void updatePhysicalFromPixels();
+    void updatePixelsFromPhysical();
 };

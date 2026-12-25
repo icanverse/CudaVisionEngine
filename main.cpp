@@ -42,6 +42,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 // kivilcim-ui
 #include "MainUI.h"
+#include "Platform/FramePacer.h"
 #include "Theme/SircaTheme.h"
 
 namespace {
@@ -242,8 +243,10 @@ int main() {
 
         std::cout << "[Kivilcim] Sistem hazir.\n";
 
+        Kui::FramePacer framePacer;
+
         while (!target.shouldClose()) {
-            glfwPollEvents();
+            framePacer.wait(target.getWindow(), sircaUI.needsFullRate());
 
             const double frameTime = glfwGetTime();
             const float deltaTime = std::clamp(
@@ -259,7 +262,8 @@ int main() {
 
             // Baslangic penceresi gizliyken (calisma alani + centik) arka plan sahnesi
             // ve kivilcimlar hesaplanmaz; GPU calisma alanina kalir.
-            if (sircaUI.isStartScreenVisible()) {
+            const bool minimized = glfwGetWindowAttrib(target.getWindow(), GLFW_ICONIFIED) != 0;
+            if (sircaUI.isStartScreenVisible() && !minimized) {
                 particleSystem.update(deltaTime, animationTime);
 
                 // Tema: koyu zeminde kivilcimlar eklenerek parlar, acik zeminde carpilarak koyulasir.

@@ -19,6 +19,8 @@ add_library(kivilcim-core STATIC
         src/Platform/Resources.cpp
         include/Platform/DisplayProfile.h
         src/Platform/DisplayProfile.cpp
+        include/Platform/DisplayScale.h
+        src/Platform/DisplayScale.cpp
 )
 
 # Kullanıcıya gösterilen Türkçe metinler UTF-8 olarak derlenir (sistem kod sayfasından bağımsız).

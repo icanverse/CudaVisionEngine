@@ -234,4 +234,6 @@ public:
 
     // Başlangıç penceresi gizliyken arka plan sahnesi çizilmez.
     bool isStartScreenVisible() const { return startScreenVisible(); }
+    // Gösterim, pencere geçişi ya da eklenti betiği sürerken kare hızı düşürülmez.
+    bool needsFullRate() const;
 };

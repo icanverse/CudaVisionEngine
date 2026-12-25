@@ -67,6 +67,10 @@ private:
     std::vector<Kdata::ProjectData> projectStack;
     int projectCounter = 1;
 
+    // Proje listesi sağlam okunamadıysa: ilk kayıttan önce özgün dosyanın kopyası ayrılır.
+    bool preserveLibraryFile = false;
+    std::string libraryNotice;      // kullanıcıya gösterilen uyarı ("Tamam" ile kapanır)
+
     std::function<void(int)> onProjectOpenRequested;
     std::function<void()> onQuickOpenRequested;
     std::function<void(const std::string&)> onTemplateChosen;
@@ -99,9 +103,10 @@ private:
     void requestOpen(int projectId);
     void renderHero();
     void renderToolbar();
+    void renderLibraryNotice();
     bool renderSectionTabs();   // "Kütüphane | Eklentiler"; sekme değişirse true
     void renderGrid();
-    void renderFilter();
+    void renderFilter(float rowCenter);
     void renderTemplates();   // "Hazır şablonlar" alt başlığı ve kartları
     void renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight);
     void renderPopups();

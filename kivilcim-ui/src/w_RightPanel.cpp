@@ -40,6 +40,10 @@ constexpr float PANEL_MARGIN = 15.0f;
 constexpr float FOOTER_SPACE = 22.0f;
 constexpr float DROP_ZONE_HEIGHT = 132.0f;
 constexpr int MAX_CANVAS_SIZE = 16384;
+constexpr double CM_PER_INCH = 2.54;
+constexpr float CREATE_BUTTON_HEIGHT = 46.0f;
+constexpr float CREATE_BUTTON_GAP = 12.0f;
+constexpr float FORM_SCROLL_MARGIN = 8.0f;      // kaydırma çubuğu panelin kenar boşluğunda durur
 
 using Kui::FontRole;
 using Kui::SircaTheme;
@@ -120,6 +124,7 @@ RightPanel::RightPanel() {
     selectedPreset = 0;
 
     untitledName = "İsimsiz proje";
+    updatePhysicalFromPixels();
 }
 
 RightPanel::~RightPanel() {
@@ -179,6 +184,10 @@ std::vector<std::string> RightPanel::takeExtraImages() {
 
 void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths, float dropX, float dropY) {
     if (paths.empty()) {
+        return;
+    }
+    if (isProcessingImage.load()) {
+        showStatus("Önceki görsel hazırlanıyor, bitince yeniden bırak");
         return;
     }
 
@@ -245,8 +254,17 @@ void RightPanel::finishPendingImage() {
     if (imageLoadFailed.load()) {
         imageLoadFailed = false;
         isProcessingImage = false;
-        showStatus("Görsel okunamadı: " + fileStem(pendingImagePath));
+        const std::string failedName = fileStem(pendingImagePath);
         pendingImagePath.clear();
+        // Birlikte seçilen görsellerin ilki okunamadıysa projeyi sıradaki kurar; liste sonraki projeye taşınmaz.
+        if (!extraImages.empty()) {
+            const std::string next = extraImages.front();
+            extraImages.erase(extraImages.begin());
+            showStatus("Görsel okunamadı: " + failedName + " (sıradakiyle devam ediliyor)");
+            createFromImage(next);
+        } else {
+            showStatus("Görsel okunamadı: " + failedName);
+        }
         return;
     }
 
@@ -284,6 +302,7 @@ void RightPanel::finishPendingImage() {
 // =====================================================================
 
 void RightPanel::createBlankProject() {
+    extraImages.clear();
     Kdata::ProjectData newData = buildProjectData(resolveName(untitledName), "");
     newData.size = {docWidth, docHeight};
     newData.keepOriginalSize = false;
@@ -298,8 +317,9 @@ Kdata::ProjectData RightPanel::buildProjectData(const std::string& name, const s
     data.projectHeight = docHeight;
     data.dimMetric = dimMetric;
     data.orientation = orientation;
-    data.resolution = resolution;
-    data.resMetric = resMetric;
+    // Dışa aktarma çözünürlüğü nokta/inç bekler; piksel/cm seçimi burada çevrilir.
+    data.resolution = std::max(1, static_cast<int>(std::lround(dotsPerInch())));
+    data.resMetric = 0;
     data.bgContentMode = bgContentMode;
     data.bgColor[0] = bgColor[0];
     data.bgColor[1] = bgColor[1];
@@ -331,7 +351,26 @@ void RightPanel::applyPreset(int presetIndex) {
     docWidth = preset.width;
     docHeight = preset.height;
     resolution = preset.dpi;
+    resMetric = 0;
     orientation = docWidth >= docHeight ? 1 : 0;
+    updatePhysicalFromPixels();
+}
+
+double RightPanel::dotsPerInch() const {
+    return resMetric == 1 ? resolution * CM_PER_INCH : static_cast<double>(resolution);
+}
+
+void RightPanel::updatePhysicalFromPixels() {
+    physicalWidth = docWidth / dotsPerInch();
+    physicalHeight = docHeight / dotsPerInch();
+}
+
+void RightPanel::updatePixelsFromPhysical() {
+    const auto pixels = [this](double inches) {
+        return static_cast<int>(std::lround(std::clamp(inches * dotsPerInch(), 1.0, static_cast<double>(MAX_CANVAS_SIZE))));
+    };
+    docWidth = pixels(physicalWidth);
+    docHeight = pixels(physicalHeight);
 }
 
 void RightPanel::updatePresetFromSize() {
@@ -370,7 +409,8 @@ void RightPanel::render(float displayWidth, float displayHeight) {
 
     ImGuiWindowFlags rightPanel_flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
-                                        ImGuiWindowFlags_NoDocking;
+                                        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollbar |
+                                        ImGuiWindowFlags_NoScrollWithMouse;
 
     ImGui::Begin("Proje Hazirlik", nullptr, rightPanel_flags);
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -392,6 +432,12 @@ void RightPanel::render(float displayWidth, float displayHeight) {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.0f);
     ImGui::TextColored(pal().textMuted, "Ctrl+N");
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
+
+    // Form kendi içinde kayar; "Oluştur ve aç" altta sabittir, küçük pencerede de hep görünür.
+    const float formHeight = std::max(80.0f, ImGui::GetContentRegionAvail().y - CREATE_BUTTON_HEIGHT - CREATE_BUTTON_GAP);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, FORM_SCROLL_MARGIN);
+    ImGui::BeginChild("##NewProjectForm", ImVec2(ImGui::GetContentRegionAvail().x + FORM_SCROLL_MARGIN, formHeight),
+                      ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_AlwaysVerticalScrollbar);
 
     renderDropZone();
 
@@ -420,11 +466,11 @@ void RightPanel::render(float displayWidth, float displayHeight) {
 
     renderAdvanced();
 
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+
     // --- OLUŞTUR VE AÇ ---
-    float buttonHeight = 46.0f;
-    float currentY = ImGui::GetCursorPosY();
-    float targetY = ImGui::GetWindowHeight() - buttonHeight - 16.0f + ImGui::GetScrollY();
-    if (currentY < targetY) ImGui::SetCursorPosY(targetY);
+    ImGui::SetCursorPosY(ImGui::GetWindowHeight() - CREATE_BUTTON_HEIGHT - 16.0f);
 
     bool isDisabled = isProcessingImage.load();
     if (isDisabled) ImGui::BeginDisabled();
@@ -435,7 +481,7 @@ void RightPanel::render(float displayWidth, float displayHeight) {
     ImGui::PushStyleColor(ImGuiCol_Text, pal().onAccent);
 
     SircaTheme::pushFont(FontRole::MEDIUM);
-    const bool createClicked = ImGui::Button("Oluştur ve aç", ImVec2(-FLT_MIN, buttonHeight));
+    const bool createClicked = ImGui::Button("Oluştur ve aç", ImVec2(-FLT_MIN, CREATE_BUTTON_HEIGHT));
     SircaTheme::popFont();
 
     ImGui::PopStyleColor(4);
@@ -496,7 +542,7 @@ void RightPanel::renderDropZone() {
         centeredText(zoneMin.y + 66.0f, hovered ? col(pal().accentHover) : col(pal().text),
                      "Görseli buraya sürükle ya da tıkla");
         centeredText(zoneMin.y + 86.0f, col(pal().textMuted), "Bırakınca proje oluşur ve hemen açılır");
-        centeredText(zoneMin.y + 106.0f, col(pal().textFaint), "PNG · JPG · BMP · TGA");
+        centeredText(zoneMin.y + 106.0f, col(pal().textFaint), "PNG · JPG · TIFF · RAW · BMP · TGA");
     }
 
     if (!statusMessage.empty() && ImGui::GetTime() < statusUntil) {
@@ -541,18 +587,31 @@ void RightPanel::renderSizeFields() {
 
     const float fieldWidth = 104.0f;
     bool changed = false;
+    const bool inPixels = dimMetric == 0;
+    const double unitsPerInch = dimMetric == 2 ? CM_PER_INCH : 1.0;
+    const auto physicalField = [&](const char* id, double& inches) {
+        double shown = inches * unitsPerInch;
+        if (!ImGui::InputDouble(id, &shown, 0.0, 0.0, "%.2f")) return false;
+        inches = std::max(0.0, shown) / unitsPerInch;
+        return true;
+    };
 
     ImGui::SetNextItemWidth(fieldWidth);
-    changed |= ImGui::InputInt("##Width", &docWidth, 0, 0);
+    changed |= inPixels ? ImGui::InputInt("##Width", &docWidth, 0, 0) : physicalField("##WidthUnits", physicalWidth);
     ImGui::SameLine(0.0f, 6.0f);
     ImGui::TextColored(pal().textMuted, "×");
     ImGui::SameLine(0.0f, 6.0f);
     ImGui::SetNextItemWidth(fieldWidth);
-    changed |= ImGui::InputInt("##Height", &docHeight, 0, 0);
+    changed |= inPixels ? ImGui::InputInt("##Height", &docHeight, 0, 0) : physicalField("##HeightUnits", physicalHeight);
 
     if (changed) {
-        docWidth = std::clamp(docWidth, 1, MAX_CANVAS_SIZE);
-        docHeight = std::clamp(docHeight, 1, MAX_CANVAS_SIZE);
+        if (inPixels) {
+            docWidth = std::clamp(docWidth, 1, MAX_CANVAS_SIZE);
+            docHeight = std::clamp(docHeight, 1, MAX_CANVAS_SIZE);
+            updatePhysicalFromPixels();
+        } else {
+            updatePixelsFromPhysical();
+        }
         orientation = docWidth >= docHeight ? 1 : 0;
         updatePresetFromSize();
     }
@@ -572,6 +631,7 @@ void RightPanel::renderSizeFields() {
 
         if (ImGui::InvisibleButton("##Orientation", buttonSize) && orientation != target) {
             std::swap(docWidth, docHeight);
+            std::swap(physicalWidth, physicalHeight);
             orientation = target;
             updatePresetFromSize();
         }
@@ -588,6 +648,15 @@ void RightPanel::renderSizeFields() {
         drawList->AddRect(ImVec2(center.x - half.x, center.y - half.y), ImVec2(center.x + half.x, center.y + half.y),
                           col(pal().iconTint), 1.5f, 0, 1.5f);
         ImGui::PopID();
+    }
+
+    // Basılı ölçüde tuvalin gerçek piksel boyutu çözünürlüğe bağlıdır; birlikte gösterilir.
+    if (dimMetric != 0) {
+        const bool limited = docWidth == MAX_CANVAS_SIZE || docHeight == MAX_CANVAS_SIZE;
+        SircaTheme::pushFont(FontRole::SMALL);
+        ImGui::TextColored(limited ? pal().accent : pal().textMuted, "%d × %d piksel  ·  %d %s%s", docWidth, docHeight,
+                           resolution, resMetric == 1 ? "piksel/cm" : "piksel/inç", limited ? "  ·  en büyük boyut" : "");
+        SircaTheme::popFont();
     }
 }
 
@@ -618,17 +687,28 @@ void RightPanel::renderBackground() {
             drawList->AddCircleFilled(center, radius, IM_COL32(205, 205, 205, 255));
             drawList->AddRectFilled(ImVec2(center.x - radius * 0.7f, center.y - radius * 0.7f), center, IM_COL32(150, 150, 150, 255));
             drawList->AddRectFilled(center, ImVec2(center.x + radius * 0.7f, center.y + radius * 0.7f), IM_COL32(150, 150, 150, 255));
+        } else if (mode == 3) {
+            // Özel: renk çarkı (beyazla karışmaz); seçiliyken ortasında seçilen renk durur.
+            constexpr int SEGMENTS = 36;
+            constexpr float TWO_PI = 6.2831853f;
+            for (int i = 0; i < SEGMENTS; ++i) {
+                const float from = TWO_PI * static_cast<float>(i) / SEGMENTS;
+                const float to = TWO_PI * (static_cast<float>(i) + 1.05f) / SEGMENTS;
+                float r = 0.0f, g = 0.0f, b = 0.0f;
+                ImGui::ColorConvertHSVtoRGB(static_cast<float>(i) / SEGMENTS, 0.75f, 0.95f, r, g, b);
+                drawList->AddTriangleFilled(center,
+                                            ImVec2(center.x + std::cos(from) * radius, center.y + std::sin(from) * radius),
+                                            ImVec2(center.x + std::cos(to) * radius, center.y + std::sin(to) * radius),
+                                            col(ImVec4(r, g, b, 1.0f)));
+            }
+            if (bgContentMode == 3) {
+                drawList->AddCircleFilled(center, radius * 0.62f, col(ImVec4(bgColor[0], bgColor[1], bgColor[2], 1.0f)));
+                drawList->AddCircle(center, radius * 0.62f, col(pal().borderStrong), 0, 1.0f);
+            }
         } else {
-            const ImVec4 color = mode == 0 ? ImVec4(1, 1, 1, 1)
-                               : mode == 1 ? ImVec4(0, 0, 0, 1)
-                               : ImVec4(bgColor[0], bgColor[1], bgColor[2], 1.0f);
+            const ImVec4 color = mode == 0 ? ImVec4(1, 1, 1, 1) : ImVec4(0, 0, 0, 1);
             drawList->AddCircleFilled(center, radius, ImGui::GetColorU32(color));
             drawList->AddCircle(center, radius, col(pal().borderStrong), 0, 1.0f);
-        }
-
-        if (mode == 3) {
-            ToolboxUI::drawIcon(drawList, Icon::Add, ImVec2(center.x - 6.0f, center.y - 6.0f),
-                                ImVec2(center.x + 6.0f, center.y + 6.0f), IM_COL32(255, 255, 255, 200));
         }
 
         if (bgContentMode == mode) {
@@ -666,11 +746,20 @@ void RightPanel::renderAdvanced() {
 
         ImGui::TextColored(pal().textMuted, "Çözünürlük");
         ImGui::SetNextItemWidth(104.0f);
-        ImGui::InputInt("##Res", &resolution, 0, 0);
+        bool resolutionChanged = ImGui::InputInt("##Res", &resolution, 0, 0);
         resolution = std::clamp(resolution, 1, 2400);
         ImGui::SameLine();
         const char* resMetrics[] = { "piksel/inç", "piksel/cm" };
         ImGui::SetNextItemWidth(130.0f);
-        ImGui::Combo("##ResMetric", &resMetric, resMetrics, IM_ARRAYSIZE(resMetrics));
+        resolutionChanged |= ImGui::Combo("##ResMetric", &resMetric, resMetrics, IM_ARRAYSIZE(resMetrics));
+        // Birim piksel ise piksel boyutu, inç / cm ise basılı boyut sabit kalır.
+        if (resolutionChanged) {
+            if (dimMetric == 0) {
+                updatePhysicalFromPixels();
+            } else {
+                updatePixelsFromPhysical();
+                updatePresetFromSize();
+            }
+        }
     }
 }

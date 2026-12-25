@@ -1,6 +1,9 @@
 #include "GlfwInteropTarget.h"
 
+#include "Platform/DisplayScale.h"
+
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 // Layers'ta PBO kullanmak için gerekli OpenGL C++ Köprüleri (Sıfır Bağımlılık)
@@ -23,7 +26,10 @@ GlfwInteropTarget::GlfwInteropTarget(int w, int h, int c, const std::string& tit
 
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // önce ortalanır, sonra gösterilir (sol üstte yanıp sönmez)
-    window = glfwCreateWindow(width, height, title.c_str(), NULL, NULL);
+    // Pencere ekran ölçeğiyle büyür (%125'te aynı içerik aynı düzenle sığar); sahne tamponu sabit boyuttadır.
+    const float scale = Kcore::DisplayScale::of(nullptr);
+    window = glfwCreateWindow(static_cast<int>(std::lround(width * scale)), static_cast<int>(std::lround(height * scale)),
+                              title.c_str(), NULL, NULL);
     if (!window) exit(1);
     centerOnPrimaryMonitor();
     glfwShowWindow(window);
@@ -72,6 +78,7 @@ void GlfwInteropTarget::centerOnPrimaryMonitor() {
 }
 
 GlfwInteropTarget::~GlfwInteropTarget() {
+    if (sceneTexture != 0) glDeleteTextures(1, &sceneTexture);
     cudaGraphicsUnregisterResource(cuda_pbo_resource);
     glfwDestroyWindow(window);
     glfwTerminate();
@@ -101,18 +108,50 @@ void GlfwInteropTarget::unmapAndRender() {
     // CUDA'ya "İşim bitti, kilidi aç" de
     cudaGraphicsUnmapResources(1, &cuda_pbo_resource, 0);
 
-    // Çizim Hazırlığı (Daha önce yaptığımız Ters Takla işlemi dahil)
+    int targetWidth = 0;
+    int targetHeight = 0;
+    glfwGetFramebufferSize(window, &targetWidth, &targetHeight);
+    if (targetWidth <= 0 || targetHeight <= 0) return;
+
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+    glViewport(0, 0, targetWidth, targetHeight);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
     glClear(GL_COLOR_BUFFER_BIT);
-    glRasterPos2f(-1.0f, 1.0f);
-    glPixelZoom(1.0f, -1.0f);
 
-    // OpenGL'e "Pikselleri RAM'den değil, şu PBO havuzundan oku" diyoruz
+    // Sahne PBO'dan (VRAM) dokuya alınır; pencere hangi boyutta olursa olsun tamamı kaplanır.
+    const bool firstFrame = sceneTexture == 0;
+    if (firstFrame) glGenTextures(1, &sceneTexture);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, sceneTexture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    if (firstFrame) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+    }
     glBindBufferExt(GL_PIXEL_UNPACK_BUFFER, pbo);
-
-    // DİKKAT: En sondaki 0 (veya nullptr) CPU'da veri yok, VRAM'i kullan demek!
-    glDrawPixels(width, height, GL_RGB, GL_UNSIGNED_BYTE, 0);
-
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
     glBindBufferExt(GL_PIXEL_UNPACK_BUFFER, 0);
+
+    // En / boy oranı korunur: taşan kenar kırpılır. İlk satır üsttedir.
+    const float sceneAspect = static_cast<float>(width) / static_cast<float>(height);
+    const float targetAspect = static_cast<float>(targetWidth) / static_cast<float>(targetHeight);
+    const float u = targetAspect < sceneAspect ? 0.5f * targetAspect / sceneAspect : 0.5f;
+    const float v = targetAspect > sceneAspect ? 0.5f * sceneAspect / targetAspect : 0.5f;
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.5f - u, 0.5f - v); glVertex2f(-1.0f, 1.0f);
+    glTexCoord2f(0.5f + u, 0.5f - v); glVertex2f(1.0f, 1.0f);
+    glTexCoord2f(0.5f + u, 0.5f + v); glVertex2f(1.0f, -1.0f);
+    glTexCoord2f(0.5f - u, 0.5f + v); glVertex2f(-1.0f, -1.0f);
+    glEnd();
+    glPopClientAttrib();
+    glPopAttrib();
 
     // Çifte Yansıtmayı (Double Buffering) iptal ettik, main.cpp hallediyor.
 }

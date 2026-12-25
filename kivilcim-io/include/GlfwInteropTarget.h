@@ -20,6 +20,8 @@ private:
     int height = 0;
     int channels = 0;
 
+    unsigned int sceneTexture = 0;   // sahne pencereye bununla, yumuşak ölçeklenerek yayılır
+
     void centerOnPrimaryMonitor();
 
 public:

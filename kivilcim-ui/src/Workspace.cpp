@@ -2,10 +2,12 @@
 
 #include "imgui.h"
 #include "Layers/ToolboxIconButton.h"
+#include "Platform/UiScale.h"
 #include "Theme/SircaTheme.h"
 #include "Presentation/PresentationShow.h"
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <string>
@@ -20,8 +22,8 @@ namespace {
         glfwGetWindowPos(workspaceWindow, &windowScreenX, &windowScreenY);
 
         const ImVec2 actualWindowPosition(
-            static_cast<float>(windowScreenX),
-            static_cast<float>(windowScreenY)
+            Kui::UiScale::toLogical(windowScreenX),
+            Kui::UiScale::toLogical(windowScreenY)
         );
 
         workspaceViewport->Pos = actualWindowPosition;
@@ -33,9 +35,23 @@ namespace {
     // pencerede içerik ~1366x768'de kalıp çevresi siyah görünüyordu). Boyut GLFW'den alınır.
     void synchronizeWorkspaceSize(GLFWwindow* workspaceWindow, ImGuiViewport* workspaceViewport, int width, int height) {
         if (workspaceWindow == nullptr || workspaceViewport == nullptr || width <= 0 || height <= 0) return;
-        const ImVec2 size(static_cast<float>(width), static_cast<float>(height));
+        const ImVec2 size(Kui::UiScale::toLogical(width), Kui::UiScale::toLogical(height));
         workspaceViewport->Size = size;
         ImGui::SetWindowSize(size, ImGuiCond_Always);
+    }
+
+    // Açılış dikdörtgeni ekranın kullanılabilir alanına sığdırılır (büyük ölçekte ekran, mantıksal birimle küçüktür).
+    void fitToScreen(ImVec2& position, ImVec2& size) {
+        constexpr float SCREEN_MARGIN = 16.0f;
+        for (const ImGuiPlatformMonitor& monitor : ImGui::GetPlatformIO().Monitors) {
+            const ImVec2 end(monitor.MainPos.x + monitor.MainSize.x, monitor.MainPos.y + monitor.MainSize.y);
+            if (position.x < monitor.MainPos.x || position.y < monitor.MainPos.y || position.x >= end.x || position.y >= end.y) continue;
+            size.x = std::min(size.x, monitor.WorkSize.x - 2.0f * SCREEN_MARGIN);
+            size.y = std::min(size.y, monitor.WorkSize.y - 2.0f * SCREEN_MARGIN);
+            position.x = std::min(position.x, monitor.WorkPos.x + monitor.WorkSize.x - SCREEN_MARGIN - size.x);
+            position.y = std::min(position.y, monitor.WorkPos.y + monitor.WorkSize.y - SCREEN_MARGIN - size.y);
+            return;
+        }
     }
 
 } // namespace
@@ -56,8 +72,11 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
     windowClass.ViewportFlagsOverrideClear = ImGuiViewportFlags_NoRendererClear;
 
     ImGui::SetNextWindowClass(&windowClass);
-    ImGui::SetNextWindowPos(ImVec2(100.0f, 100.0f), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSize(ImVec2(displayWidth * 1.24f, displayHeight * 1.24f), ImGuiCond_Appearing);
+    ImVec2 openPosition(100.0f, 100.0f);
+    ImVec2 openSize(displayWidth * 1.24f, displayHeight * 1.24f);
+    fitToScreen(openPosition, openSize);
+    ImGui::SetNextWindowPos(openPosition, ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(openSize, ImGuiCond_Appearing);
 
     const ImGuiWindowFlags workspaceFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse;
 
@@ -87,8 +106,10 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
             glfwGetWindowSize(workspaceWindow, &glfwWidth, &glfwHeight);
             const ImVec2 imguiSize = ImGui::GetWindowSize();
             const bool platformChanged = glfwWidth != lastPlatformWidth || glfwHeight != lastPlatformHeight;
-            const bool differs = std::abs(imguiSize.x - static_cast<float>(glfwWidth)) > 0.5f ||
-                                 std::abs(imguiSize.y - static_cast<float>(glfwHeight)) > 0.5f;
+            // ImGui boyutu tam sayıya keser; kesirli ekran ölçeğinde bir birime kadar fark olağandır.
+            const float tolerance = Kui::UiScale::value() > 1.0f ? 1.01f : 0.5f;
+            const bool differs = std::abs(imguiSize.x - Kui::UiScale::toLogical(glfwWidth)) > tolerance ||
+                                 std::abs(imguiSize.y - Kui::UiScale::toLogical(glfwHeight)) > tolerance;
             if (state->pages.showing) sizeSyncFrames = 4;
             if (((platformChanged && lastPlatformWidth > 0) || sizeSyncFrames > 0) && differs) {
                 synchronizeWorkspaceSize(workspaceWindow, workspaceViewport, glfwWidth, glfwHeight);

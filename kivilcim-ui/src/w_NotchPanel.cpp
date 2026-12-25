@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "AssetsManager/IconManager.h"
 #include "Layers/ToolboxIconButton.h"
+#include "Platform/UiScale.h"
 #include "Theme/SircaTheme.h"
 #include "Dialogs/DialogFrame.h"
 
@@ -139,6 +140,23 @@ std::string fitText(const std::string& text, float maxWidth) {
         if (ImGui::CalcTextSize(candidate.c_str()).x <= maxWidth) return candidate;
     }
     return "…";
+}
+
+// 0 → 1 yumuşak geçiş (uçlarda eğim sıfır).
+float smoothRamp(float from, float to, float value) {
+    const float t = std::clamp((value - from) / (to - from), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// firstVertex'ten sonra çizilen her şeyin (yazı, simge, düğme) saydamlığını birlikte ölçekler.
+void fadeVertices(ImDrawList* drawList, int firstVertex, float alpha) {
+    if (alpha >= 1.0f) return;
+    for (int i = firstVertex; i < drawList->VtxBuffer.Size; ++i) {
+        ImU32& color = drawList->VtxBuffer[i].col;
+        const float current = static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF);
+        const ImU32 faded = static_cast<ImU32>(current * alpha + 0.5f);
+        color = (color & ~IM_COL32_A_MASK) | (faded << IM_COL32_A_SHIFT);
+    }
 }
 
 float easeOutCubic(float t) {
@@ -326,10 +344,15 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
         }
 
         // Likit cam: üst kenar ekrana yapışık (üst köşeler ekranın dışında), alt köşeler yuvarlak.
-        if (bar > 0.01f) {
-            Kui::DialogFrame::drawBackdrop(drawList, ImVec2(windowMin.x, windowMin.y - CORNER_RADIUS), windowMax,
-                                           CORNER_RADIUS * bar,
-                                           (transparent ? GLASS_OPACITY + (GLASS_OPACITY_EXPANDED - GLASS_OPACITY) * expandProgress : 1.0f) * appear,
+        // Kapanırken cam üst kenara çekilir ve ışık şeridine varmadan tümüyle söner: pencere (ışığın üzerine gelme
+        // alanı) kadar küçülüp orada kalırsa ışığın arkasında yarı saydam bir dikdörtgen görünür.
+        const float glassFade = transparent ? smoothRamp(0.12f, 0.80f, bar) : 1.0f;
+        if (bar > 0.01f && glassFade > 0.004f) {
+            const float glassBottom = transparent ? std::min(windowMax.y, windowMin.y + notchHeight * bar) : windowMax.y;
+            Kui::DialogFrame::drawBackdrop(drawList, ImVec2(windowMin.x, windowMin.y - CORNER_RADIUS),
+                                           ImVec2(windowMax.x, glassBottom),
+                                           transparent ? CORNER_RADIUS : CORNER_RADIUS * bar,
+                                           (transparent ? GLASS_OPACITY + (GLASS_OPACITY_EXPANDED - GLASS_OPACITY) * expandProgress : 1.0f) * appear * glassFade,
                                            ImDrawFlags_RoundCornersBottom);
         }
 
@@ -355,6 +378,9 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
         }
 
         // ------------------------------------------------ bar satırı
+        // İçerik eşikte bir anda belirip kaybolmaz; camla birlikte açılır ve söner.
+        const int contentFirstVertex = drawList->VtxBuffer.Size;
+        const float contentAlpha = smoothRamp(0.85f, 0.99f, bar) * appear;
         float cursorX = windowMin.x + 20.0f;
         const float barCenterY = windowMin.y + BAR_HEIGHT * 0.5f;
 
@@ -474,6 +500,7 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
 
             drawList->PopClipRect();
         }
+        fadeVertices(drawList, contentFirstVertex, contentAlpha);
 
         isHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         if (!transparent) applyWindowShape(ImGui::GetWindowViewport(), static_cast<int>(size.x), static_cast<int>(size.y));
@@ -520,9 +547,11 @@ void NotchPanel::applyWindowShape(ImGuiViewport* viewport, int width, int height
 #ifdef _WIN32
     // İşletim sistemi penceresi dikdörtgendir; alt köşeleri yuvarlak bölgeyle kırpılır.
     if (viewport == nullptr || viewport->PlatformHandleRaw == nullptr) return;
+    width = Kui::UiScale::toPixels(static_cast<float>(width));      // bölge gerçek pikselle verilir
+    height = Kui::UiScale::toPixels(static_cast<float>(height));
     if (viewport->PlatformHandleRaw == shapedWindow && width == shapedWidth && height == shapedHeight) return;
 
-    const int diameter = static_cast<int>(CORNER_RADIUS * 2.0f);
+    const int diameter = Kui::UiScale::toPixels(CORNER_RADIUS * 2.0f);
     HRGN region = CreateRoundRectRgn(0, -diameter, width + 1, height + 1, diameter, diameter);
     if (region != nullptr && SetWindowRgn(static_cast<HWND>(viewport->PlatformHandleRaw), region, TRUE) == 0) {
         DeleteObject(region);   // başarısızsa bölge bize kalır

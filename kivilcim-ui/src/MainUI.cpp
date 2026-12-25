@@ -28,6 +28,7 @@
 #include "Render/ColorProfile.h"
 #include "Render/TransitionRegistry.h"
 #include "Platform/DisplayProfile.h"
+#include "Platform/UiScale.h"
 #include "Dialogs/DialogFrame.h"
 #include "Plugin/ScriptHost.h"
 #include "Plugins/PluginUi.h"
@@ -46,6 +47,7 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     ImGui_ImplGlfw_InitForOpenGL(windowHandle, true);
     ImGui_ImplOpenGL3_Init("#version 130");
+    Kui::UiScale::install(windowHandle);   // arayüz ekran ölçeğiyle büyür
 
     // Calisma alani penceresi ilk gosterilirken gorunmez acilsin (sonra belirir).
     ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
@@ -305,8 +307,8 @@ void MainUI::showStartScreen() {
         // Gizli pencere centigin yerinde, gorunmez halde acilir; oradan buyur.
         const ImVec4 notch = NotchPanel::restingRect(workspaceUI.getViewportId());
         glfwSetWindowOpacity(windowHandle, 0.0f);
-        glfwSetWindowPos(windowHandle, static_cast<int>(notch.x), static_cast<int>(notch.y));
-        glfwSetWindowSize(windowHandle, static_cast<int>(notch.z), static_cast<int>(notch.w));
+        glfwSetWindowPos(windowHandle, Kui::UiScale::toPixels(notch.x), Kui::UiScale::toPixels(notch.y));
+        glfwSetWindowSize(windowHandle, Kui::UiScale::toPixels(notch.z), Kui::UiScale::toPixels(notch.w));
         glfwShowWindow(windowHandle);
         startScreenMorph = 1.0f;
     }
@@ -365,7 +367,9 @@ void MainUI::updateStartScreenTransition(float deltaTime) {
         startScreenMorph + (startScreenPhase == StartScreenPhase::COLLAPSING ? step : -step), 0.0f, 1.0f
     );
 
-    const ImVec4 notch = NotchPanel::restingRect(workspaceUI.getViewportId());
+    const ImVec4 logicalNotch = NotchPanel::restingRect(workspaceUI.getViewportId());
+    const float scale = Kui::UiScale::value();
+    const ImVec4 notch(logicalNotch.x * scale, logicalNotch.y * scale, logicalNotch.z * scale, logicalNotch.w * scale);
     const float eased = easeInOutCubic(startScreenMorph);
     const auto mix = [eased](float from, float to) {
         return static_cast<int>(std::lround(from + (to - from) * eased));
@@ -473,6 +477,11 @@ void MainUI::updateDisplayProfile() {
         adjustmentPipeline.setDisplayProfile(&displayProfile);
         std::cout << "[Renk] Önizleme ekran profiline çevriliyor: " << displayProfile.name << " (" << profilePath << ")\n";
     }
+}
+
+bool MainUI::needsFullRate() const {
+    return presentationShow.active() || (startScreenVisible() && !startScreenSettled()) || workspaceClosing ||
+           workspaceFade < 1.0f || !Kplugin::ScriptHost::idle();
 }
 
 GLFWwindow* MainUI::workspaceWindow() const {
@@ -886,10 +895,10 @@ void MainUI::onFilesDropped(GLFWwindow* window, int count, const char** paths) {
     glfwGetCursorPos(window, &cursorX, &cursorY);
     glfwGetWindowPos(window, &windowX, &windowY);
 
-    pendingDrop.localX = static_cast<float>(cursorX);
-    pendingDrop.localY = static_cast<float>(cursorY);
-    pendingDrop.screenX = static_cast<float>(windowX + cursorX);
-    pendingDrop.screenY = static_cast<float>(windowY + cursorY);
+    pendingDrop.localX = Kui::UiScale::toLogical(cursorX);
+    pendingDrop.localY = Kui::UiScale::toLogical(cursorY);
+    pendingDrop.screenX = Kui::UiScale::toLogical(windowX + cursorX);
+    pendingDrop.screenY = Kui::UiScale::toLogical(windowY + cursorY);
     hasPendingDrop = true;
 }
 
@@ -1027,6 +1036,8 @@ void MainUI::processStartScreenInput() {
 void MainUI::newFrame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
+    GLFWwindow* workspace = startScreenVisible() ? nullptr : workspaceWindow();
+    Kui::UiScale::beginFrame(workspace != nullptr ? workspace : windowHandle);
     ImGui::NewFrame();
 }
 

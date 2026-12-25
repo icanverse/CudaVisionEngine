@@ -189,9 +189,14 @@ namespace Kivilcim {
         // ==========================================
         // 2. LİBRARY (KÜTÜPHANE) YÖNETİMİ
         // ==========================================
-        static void saveLibrary(const std::string& expectedExtension, const std::string& filepath, const std::vector<Kdata::ProjectData>& projects) {
-            if (!checkFileExtension(expectedExtension, filepath)) return;
-            std::ofstream file = writeFile(filepath);
+        // Önce geçici dosyaya yazılır, tamamlanınca asıl dosyanın yerine geçer: yarıda kalan kayıt listeyi bozmaz.
+        // keepBackup: yerine geçmeden önce diskteki sağlam liste "<dosya>.yedek" olarak saklanır.
+        static bool saveLibrary(const std::string& expectedExtension, const std::string& filepath,
+                                const std::vector<Kdata::ProjectData>& projects, bool keepBackup = true) {
+            if (!checkFileExtension(expectedExtension, filepath)) return false;
+            const std::string temporary = filepath + ".tmp";
+            std::ofstream file = writeFile(temporary);
+            if (!file.is_open()) return false;
 
             file << "### .kvlcm-project-library ###\n## ~bu dosyayı manuel düzenlemeyiniz ##\n\n";
 
@@ -225,16 +230,44 @@ namespace Kivilcim {
                 file << "DEPENDENCY_PATH ~" << (project.kvlcmDir.empty() ? "NONE" : project.kvlcmDir) << "\n";
                 file << "PROJECT_END\n\n";
             }
+            file.flush();
+            const bool written = file.good();
+            file.close();
+            if (!written) return false;
+
+            std::error_code error;
+            if (keepBackup && std::filesystem::exists(toPath(filepath), error)) {
+                std::filesystem::copy_file(toPath(filepath), toPath(libraryBackup(filepath)),
+                                           std::filesystem::copy_options::overwrite_existing, error);
+            }
+            error.clear();
+            std::filesystem::rename(toPath(temporary), toPath(filepath), error);
+            if (error) return false;
             std::cout << "[KvlcmProjectParser] " << projects.size() << " proje library diske kaydedildi.\n";
+            return true;
         }
 
+        static std::string libraryBackup(const std::string& filepath) { return filepath + ".yedek"; }
+
+        // MISSING: dosya yok (ilk açılış). UNREADABLE: var ama açılamadı. DAMAGED: okunabilen projeler döner ama
+        // dosya yarım ya da içinde geçersiz değer var.
+        enum class LibraryState { OK, MISSING, UNREADABLE, DAMAGED };
+
         // KÜTÜPHANEYİ OKUMA FONKSİYONU
-        static std::vector<Kdata::ProjectData> loadLibrary(const std::string& filepath) {
+        static std::vector<Kdata::ProjectData> loadLibrary(const std::string& filepath, LibraryState* state = nullptr) {
             std::vector<Kdata::ProjectData> loadedProjects;
+            const auto report = [state](LibraryState value) { if (state != nullptr) *state = value; };
             std::ifstream file = readFile(filepath);
-            if (!file.is_open()) return loadedProjects;
+            if (!file.is_open()) {
+                std::error_code error;
+                const bool exists = std::filesystem::exists(toPath(filepath), error);
+                report(exists || error ? LibraryState::UNREADABLE : LibraryState::MISSING);
+                return loadedProjects;
+            }
 
             std::string line;
+            bool damaged = false;
+            bool hasHeader = false;
             bool inProject = false;
             // Eski kayitlarda arka plan modu da "res: " anahtariyla yaziliyordu;
             // BACKGROUND blogunun icindeki "res: " arka plan modu olarak okunur.
@@ -243,9 +276,11 @@ namespace Kivilcim {
 
             while (std::getline(file, line)) {
                 trimLine(line);
+                if (line.find("### .kvlcm-project-library") == 0) hasHeader = true;
                 if (line.empty() || line[0] == '#') continue;
 
                 if (line == "PROJECT_BEGIN") {
+                    if (inProject) damaged = true;
                     inProject = true;
                     inBackground = false;
                     temp = Kdata::ProjectData(0, "", "");
@@ -257,7 +292,8 @@ namespace Kivilcim {
                     continue;
                 }
 
-                if (inProject) {
+                // Tek bir bozuk değer programın açılmasını engellemez: o alan varsayılanda kalır.
+                if (inProject) try {
                     if (line.find("BACKGROUND") == 0) inBackground = true;
                     else if (line.find("ID: ") == 0) temp.id = std::stoi(line.substr(4));
                     else if (line.find("IS_TRASHED: ") == 0) temp.isTrashed = (line.substr(12) == "1");
@@ -292,8 +328,13 @@ namespace Kivilcim {
                         std::string path = line.substr(17);
                         temp.kvlcmDir = (path == "NONE") ? "" : path;
                     }
+                } catch (const std::exception&) {
+                    damaged = true;
                 }
             }
+            if (inProject) damaged = true;                                // son proje yarım kalmış
+            if (!hasHeader && loadedProjects.empty()) damaged = true;     // boş ya da başka içerikli dosya
+            report(file.bad() ? LibraryState::UNREADABLE : damaged ? LibraryState::DAMAGED : LibraryState::OK);
             return loadedProjects;
         }
 

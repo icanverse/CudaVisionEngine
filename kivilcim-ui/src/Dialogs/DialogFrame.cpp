@@ -45,7 +45,9 @@ void drawBackdrop(ImDrawList* drawList, const ImVec2& min, const ImVec2& max, fl
     // Örtü: shader hissedilir ama metnin kontrastını yutmaz.
     const float scrim = SircaTheme::mode() == Kdata::UITheme::LIGHT ? 0.90f : 0.86f;
     drawList->AddRectFilled(min, max, SircaTheme::u32(SircaTheme::withAlpha(palette.shaderScrim, scrim * opacity)), rounding, corners);
-    drawList->AddRect(min, max, SircaTheme::u32(palette.panelOutline), rounding, corners, 1.0f);
+    // Çizgi de zeminle birlikte solar; yoksa saydamlaşan zeminden geriye boş bir çerçeve kalır.
+    drawList->AddRect(min, max, SircaTheme::u32(SircaTheme::withAlpha(palette.panelOutline, palette.panelOutline.w * opacity)),
+                      rounding, corners, 1.0f);
 }
 
 void releaseBackdrop() {

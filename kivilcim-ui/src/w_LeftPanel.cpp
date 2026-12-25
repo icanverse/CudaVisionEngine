@@ -3,6 +3,7 @@
 #include "Dialogs/DialogFrame.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cctype>
 #include <cstdint>
@@ -11,6 +12,9 @@
 #include <ctime>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
+#include <thread>
+#include <utility>
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -106,11 +110,47 @@ std::string sizeLabel(const Kdata::ProjectData& project) {
     return std::to_string(width) + "×" + std::to_string(height);
 }
 
-std::string toLowerAscii(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return text;
+// Arama anahtarı: büyük/küçük harf ve Türkçe harf farkı gözetmez ("istanbul", "ISTANBUL" → "İstanbul").
+std::string searchKey(const std::string& text) {
+    static const std::pair<const char*, char> FOLDS[] = {
+        {"İ", 'i'}, {"ı", 'i'}, {"Ş", 's'}, {"ş", 's'}, {"Ğ", 'g'}, {"ğ", 'g'}, {"Ü", 'u'}, {"ü", 'u'},
+        {"Ö", 'o'}, {"ö", 'o'}, {"Ç", 'c'}, {"ç", 'c'}, {"Â", 'a'}, {"â", 'a'}, {"Î", 'i'}, {"î", 'i'},
+        {"Û", 'u'}, {"û", 'u'},
+    };
+    std::string key;
+    key.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        const auto fold = std::find_if(std::begin(FOLDS), std::end(FOLDS), [&](const auto& entry) {
+            return text.compare(i, 2, entry.first) == 0;   // hepsi UTF-8'de iki bayt
+        });
+        if (fold != std::end(FOLDS)) {
+            key += fold->second;
+            i += 2;
+        } else {
+            const unsigned char c = static_cast<unsigned char>(text[i++]);
+            key += c < 0x80 ? static_cast<char>(std::tolower(c)) : static_cast<char>(c);
+        }
+    }
+    return key;
+}
+
+// Ada göre sıralama Türkçe alfabeyle (c < ç, ı < i); sayılar değerine göre ("Proje 2" < "Proje 10").
+bool nameBefore(const std::string& left, const std::string& right) {
+#ifdef _WIN32
+    const std::wstring a = Kui::FileDialogs::fromUtf8(left).wstring();
+    const std::wstring b = Kui::FileDialogs::fromUtf8(right).wstring();
+    const int order = CompareStringEx(L"tr-TR", LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, a.c_str(),
+                                      static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()),
+                                      nullptr, nullptr, 0);
+    if (order != 0) return order == CSTR_LESS_THAN;
+#endif
+    return searchKey(left) < searchKey(right);
+}
+
+// Araç satırındaki öğeleri yüksekliklerinden bağımsız olarak aynı orta çizgiye yerleştirir.
+void placeOnRow(float centerY, float height) {
+    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, centerY - height * 0.5f));
+    ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
 }
 
 // Metin verilen genisligi asarsa sonunu "..." ile keser.
@@ -248,6 +288,7 @@ void LeftPanel::render(float displayWidth, float displayHeight) {
     ImGui::Begin("##WelcomeLibrary", nullptr, flags);
 
     renderHero();
+    renderLibraryNotice();
     ImGui::Dummy(ImVec2(0.0f, 14.0f));
     renderToolbar();
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
@@ -368,10 +409,12 @@ bool LeftPanel::renderSectionTabs() {
 void LeftPanel::renderToolbar() {
     const int libraryCount = static_cast<int>(projectStack.size()) - trashCount();
 
+    const float rowTop = ImGui::GetCursorScreenPos().y;
     renderSectionTabs();
+    const float rowCenter = rowTop + SircaTheme::fontSize(FontRole::TITLE) * 0.5f + 1.0f;
     ImGui::SameLine(0.0f, 12.0f);
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
     if (showPlugins) {
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
         Kui::PluginManagerView& plugins = Kui::PluginManagerView::instance();
         ImGui::TextColored(pal().textMuted, "%d eklenti", plugins.pluginCount());
         ImGui::SameLine(0.0f, 24.0f);
@@ -379,11 +422,16 @@ void LeftPanel::renderToolbar() {
         plugins.renderActions();
         return;
     }
-    ImGui::TextColored(pal().textMuted, "%d proje", showTrash ? trashCount() : libraryCount);
+    // Dar pencerede (ör. %150 ölçekli 1920×1080 ekran) proje sayısı yerini arama kutusuna bırakır.
+    constexpr float COUNT_MIN_WIDTH = 840.0f;
+    const bool showCount = showTrash || ImGui::GetWindowWidth() >= COUNT_MIN_WIDTH;
+    if (showCount) {
+        placeOnRow(rowCenter, ImGui::GetTextLineHeight());
+        ImGui::TextColored(pal().textMuted, "%d proje", showTrash ? trashCount() : libraryCount);
+    }
     if (!showTrash) {
-        ImGui::SameLine(0.0f, 16.0f);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 4.0f);
-        renderFilter();
+        if (showCount) ImGui::SameLine(0.0f, 16.0f);
+        renderFilter(rowCenter);
     }
 
     // Sag tarafa yaslanan kontroller
@@ -398,12 +446,14 @@ void LeftPanel::renderToolbar() {
     const float searchWidth = std::clamp(available - fixedWidth - 12.0f, 90.0f, 220.0f);
     const float controlsWidth = searchWidth + fixedWidth;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, available - controlsWidth));
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2.0f);
+    const float iconButtonHeight = ACTION_ICON_SIZE + ImGui::GetStyle().FramePadding.y * 2.0f;
 
+    placeOnRow(rowCenter, ImGui::GetFrameHeight());
     ImGui::SetNextItemWidth(searchWidth);
     ImGui::InputTextWithHint("##LibrarySearch", "Projelerde ara", searchBuffer, IM_ARRAYSIZE(searchBuffer));
 
     ImGui::SameLine(0.0f, spacing);
+    placeOnRow(rowCenter, ImGui::GetFrameHeight());
     ImGui::SetNextItemWidth(sortWidth);
     int sortIndex = static_cast<int>(sortMode);
     if (ImGui::Combo("##LibrarySort", &sortIndex, SORT_LABELS, IM_ARRAYSIZE(SORT_LABELS))) {
@@ -411,6 +461,7 @@ void LeftPanel::renderToolbar() {
     }
 
     ImGui::SameLine(0.0f, spacing);
+    placeOnRow(rowCenter, iconButtonHeight);
     if (ToolboxUI::iconButton("##FavFilter", Icon::Star, ImVec2(ACTION_ICON_SIZE, ACTION_ICON_SIZE),
                               showFavoritesOnly ? pal().accent : pal().iconTint)) {
         showFavoritesOnly = !showFavoritesOnly;
@@ -418,6 +469,7 @@ void LeftPanel::renderToolbar() {
     ImGui::SetItemTooltip(showFavoritesOnly ? "Tüm projeleri göster" : "Yalnızca favoriler");
 
     ImGui::SameLine(0.0f, spacing);
+    placeOnRow(rowCenter, iconButtonHeight);
     if (ToolboxUI::iconButton("##TrashToggle", Icon::Delete, ImVec2(ACTION_ICON_SIZE, ACTION_ICON_SIZE),
                               showTrash ? pal().accent : pal().iconTint)) {
         showTrash = !showTrash;
@@ -747,7 +799,7 @@ const Kdata::ProjectData* LeftPanel::findMostRecent() const {
 }
 
 std::vector<int> LeftPanel::visibleProjectIndices() const {
-    const std::string query = toLowerAscii(searchBuffer);
+    const std::string query = searchKey(searchBuffer);
     std::vector<int> indices;
 
     for (std::size_t i = 0; i < projectStack.size(); ++i) {
@@ -756,7 +808,7 @@ std::vector<int> LeftPanel::visibleProjectIndices() const {
         if (!showTrash && showFavoritesOnly && !project.isFavorite) continue;
         if (!showTrash && libraryFilter == LibraryFilter::IMAGES && project.isPresentation) continue;
         if (!showTrash && libraryFilter == LibraryFilter::PRESENTATIONS && !project.isPresentation) continue;
-        if (!query.empty() && toLowerAscii(project.name).find(query) == std::string::npos) continue;
+        if (!query.empty() && searchKey(project.name).find(query) == std::string::npos) continue;
         indices.push_back(static_cast<int>(i));
     }
 
@@ -769,7 +821,7 @@ std::vector<int> LeftPanel::visibleProjectIndices() const {
         if (showTrash) return left.trashedAt > right.trashedAt;
         switch (mode) {
             case SortMode::CREATED: return left.createdAt > right.createdAt;
-            case SortMode::NAME: return toLowerAscii(left.name) < toLowerAscii(right.name);
+            case SortMode::NAME: return nameBefore(left.name, right.name);
             case SortMode::LAST_OPENED:
             default: return activityTime(left) > activityTime(right);
         }
@@ -902,8 +954,30 @@ int LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
 void LeftPanel::loadWorkspace() {
     projectStack.clear();
 
-    std::vector<Kdata::ProjectData> savedProjects =
-        Kivilcim::KvlcmSerializer::loadLibrary(Kui::AppPaths::libraryFile());
+    using Serializer = Kivilcim::KvlcmSerializer;
+    const std::string libraryPath = Kui::AppPaths::libraryFile();
+    Serializer::LibraryState state = Serializer::LibraryState::OK;
+    std::vector<Kdata::ProjectData> savedProjects = Serializer::loadLibrary(libraryPath, &state);
+    // Virüs tarayıcısı / eşitleme aracı dosyayı kısa süre kilitlemiş olabilir.
+    for (int attempt = 0; attempt < 3 && state == Serializer::LibraryState::UNREADABLE; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        savedProjects = Serializer::loadLibrary(libraryPath, &state);
+    }
+    if (state == Serializer::LibraryState::UNREADABLE || state == Serializer::LibraryState::DAMAGED) {
+        preserveLibraryFile = true;
+        Serializer::LibraryState backupState = Serializer::LibraryState::MISSING;
+        std::vector<Kdata::ProjectData> backup =
+            Serializer::loadLibrary(Serializer::libraryBackup(libraryPath), &backupState);
+        // Bozuk dosyadan kurtarılanlar daha yenidir; yedek yalnızca daha çok proje içeriyorsa kullanılır.
+        if (backup.size() > savedProjects.size()) {
+            savedProjects = std::move(backup);
+            libraryNotice = "Proje listesi okunamadı, son yedekten geri yüklendi. En son değişiklikler eksik olabilir.";
+        } else if (!savedProjects.empty()) {
+            libraryNotice = "Proje listesi hasarlıydı; okunabilen projeler kurtarıldı. Eski dosyanın kopyası saklanacak.";
+        } else {
+            libraryNotice = "Proje listesi okunamadı ve yedeği yok. Dosya silinmedi; projelerin klasörlerinde duruyor.";
+        }
+    }
     // Eski sürümler yolları ANSI (sistem kod sayfası) yazıyordu; bellekte yollar hep UTF-8.
     // Kütüphane bir sonraki kayıtta UTF-8 yazılır.
     for (Kdata::ProjectData& project : savedProjects) {
@@ -961,7 +1035,7 @@ void LeftPanel::setPageSummary(int projectId, bool presentation, int pageCount) 
 }
 
 // "Tümü | Görseller | Sunumlar": bitişik, yuvarlak köşeli seçim düğmeleri.
-void LeftPanel::renderFilter() {
+void LeftPanel::renderFilter(float rowCenter) {
     static const char* LABELS[] = {"Tümü", "Görseller", "Sunumlar"};
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
@@ -974,6 +1048,7 @@ void LeftPanel::renderFilter() {
         ImGui::PushStyleColor(ImGuiCol_Text, active ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : pal().textMuted);
         const std::string label = std::string(LABELS[i]) + "##LibraryFilter";
         if (i > 0) ImGui::SameLine();
+        placeOnRow(rowCenter, ImGui::GetFrameHeight());
         if (ImGui::Button(label.c_str())) libraryFilter = static_cast<LibraryFilter>(i);
         ImGui::PopStyleColor(4);
     }
@@ -1050,5 +1125,39 @@ void LeftPanel::renderTemplates() {
 }
 
 void LeftPanel::saveWorkspace() {
-    Kivilcim::KvlcmSerializer::saveLibrary(".kvlcm-project-library", Kui::AppPaths::libraryFile(), projectStack);
+    using Serializer = Kivilcim::KvlcmSerializer;
+    const std::string libraryPath = Kui::AppPaths::libraryFile();
+    const bool wasPreserving = preserveLibraryFile;
+    if (preserveLibraryFile) {
+        // Sağlam okunamayan liste ezilmez: önce tarihli bir kopyası ayrılır, ayrılamazsa kayıt yapılmaz.
+        std::error_code error;
+        const std::filesystem::path original = Kui::FileDialogs::fromUtf8(libraryPath);
+        if (std::filesystem::exists(original, error)) {
+            const std::filesystem::path copy =
+                Kui::FileDialogs::fromUtf8(libraryPath + ".bozuk-" + std::to_string(nowSeconds()));
+            error.clear();
+            std::filesystem::copy_file(original, copy, std::filesystem::copy_options::overwrite_existing, error);
+            if (error) {
+                libraryNotice = "Proje listesi dosyasına erişilemiyor; değişiklikler listeye kaydedilmedi.";
+                return;
+            }
+        }
+        preserveLibraryFile = false;
+    }
+    // Bozuk dosya sağlam yedeğin üzerine yazılmaz.
+    if (!Serializer::saveLibrary(".kvlcm-project-library", libraryPath, projectStack, !wasPreserving)) {
+        preserveLibraryFile = wasPreserving;
+        libraryNotice = "Proje listesi kaydedilemedi. Diskte yer ve yazma izni olduğundan emin ol.";
+    }
+}
+
+void LeftPanel::renderLibraryNotice() {
+    if (libraryNotice.empty()) return;
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    const bool dismissed = ImGui::Button("Tamam##LibraryNotice");
+    ImGui::SameLine(0.0f, 10.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, pal().accent);
+    ImGui::TextWrapped("%s", libraryNotice.c_str());
+    ImGui::PopStyleColor();
+    if (dismissed) libraryNotice.clear();
 }
