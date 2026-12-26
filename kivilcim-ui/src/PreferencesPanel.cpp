@@ -2,6 +2,7 @@
 #include "Theme/SircaWidgets.h"
 #include "imgui.h"
 
+#include "Cuda/GpuMemory.h"
 #include "Dialogs/DialogFrame.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
@@ -10,12 +11,17 @@
 #include "Plugins/PluginManagerView.h"
 #include "Theme/SircaTheme.h"
 
-#include <cfloat>
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
 #include <cstring>
 #include <cstdlib>
 #include <string>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h> // ÖNCE windows.h GELMELİDİR!
 #include <shellapi.h>
 #endif
@@ -54,6 +60,78 @@ namespace Kivilcim {
                 ImGui::PopStyleColor();
             }
 
+            constexpr std::size_t MEGABYTE = std::size_t{1} << 20;
+
+            std::string memoryText(std::size_t bytes) {
+                char text[32];
+                const double megabytes = static_cast<double>(bytes) / MEGABYTE;
+                if (megabytes < 1024.0) std::snprintf(text, sizeof(text), "%.0f MB", megabytes);
+                else std::snprintf(text, sizeof(text), "%.1f GB", megabytes / 1024.0);
+                return text;
+            }
+
+            // Bellek çubuğu: bizim payımız vurgu renginde, diğer programlarınki soluk; sınır ince bir çizgi.
+            void memoryBar(const char* label, std::size_t ours, std::size_t others, std::size_t limit, std::size_t total,
+                           const std::string& description) {
+                const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+                fieldLabel(label);
+                const float width = ImGui::GetContentRegionAvail().x;
+                const float barHeight = 8.0f;
+                const ImVec2 cursor = ImGui::GetCursorScreenPos();
+                const ImVec2 start(cursor.x, cursor.y + (ImGui::GetFrameHeight() - barHeight) * 0.5f);
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const auto position = [&](std::size_t bytes) {
+                    return start.x + width * (total > 0 ? std::min(1.0f, static_cast<float>(static_cast<double>(bytes) / total)) : 0.0f);
+                };
+                const float end = start.y + barHeight, radius = barHeight * 0.5f;
+                draw->AddRectFilled(start, ImVec2(start.x + width, end), Kui::SircaTheme::u32(palette.frameBg), radius);
+                if (others > 0) draw->AddRectFilled(start, ImVec2(position(ours + others), end), Kui::SircaTheme::u32(palette.textFaint), radius);
+                if (ours > 0) draw->AddRectFilled(start, ImVec2(std::max(position(ours), start.x + barHeight), end), Kui::SircaTheme::u32(palette.accent), radius);
+                if (limit > 0 && limit < total) {
+                    const float x = position(limit);
+                    draw->AddLine(ImVec2(x, start.y - 4.0f), ImVec2(x, end + 4.0f), Kui::SircaTheme::u32(palette.text), 1.5f);
+                }
+                ImGui::Dummy(ImVec2(width, ImGui::GetFrameHeight()));
+                ImGui::SetCursorPosX(LABEL_COLUMN);
+                hintText(description.c_str());
+            }
+
+            // Klasör alanı: boşsa varsayılan. Değiştiyse true.
+            bool folderField(const char* label, const char* id, std::string& path, const char* defaultHint, const char* pickerTitle) {
+                bool changed = false;
+                ImGui::PushID(id);
+                char buffer[1024];
+                std::snprintf(buffer, sizeof(buffer), "%s", path.c_str());
+                fieldLabel(label);
+                const float buttonWidth = 84.0f, defaultWidth = 100.0f, spacing = ImGui::GetStyle().ItemSpacing.x;
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth - defaultWidth - spacing * 2.0f);
+                if (ImGui::InputTextWithHint("##Path", defaultHint, buffer, sizeof(buffer))) {
+                    path = buffer;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (Kui::DialogFrame::secondaryButton("Seç…", ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
+                    if (const std::string picked = Kui::FileDialogs::pickFolder(path, pickerTitle); !picked.empty()) {
+                        path = picked;
+                        changed = true;
+                    }
+                }
+                ImGui::SameLine();
+                ImGui::BeginDisabled(path.empty());
+                if (Kui::DialogFrame::secondaryButton("Varsayılan", ImVec2(defaultWidth, ImGui::GetFrameHeight()))) {
+                    path.clear();
+                    changed = true;
+                }
+                ImGui::EndDisabled();
+                std::error_code error;
+                if (!path.empty() && !std::filesystem::is_directory(Kui::FileDialogs::fromUtf8(path), error)) {
+                    ImGui::SetCursorPosX(LABEL_COLUMN);
+                    ImGui::TextColored(Kui::SircaTheme::palette().danger, "Klasör bulunamadı, varsayılan kullanılıyor.");
+                }
+                ImGui::PopID();
+                return changed;
+            }
+
         } // namespace
 
         PreferencesPanel::PreferencesPanel() = default;
@@ -63,12 +141,19 @@ namespace Kivilcim {
             requestedTab = tab;
         }
 
+        void PreferencesPanel::discardUnsaved(Kdata::PreferenceData& userPrefs) const {
+            if (!userPrefs.isPreferencesChanged) return;
+            userPrefs = savedPrefs;
+            userPrefs.isPreferencesChanged = false;
+        }
+
         void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs, ImGuiID hostViewportId) {
             if (isOpen && requestedTab >= 0) {
                 activeTab = requestedTab;
                 requestedTab = -1;
             }
             if (!isOpen) {
+                if (wasOpen) discardUnsaved(userPrefs);   // çarktan kapatıldı
                 wasOpen = false;
                 return;
             }
@@ -90,6 +175,8 @@ namespace Kivilcim {
                 if (!ownsViewport) ImGui::SetNextWindowViewport(host->ID);
                 pendingFocusFrames = 30;
                 wasOpen = true;
+                savedPrefs = userPrefs;
+                optimizeMessage.clear();
             }
 
             ImGuiWindowClass windowClass;
@@ -193,7 +280,7 @@ namespace Kivilcim {
                         drawList->AddLine(ImVec2(linkMin.x, linkMax.y), linkMax, Kui::SircaTheme::u32(palette.accent));
                         if (ImGui::IsItemClicked()) {
 #ifdef _WIN32
-                            ShellExecuteA(NULL, "open", "https://github.com", NULL, NULL, SW_SHOWNORMAL);
+                            ShellExecuteA(NULL, "open", "https://github.com/icanverse/CudaVisionEngine", NULL, NULL, SW_SHOWNORMAL);
 #endif
                         }
                     }
@@ -225,22 +312,27 @@ namespace Kivilcim {
                     ImGui::Dummy(ImVec2(0.0f, 12.0f));
 
                     if (ImGui::Button("Sistemi optimize et")) {
-                        // RAM Limitini sistemin yarısına çek
-                        userPrefs.ram_limit = (userPrefs.hw_totalRamMB > 0) ? (userPrefs.hw_totalRamMB / 2) : 8192;
-
-                        // VRAM Limitini sahip olunan tüm ayrılmış belleğe eşitle
-                        userPrefs.vram_limit = (userPrefs.hw_totalVramMB > 0) ? userPrefs.hw_totalVramMB : 4096;
-
-                        // CUDA varsa motorları aktifleştir
+                        // Sınırlar şu anki boş belleğe göre: diğer programların kullandığı pay dışarıda kalır.
+                        constexpr std::size_t STEP = 256, MINIMUM = 1024, SYSTEM_RESERVE = 4096;
+                        const Kcore::GpuMemory::Usage memory = Kcore::GpuMemory::usage();
+                        std::size_t available = 0;
+                        const std::size_t system = Kcore::GpuMemory::systemMemory(&available) / MEGABYTE;
+                        const std::size_t open = (available + memory.hostBytes) / MEGABYTE;
+                        const std::size_t ram = std::min(system / 2, open > SYSTEM_RESERVE ? open - SYSTEM_RESERVE : 0);
+                        const std::size_t vram = std::min(memory.deviceTotal, memory.deviceFree + memory.deviceBytes) / MEGABYTE;
+                        userPrefs.ram_limit = static_cast<int>(std::max(ram / STEP * STEP, MINIMUM));
+                        userPrefs.vram_limit = static_cast<int>(std::max(vram / STEP * STEP, MINIMUM));
                         if (userPrefs.hw_cudaCores > 0) {
                             userPrefs.enableHardwareAcceleration = true;
                             userPrefs.enableHardwareCuda = true;
                         }
-
                         userPrefs.enableSharedMemory = true;
+                        optimizeMessage = "Boş belleğe göre ayarlandı: VRAM sınırı " + memoryText(userPrefs.vram_limit * MEGABYTE) +
+                                          ", ek bellek sınırı " + memoryText(userPrefs.ram_limit * MEGABYTE) + ".";
                         isChanged = true;
                     }
-                    ImGui::SetItemTooltip("Donanımını analiz ederek bellek ve ivmelendirme ayarlarını en yüksek performansa ayarlar.");
+                    ImGui::SetItemTooltip("VRAM ve ek bellek sınırlarını şu an boş olan belleğe göre seçer.");
+                    if (!optimizeMessage.empty()) hintText(optimizeMessage.c_str());
 
                 }
 
@@ -340,18 +432,37 @@ namespace Kivilcim {
                         ImGui::Unindent(24.0f);
                     }
 
-                    sectionHeader("Bellek yönetimi ve sınırlar");
+                    sectionHeader("Bellek");
 
-                    if (Kui::SircaWidgets::toggle("Paylaşımlı bellek (shared memory) kullan", &userPrefs.enableSharedMemory)) isChanged = true;
+                    const Kcore::GpuMemory::Usage memory = Kcore::GpuMemory::usage();
+                    const std::size_t inUse = memory.deviceTotal - std::min(memory.deviceTotal, memory.deviceFree);
+                    const std::size_t others = inUse > memory.deviceBytes ? inUse - memory.deviceBytes : 0;
+                    const std::size_t systemTotal = Kcore::GpuMemory::systemMemory();
+                    memoryBar("VRAM", memory.deviceBytes, others, memory.deviceLimit, memory.deviceTotal,
+                              "Sırça " + memoryText(memory.deviceBytes) + "  ·  diğer " + memoryText(others) + "  ·  toplam " +
+                                  memoryText(memory.deviceTotal));
+                    memoryBar("Ek bellek (RAM)", memory.hostBytes, 0, memory.hostLimit, systemTotal,
+                              userPrefs.enableSharedMemory ? "Sırça " + memoryText(memory.hostBytes) + "  ·  sınır " + memoryText(memory.hostLimit) +
+                                                                 "  ·  sistemde " + memoryText(systemTotal)
+                                                           : std::string("Kapalı"));
 
                     ImGui::Dummy(ImVec2(0.0f, 4.0f));
-                    fieldLabel("Sistem RAM sınırı");
-                    ImGui::SetNextItemWidth(320.0f);
-                    if (Kui::SircaWidgets::sliderInt("##RamLimit", &userPrefs.ram_limit, 1024, 65536, "%d MB")) isChanged = true;
-
+                    const int maxVram = std::max(1024, memory.deviceTotal > 0 ? static_cast<int>(memory.deviceTotal / MEGABYTE) : userPrefs.hw_totalVramMB);
+                    const int maxRam = std::max(2048, static_cast<int>(systemTotal / MEGABYTE) * 3 / 4);
                     fieldLabel("VRAM sınırı");
                     ImGui::SetNextItemWidth(320.0f);
-                    if (Kui::SircaWidgets::sliderInt("##VramLimit", &userPrefs.vram_limit, 512, 32768, "%d MB")) isChanged = true;
+                    if (Kui::SircaWidgets::sliderInt("##VramLimit", &userPrefs.vram_limit, 512, maxVram, "%d MB")) isChanged = true;
+
+                    if (Kui::SircaWidgets::toggle("Ek bellek kullan", &userPrefs.enableSharedMemory)) isChanged = true;
+                    if (userPrefs.enableSharedMemory) {
+                        fieldLabel("Ek bellek sınırı");
+                        ImGui::SetNextItemWidth(320.0f);
+                        if (Kui::SircaWidgets::sliderInt("##RamLimit", &userPrefs.ram_limit, 1024, maxRam, "%d MB")) isChanged = true;
+                    }
+                    hintText(userPrefs.enableSharedMemory
+                                 ? "VRAM azalınca geri alma adımları ve gizli katmanlar sistem RAM'ine iner, gerekince geri döner. "
+                                   "VRAM tamamen dolarsa işlemler RAM'den sürer: yavaşlar ama durmaz."
+                                 : "Kapalıyken VRAM azalınca en eski geri alma adımları silinir.");
 
                 }
 
@@ -361,25 +472,10 @@ namespace Kivilcim {
                 if (activeTab == 3) {
                     sectionHeader("Önbellek ve çıktı");
 
-                    char cacheBuf[512];
-                    strncpy(cacheBuf, userPrefs.cache_path.c_str(), sizeof(cacheBuf));
-                    cacheBuf[sizeof(cacheBuf) - 1] = '\0';
-                    fieldLabel("Önbellek klasörü");
-                    ImGui::SetNextItemWidth(-FLT_MIN);
-                    if (ImGui::InputText("##CachePath", cacheBuf, sizeof(cacheBuf))) {
-                        userPrefs.cache_path = std::string(cacheBuf);
-                        isChanged = true;
-                    }
-
-                    char exportBuf[512];
-                    strncpy(exportBuf, userPrefs.default_export_path.c_str(), sizeof(exportBuf));
-                    exportBuf[sizeof(exportBuf) - 1] = '\0';
-                    fieldLabel("Varsayılan dışa aktarma");
-                    ImGui::SetNextItemWidth(-FLT_MIN);
-                    if (ImGui::InputText("##ExportPath", exportBuf, sizeof(exportBuf))) {
-                        userPrefs.default_export_path = std::string(exportBuf);
-                        isChanged = true;
-                    }
+                    if (folderField("Önbellek klasörü", "CachePath", userPrefs.cache_path, "Kullanıcı klasörü", "Önbellek klasörünü seçin")) isChanged = true;
+                    hintText("Kütüphanedeki küçük resimler burada saklanır; silinirse yeniden üretilir.");
+                    if (folderField("Dışa aktarma klasörü", "ExportPath", userPrefs.default_export_path, "Resimler", "Varsayılan dışa aktarma klasörünü seçin")) isChanged = true;
+                    hintText("Dışa aktar penceresi bu klasörle açılır.");
 
                     ImGui::Dummy(ImVec2(0.0f, 6.0f));
                     hintText("Kütüphane ve tercih dosyaları kullanıcı klasöründe tutulur:");
@@ -420,6 +516,11 @@ namespace Kivilcim {
                 isOpen = false;
             } else if (cancelled) {
                 isOpen = false;
+            }
+            // Ayarlar değiştikçe uygulanır; kaydetmeden kapatınca açılıştaki hâle döner.
+            if (!isOpen) {
+                if (!saved) discardUnsaved(userPrefs);
+                wasOpen = false;
             }
 
             ImGui::End();

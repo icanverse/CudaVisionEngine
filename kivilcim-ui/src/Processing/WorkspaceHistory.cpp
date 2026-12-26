@@ -1,12 +1,11 @@
 #include "Processing/WorkspaceHistory.h"
 
+#include "Cuda/GpuMemory.h"
 #include "Data/LayerTree.h"
-
-#include <cuda_runtime.h>
+#include "Processing/LayerMemory.h"
 
 #include <algorithm>
 #include <iostream>
-#include <unordered_set>
 
 namespace Kui {
 
@@ -102,7 +101,7 @@ void WorkspaceHistory::captureIfChanged(Kdata::WorkspaceStateData& state, const 
         --current;
         if (savedStep >= 0) --savedStep;
     }
-    enforceMemoryBudget(layerStack);
+    enforceMemoryBudget(state.layers, layerStack);
     updateFlags(state);
 }
 
@@ -189,47 +188,24 @@ void WorkspaceHistory::updateFlags(Kdata::WorkspaceStateData& state) const {
 }
 
 std::size_t WorkspaceHistory::memoryBudget() {
-    static const std::size_t budget = [] {
-        std::size_t freeBytes = 0, totalBytes = 0;
-        if (cudaMemGetInfo(&freeBytes, &totalBytes) != cudaSuccess || totalBytes == 0) {
-            cudaGetLastError();
-            return FALLBACK_BUDGET;
-        }
-        return static_cast<std::size_t>(static_cast<double>(totalBytes) * VRAM_BUDGET_FRACTION);
-    }();
-    return budget;
+    const std::size_t limit = Kcore::GpuMemory::usage().deviceLimit;
+    return limit > 0 ? static_cast<std::size_t>(static_cast<double>(limit) * VRAM_BUDGET_FRACTION) : FALLBACK_BUDGET;
 }
 
-void WorkspaceHistory::enforceMemoryBudget(const LayerStack& layerStack) {
+void WorkspaceHistory::enforceMemoryBudget(const Kdata::LayerData& layers, const LayerStack& layerStack) {
     // Katmanın şu anki tamponları zaten bellekte; geçmişin ek yükü yalnızca başka tamponlardır.
-    std::unordered_set<const void*> live;
-    const LayerStack::ContentSnapshot content = layerStack.captureContent();
-    for (const auto* buffers : {&content.pixels, &content.masks}) {
-        for (const auto& [id, buffer] : *buffers) live.insert(buffer.get());
-    }
-
-    const auto historyBytes = [&] {
-        std::unordered_set<const void*> seen;
-        std::size_t bytes = 0;
-        for (const Step& step : steps) {
-            for (const auto* buffers : {&step.content.pixels, &step.content.masks}) {
-                for (const auto& [id, buffer] : *buffers) {
-                    if (buffer && !live.count(buffer.get()) && seen.insert(buffer.get()).second) bytes += buffer->size();
-                }
-            }
-        }
-        return bytes;
-    };
-
     const std::size_t budget = memoryBudget();
-    std::size_t bytes = historyBytes();
     std::size_t dropped = 0;
-    while (bytes > budget && steps.size() > MIN_STEPS && current > 0) {
-        steps.erase(steps.begin());
-        --current;
-        if (savedStep >= 0) --savedStep;
-        ++dropped;
-        bytes = historyBytes();
+    std::size_t bytes = LayerMemory::historyBytes(layerStack, *this);
+    while (bytes > budget) {
+        if (LayerMemory::reclaim(bytes - budget, layers, layerStack, *this, false, 1) == 0) {
+            if (steps.size() <= MIN_STEPS || current <= 0) break;
+            steps.erase(steps.begin());
+            --current;
+            if (savedStep >= 0) --savedStep;
+            ++dropped;
+        }
+        bytes = LayerMemory::historyBytes(layerStack, *this);
     }
     if (dropped > 0) {
         std::cout << "[WorkspaceHistory] Bellek siniri (" << (budget >> 20) << " MB): en eski " << dropped

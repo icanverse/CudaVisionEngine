@@ -79,7 +79,7 @@ CudaVisionEngine/
 │
 ├── kivilcim-core/
 │   ├── include/
-│   │   ├── Cuda/               # CudaBuffer.cuh, CudaError.h, HardwareDetector.h, HardwareInfoData.h
+│   │   ├── Cuda/               # CudaBuffer.cuh, GpuMemory.h (VRAM / ek bellek yöneticisi), CudaError.h, HardwareDetector.h, HardwareInfoData.h
 │   │   └── SceneDescription.h  # IO ve Graphics arasında ortak sahne planı
 │   └── src/Cuda/
 │
@@ -172,7 +172,7 @@ CudaVisionEngine/
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
 │   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, LibraryLoader.h (arka planda kütüphane), ProjectStore.h (çalışma alanı kaydı),
 │   │   │                       # RecoveryStore.h (otomatik kaydın kurtarma kopyaları)
-│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), DetailPreview.h (yakınlaşınca keskin görünüm), LayerStack.h, WorkspaceHistory.h,
+│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), DetailPreview.h (yakınlaşınca keskin görünüm), LayerStack.h, WorkspaceHistory.h, LayerMemory.h (katman ve geçmişi RAM'e indirme),
 │   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
 │   │   │                       # TransformPipeline.h (içerik kutusu, piksellere işleme),
 │   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h (metin katmanı; çizici Kutil'de),
@@ -252,6 +252,21 @@ Kurallar:
 4. Kaynağı oluşturan sahip, yaşam döngüsü sonunda kaynağı bırakır.
 5. Frame döngüsü içinde `cudaMalloc` / dosya açma / LUT yükleme yapılmaz;
    bunlar döngü öncesinde bir kez hazırlanır ve tekrar kullanılır.
+
+### Ek bellek (VRAM dolunca RAM)
+
+- `CudaBuffer` ve `KernelProgram` tamponları `Kcore::GpuMemory` üzerinden ayrılır. VRAM'de yer (kullanıcı sınırı ve boş
+  bellek, 384 MB pay) yoksa önce `makeRoom` tampon indirir, yetmezse tampon sabitlenmiş RAM'den (`cudaHostAlloc`) ayrılır.
+  Çekirdekler aynı `d_` pointer'ı kullanır; sonuç aynıdır, işlem yavaşlar.
+- Boş yer ayırmadan **önce** sorulur: sürücü VRAM'i sessizce aşırı ayırabildiği için `cudaMalloc` hatası beklenemez.
+- Yer bittiğinde 64 MB'a kadar olan çalışma tamponları sınırı en çok 256 MB aşarak VRAM'de kalır (yinelemeli çekirdekler
+  RAM'den çok yavaş).
+- `Kui::LayerMemory::update` her karede en çok bir tampon taşır, yalnızca yer azalınca. Sıra: yalnız geçmişte duran
+  (en uzak adım önce) → gizli katman → görünen ama etkin olmayan katman. Yer açılınca geri döner. Fiziksel katman
+  (derinlik belgesi) taşınmaz. Referansı bilinmeyen tampona dokunulmaz.
+- `CudaBuffer::moveTo` pointer'ı değiştirir: ham `d_` pointer'ı kareler arasında saklama, her kullanımda sahibinden al.
+- Taşıyıcı (`setReclaimer`) yalnızca ana iş parçacığında çalışır. Dokular (`cudaMallocArray`) ve küçük tablolar sayılmaz.
+- Sınama: `KIVILCIM_VRAM_SINIRI_MB=1` ortam değişkeniyle bütün hat RAM'den çalışır.
 
 Görüntü temsilleri (UI için):
 
@@ -644,6 +659,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 - Adım içeriği kopyalamaz: piksel tamponları ve derinlik belgeleri paylaşımlıdır,
   derinlik belgesinin durumu `Kdepth::DepthDocumentState` olarak saklanır
   (hatlar, alanlar, ayarlar ve paylaşımlı, değişmez taban).
+- Geçmişin VRAM payı sınırın %30'udur; fazlası ek belleğe iner. Adım ancak RAM da dolunca ya da ek bellek kapalıysa
+  düşer (en eski önce, en az 3 adım kalır).
 - En fazla 50 adım. Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), Baz Bar ve Düzen menüsü.
 - Fiziksel Katman editörü açıkken kayıt askıdadır; editörün kendi geçmişi
   vardır, "Vazgeç" belgeyi açılıştaki haline döndürür, "Tamam" tüm oturumu tek

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -73,11 +74,25 @@ namespace Kui {
                          static_cast<std::streamsize>(static_cast<std::size_t>(width) * height * 4));
         }
 
+        // Ayarlardaki önbellek klasörü (UTF-8); boş ya da yoksa kullanıcı klasörü. Eski kayıtlar taşınmaz.
+        static void setRoot(const std::string& folderUtf8) {
+            std::lock_guard lock(rootMutex);
+            root = FileDialogs::fromUtf8(folderUtf8);
+        }
+
         static std::filesystem::path cacheDirectory() {
+            {
+                std::lock_guard lock(rootMutex);
+                std::error_code error;
+                if (!root.empty() && std::filesystem::is_directory(root, error)) return root / "SircaOnbellek" / "thumbs";
+            }
             return AppPaths::dataDirectory() / "thumbs";
         }
 
     private:
+        static inline std::mutex rootMutex;   // LibraryLoader arka planda okur
+        static inline std::filesystem::path root;
+
         static constexpr std::uint32_t MAGIC = 0x4248544B;   // "KTHB"
         static constexpr std::int32_t VERSION = 1;
 

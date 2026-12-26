@@ -12,11 +12,14 @@
 #include <iostream>
 
 #include "AssetsManager/IconManager.h"
+#include "Cuda/GpuMemory.h"
 #include "Cuda/HardwareDetector.h"
 #include "Persistence/AppPaths.h"
 #include "Theme/SircaTheme.h"
 #include "Persistence/ProjectStore.h"
+#include "Persistence/ThumbnailCache.h"
 #include "Processing/LayerAdjustments.h"
+#include "Processing/LayerMemory.h"
 #include "Io/MaterialFile.h"
 #include <fstream>
 #include <sstream>
@@ -111,6 +114,11 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
         std::cout << "[Sirca UI] Ayarlar diskten basariyla yuklendi.\n";
     }
 
+    applySettings();   // kütüphane küçük resimleri okunmadan önce
+    Kcore::GpuMemory::setReclaimer([this](std::size_t bytes) {
+        return Kui::LayerMemory::reclaim(bytes, appState.layers, layerStack, workspaceHistory);
+    });
+
     // Kayitli tema tercihi baslangic ekranina uygulanir.
     Kui::SircaTheme::apply(userPrefs.theme, Kui::ThemeSurface::WELCOME);
 
@@ -135,7 +143,11 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
 
     // Kart, "Ac" butonu veya Enter ile acma istegi
     leftPanel.setOnProjectOpenRequestedCallback([this](int projectId) {
+        // Çift tıklamanın ikinci tıklaması yok sayılır: ilki listeyi yeniden sıralar, altına başka kart gelebilir.
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastLibraryOpen < std::chrono::milliseconds(500)) return;
         openProject(projectId);
+        lastLibraryOpen = std::chrono::steady_clock::now();
     });
 
     // Kütüphane › Sunumlar › Hazır şablonlar: şablondan yeni sunum açılır.
@@ -186,6 +198,7 @@ MainUI::~MainUI() {
     leftPanel.saveWorkspace();
     closeWorkspace();
     recoveryDialog.release();
+    Kcore::GpuMemory::setReclaimer({});
 
     if (logoTextureId != 0) {
         glDeleteTextures(1, &logoTextureId);
@@ -1067,7 +1080,30 @@ void MainUI::processStartScreenInput() {
 // KARE DONGUSU
 // =====================================================================
 
+// Ayarlar pencerede değiştikçe uygulanır (çalışırken geçerli; yeniden başlatma gerekmez).
+void MainUI::applySettings() {
+    constexpr std::size_t MEGABYTE = std::size_t{1} << 20;
+    Kcore::GpuMemory::Limits limits;
+    limits.extraMemory = userPrefs.enableSharedMemory;
+    // Kartın tamamı seçiliyse sınır yoktur.
+    limits.deviceBytes = userPrefs.hw_totalVramMB > 0 && userPrefs.vram_limit >= userPrefs.hw_totalVramMB
+                             ? 0 : static_cast<std::size_t>(std::max(userPrefs.vram_limit, 512)) * MEGABYTE;
+    limits.hostBytes = static_cast<std::size_t>(std::max(userPrefs.ram_limit, 1)) * MEGABYTE;
+    Kcore::GpuMemory::setLimits(limits);
+
+    if (appliedCachePath != userPrefs.cache_path) {
+        appliedCachePath = userPrefs.cache_path;
+        Kui::ThumbnailCache::setRoot(userPrefs.cache_path);
+    }
+    if (appliedExportPath != userPrefs.default_export_path) {
+        appliedExportPath = userPrefs.default_export_path;
+        Kui::ExportDialog::setDefaultFolder(userPrefs.default_export_path);
+        appState.editors.exportCtx.folder.clear();   // açık belgede de yeni klasörle başlasın
+    }
+}
+
 void MainUI::newFrame() {
+    applySettings();
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     GLFWwindow* workspace = startScreenVisible() ? nullptr : workspaceWindow();
@@ -1175,6 +1211,7 @@ void MainUI::renderPanels() {
             dropUnwrittenText();
             appState.textEdit = Kdata::TextEditData{};
         }
+        Kui::LayerMemory::update(appState.layers, layerStack, workspaceHistory);
         workspaceHistory.handleAction(appState, layerStack);
         layerStack.handleAction(appState, adjustmentPipeline);
         clipboardPipeline.handleAction(appState, layerStack, adjustmentPipeline, selectionPipeline);

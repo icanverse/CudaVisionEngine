@@ -4,6 +4,8 @@
 
 #include "Data/PreferenceData.h"
 
+#include <string>
+
 namespace Kivilcim {
     namespace UI {
 
@@ -23,10 +25,14 @@ namespace Kivilcim {
             static void requestTab(int tab);
 
         private:
+            void discardUnsaved(Kdata::PreferenceData& userPrefs) const;
+
             bool wasOpen = false;
             bool ownsViewport = false;    // çalışma alanından açıldı: kendi işletim sistemi penceresi
             int pendingFocusFrames = 0;   // işletim sistemi penceresi öne alınana kadar
             int activeTab = 0;            // Merhaba, Genel, Performans, Konumlar, Eklentiler
+            Kdata::PreferenceData savedPrefs;   // açılıştaki ayarlar (İptal bunlara döner)
+            std::string optimizeMessage;
             static inline int requestedTab = -1;
         };
 

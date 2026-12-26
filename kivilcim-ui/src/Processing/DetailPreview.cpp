@@ -2,7 +2,7 @@
 
 #include "Processing/LayerStack.h"
 
-#include <cuda_runtime.h>
+#include "Cuda/GpuMemory.h"
 
 #include <algorithm>
 #include <chrono>
@@ -17,7 +17,6 @@ namespace {
 // Hattın piksel başına VRAM'i (kaynak, birleşim, motor tamponları, doku); her katman ölçeklenmiş bir kopya ekler.
 constexpr double BYTES_PER_PIXEL = 130.0;
 constexpr double LAYER_BYTES_PER_PIXEL = 8.0;
-constexpr double MEMORY_RESERVE = 512.0 * 1024.0 * 1024.0;
 
 } // namespace
 
@@ -40,9 +39,9 @@ bool DetailPreview::prepare(const Kdata::WorkspaceStateData& state, int side, in
     if (pipeline) return true;
 
     if (!decoding.valid()) {
-        std::size_t freeBytes = 0, totalBytes = 0;
-        const double needed = static_cast<double>(width) * height * (BYTES_PER_PIXEL + LAYER_BYTES_PER_PIXEL * static_cast<double>(layerCount)) + MEMORY_RESERVE;
-        if (cudaMemGetInfo(&freeBytes, &totalBytes) != cudaSuccess || static_cast<double>(freeBytes) < needed) {
+        const double needed = static_cast<double>(width) * height * (BYTES_PER_PIXEL + LAYER_BYTES_PER_PIXEL * static_cast<double>(layerCount));
+        // Gerekirse geçmiş ve gizli katmanlar RAM'e iner; yine sığmazsa keskin görünüm RAM'den çizilip yavaşlamasın.
+        if (!Kcore::GpuMemory::makeRoom(static_cast<std::size_t>(needed))) {
             std::cout << "[DetailPreview] VRAM yetersiz, önizleme çözünürlüğünde kalındı\n";
             hasFailed = true;
             return false;

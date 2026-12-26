@@ -1,5 +1,6 @@
 #include "KernelProgram.h"
 
+#include "Cuda/GpuMemory.h"
 #include "EngineFactory/EngineFactory.cuh"
 #include "Plugin/PluginRegistry.h"
 
@@ -306,7 +307,7 @@ KernelProgram::KernelProgram(std::string pluginId, std::string adjustmentId, std
 
 KernelProgram::~KernelProgram() {
     // Program kapanırken CUDA bağlamı gitmiş olabilir; hatalar yok sayılır.
-    if (scratch != nullptr) cudaFree(scratch);
+    Kcore::GpuMemory::release(scratch, scratchCount * sizeof(float), scratchOnHost);
     if (tables != nullptr) cudaFree(tables);
     if (module != nullptr) cuModuleUnload(static_cast<CUmodule>(module));
 }
@@ -443,18 +444,21 @@ void KernelProgram::run(EngineFactory& engine, const AdjustmentValues& values, c
 
     const std::size_t count = static_cast<std::size_t>(width) * height * channels;
     if (scratchCount < count) {
-        if (scratch != nullptr) cudaFree(scratch);
+        Kcore::GpuMemory::release(scratch, scratchCount * sizeof(float), scratchOnHost);
         scratch = nullptr;
         scratchCount = 0;
-        if (cudaMalloc(&scratch, count * sizeof(float)) != cudaSuccess) {
-            cudaGetLastError();
+        try {
+            const Kcore::GpuMemory::Block block = Kcore::GpuMemory::allocate(count * sizeof(float));
+            scratch = static_cast<float*>(block.pointer);
+            scratchOnHost = block.onHost;
+        } catch (const std::exception&) {
             std::cerr << "[Eklenti] " << adjustmentId << ": ara tampon ayrılamadı\n";
             return;
         }
         scratchCount = count;
     }
     float* data = engine.getDeviceData();
-    cudaMemcpy(scratch, data, count * sizeof(float), cudaMemcpyDeviceToDevice);
+    cudaMemcpy(scratch, data, count * sizeof(float), cudaMemcpyDefault);   // biri RAM'de olabilir
 
     KvImageHost image{data, scratch, width, height, channels};
     KvParamsHost params{};

@@ -26,6 +26,9 @@ namespace Kui {
         // Tüm sayfalar seçili ve birden çok sayfa var mı.
         static bool exportsAllPages(const Kdata::WorkspaceStateData& state);
 
+        // Yeni açılan pencerenin klasörü (Ayarlar); boş ya da yoksa Resimler.
+        static void setDefaultFolder(const std::string& folderUtf8);
+
         void reportResult(bool success, const std::string& message);
         void close(Kdata::WorkspaceStateData& state);
 

@@ -25,7 +25,11 @@ constexpr float DIALOG_WIDTH = 600.0f;
 constexpr float PREVIEW_WIDTH = 190.0f;
 constexpr float SCALE_PRESETS[] = {0.25f, 0.5f, 1.0f, 2.0f};
 
+std::string preferredFolder;   // Ayarlar › Konumlar
+
 std::string defaultExportFolder(const Kdata::ProjectData& project) {
+    std::error_code preferredError;
+    if (!preferredFolder.empty() && std::filesystem::is_directory(FileDialogs::fromUtf8(preferredFolder), preferredError)) return preferredFolder;
 #ifdef _WIN32
     if (const char* profile = std::getenv("USERPROFILE")) {
         const std::filesystem::path pictures = std::filesystem::path(profile) / "Pictures";
@@ -90,6 +94,10 @@ void ExportDialog::close(Kdata::WorkspaceStateData& state) {
     state.editors.activeEditor = Kdata::ExclusiveEditor::NONE;
     opened = false;
     lastMessage.clear();
+}
+
+void ExportDialog::setDefaultFolder(const std::string& folderUtf8) {
+    preferredFolder = folderUtf8;
 }
 
 bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, unsigned int previewTexture,

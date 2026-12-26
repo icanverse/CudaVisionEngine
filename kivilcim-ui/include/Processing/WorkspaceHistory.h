@@ -23,8 +23,9 @@ namespace Kui {
     class WorkspaceHistory {
     public:
         static constexpr std::size_t DEFAULT_MAX_STEPS = 50;
-        // Geçmişin tuttuğu piksel tamponlarının (katmanlar belge çözünürlüğünde) VRAM payı. Aşılınca en eski
-        // adımlar düşer (en az MIN_STEPS adım kalır). Toplam VRAM okunamazsa FALLBACK_BUDGET kullanılır.
+        // Geçmişin tuttuğu piksel tamponlarının (katmanlar belge çözünürlüğünde) VRAM sınırındaki payı. Aşılınca eski
+        // tamponlar ek belleğe (RAM) iner; RAM de doluysa en eski adımlar düşer (en az MIN_STEPS adım kalır).
+        // Toplam VRAM okunamazsa FALLBACK_BUDGET kullanılır.
         static constexpr double VRAM_BUDGET_FRACTION = 0.30;
         static constexpr std::size_t FALLBACK_BUDGET = 1536ull << 20;
         static constexpr std::size_t MIN_STEPS = 3;
@@ -54,6 +55,12 @@ namespace Kui {
         // Her yeni adımda, geri almada ve yinelemede artar (otomatik kayıt: son kopyadan beri değişti mi?).
         [[nodiscard]] std::uint64_t getRevision() const { return revision; }
 
+        // visit(içerik, şu anki adıma uzaklık): LayerMemory tamponları buradan görür.
+        template <typename Visitor>
+        void forEachStep(Visitor&& visit) const {
+            for (int i = 0; i < static_cast<int>(steps.size()); ++i) visit(steps[i].content, i > current ? i - current : current - i);
+        }
+
     private:
         struct Step {
             Kdata::AdjustmentContext adjustments;
@@ -67,8 +74,8 @@ namespace Kui {
         [[nodiscard]] Step capture(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack) const;
         void apply(const Step& step, Kdata::WorkspaceStateData& state, LayerStack& layerStack);
         void updateFlags(Kdata::WorkspaceStateData& state) const;
-        // Adımların paylaşmadığı (geçmişe özgü) piksel belleği bütçeyi aşarsa en eski adımları düşer.
-        void enforceMemoryBudget(const LayerStack& layerStack);
+        // Adımların paylaşmadığı (geçmişe özgü) piksel belleği bütçeyi aşarsa RAM'e indirir ya da en eski adımları düşer.
+        void enforceMemoryBudget(const Kdata::LayerData& layers, const LayerStack& layerStack);
         [[nodiscard]] static std::size_t memoryBudget();
 
         std::vector<Step> steps;

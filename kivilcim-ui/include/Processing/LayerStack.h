@@ -114,6 +114,9 @@ namespace Kui {
         [[nodiscard]] ContentSnapshot captureContent() const;
         void restoreContent(const ContentSnapshot& snapshot);
         [[nodiscard]] std::uint64_t contentSignature() const;
+        // Bütün tamponlar (LayerMemory: VRAM / RAM taşıması).
+        [[nodiscard]] const std::unordered_map<int, std::shared_ptr<PixelBuffer>>& pixelMap() const { return pixelBuffers; }
+        [[nodiscard]] const std::unordered_map<int, std::shared_ptr<PixelBuffer>>& maskMap() const { return maskBuffers; }
 
         [[nodiscard]] int getWidth() const { return width; }
         [[nodiscard]] int getHeight() const { return height; }

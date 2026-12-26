@@ -7,6 +7,7 @@
 #define KIVILCIM_CORE_CUDA_CUDABUFFER_CUH
 
 #include "../Cuda/CudaError.h"
+#include "../Cuda/GpuMemory.h"
 #include <cuda_runtime_api.h>
 
 #include <cstddef>
@@ -174,15 +175,8 @@ public:
     ) {
         validateCopy(source, elementCount, "copyFromHost");
 
-        throwIfFailed(
-            cudaMemcpy(
-                data_,
-                source,
-                checkedByteSize(elementCount),
-                cudaMemcpyHostToDevice
-            ),
-            "cudaMemcpy(host -> device)"
-        );
+        copy(data_, source, checkedByteSize(elementCount),
+             cudaMemcpyHostToDevice, "cudaMemcpy(host -> device)");
     }
 
     void copyToHost(
@@ -191,15 +185,8 @@ public:
     ) const {
         validateCopy(destination, elementCount, "copyToHost");
 
-        throwIfFailed(
-            cudaMemcpy(
-                destination,
-                data_,
-                checkedByteSize(elementCount),
-                cudaMemcpyDeviceToHost
-            ),
-            "cudaMemcpy(device -> host)"
-        );
+        copy(destination, data_, checkedByteSize(elementCount),
+             cudaMemcpyDeviceToHost, "cudaMemcpy(device -> host)");
     }
 
     void copyFromDevice(
@@ -208,15 +195,9 @@ public:
     ) {
         validateCopy(source, elementCount, "copyFromDevice");
 
-        throwIfFailed(
-            cudaMemcpy(
-                data_,
-                source,
-                checkedByteSize(elementCount),
-                cudaMemcpyDeviceToDevice
-            ),
-            "cudaMemcpy(device -> device)"
-        );
+        // Kaynak RAM'de olabilir: yön adreslerden bulunur.
+        copy(data_, source, checkedByteSize(elementCount),
+             cudaMemcpyDefault, "cudaMemcpy(device -> device)");
     }
 
     void copyFromDevice(const CudaBuffer& source) {
@@ -226,7 +207,37 @@ public:
             );
         }
 
+        if (source.onHost_) {
+            throwIfFailed(cudaDeviceSynchronize(), "cudaDeviceSynchronize(CudaBuffer)");
+        }
         copyFromDevice(source.data(), source.size());
+    }
+
+    [[nodiscard]] bool isOnHost() const noexcept {
+        return onHost_;
+    }
+
+    // İçeriği VRAM ile RAM arasında yerinde taşır; nesne aynı kalır ama data() değişir. Bu yüzden yalnızca
+    // data() adresini saklayan kimse yokken çağrılır. Hedefte yer yoksa ya da zaten oradaysa false.
+    bool moveTo(bool host) noexcept {
+        if (data_ == nullptr || onHost_ == host) {
+            return false;
+        }
+        const Kcore::GpuMemory::Block block =
+            Kcore::GpuMemory::allocateOn(host, sizeBytes());
+        if (block.pointer == nullptr) {
+            return false;
+        }
+        if (cudaDeviceSynchronize() != cudaSuccess ||
+            cudaMemcpy(block.pointer, data_, sizeBytes(), cudaMemcpyDefault) != cudaSuccess) {
+            cudaGetLastError();
+            Kcore::GpuMemory::release(block.pointer, sizeBytes(), host);
+            return false;
+        }
+        Kcore::GpuMemory::release(data_, sizeBytes(), onHost_);
+        data_ = static_cast<T*>(block.pointer);
+        onHost_ = host;
+        return true;
     }
 
     [[nodiscard]] T* data() noexcept {
@@ -264,6 +275,7 @@ public:
     void swap(CudaBuffer& other) noexcept {
         std::swap(data_, other.data_);
         std::swap(size_, other.size_);
+        std::swap(onHost_, other.onHost_);
     }
 
 private:
@@ -280,16 +292,12 @@ private:
             return;
         }
 
-        T* allocation = nullptr;
-        throwIfFailed(
-            cudaMalloc(
-                reinterpret_cast<void**>(&allocation),
-                checkedByteSize(elementCount)
-            ),
-            "cudaMalloc(CudaBuffer)"
-        );
+        // VRAM doluysa sabitlenmiş RAM'den gelebilir; adres GPU'da yine geçerlidir.
+        const Kcore::GpuMemory::Block block =
+            Kcore::GpuMemory::allocate(checkedByteSize(elementCount));
 
-        data_ = allocation;
+        data_ = static_cast<T*>(block.pointer);
+        onHost_ = block.onHost;
         size_ = elementCount;
     }
 
@@ -314,14 +322,26 @@ private:
 
     void release() noexcept {
         if (data_ != nullptr) {
-            cudaFree(data_);
+            Kcore::GpuMemory::release(data_, sizeBytes(), onHost_);
             data_ = nullptr;
         }
         size_ = 0;
+        onHost_ = false;
+    }
+
+    // Kopya, RAM'deki tampona yazan / okuyan çekirdekler bitince başlar.
+    void copy(void* destination, const void* source, std::size_t bytes,
+              cudaMemcpyKind kind, const char* operation) const {
+        if (onHost_) {
+            throwIfFailed(cudaDeviceSynchronize(), operation);
+            kind = cudaMemcpyDefault;
+        }
+        throwIfFailed(cudaMemcpy(destination, source, bytes, kind), operation);
     }
 
     T* data_ = nullptr;
     std::size_t size_ = 0;
+    bool onHost_ = false;   // sabitlenmiş sistem RAM'inde (Kcore::GpuMemory, ek bellek)
 };
 
 template<typename T>

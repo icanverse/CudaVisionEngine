@@ -23,16 +23,16 @@ namespace Kdata {
         bool enableHardwareOpenCL = false;
         bool enableHardwareCPU = false;
 
-        bool enableSharedMemory = true;
+        bool enableSharedMemory = true;   // ek bellek: VRAM azalınca RAM (Kcore::GpuMemory)
 
-        // BELLEK LİMİTLERİ (MB)
+        // BELLEK LİMİTLERİ (MB): ram_limit ek belleğin, vram_limit tamponlarımızın sınırı
         int ram_limit = 8192;
         int vram_limit = 8192;
 
         // Yollar
         std::vector<std::string> recentProjectsPaths;
-        std::string cache_path = "";
-        std::string default_export_path = "";
+        std::string cache_path = "";            // boş: AppPaths::dataDirectory
+        std::string default_export_path = "";   // boş: Resimler
 
         // Motor içi konfigürasyonlar
         bool enableAutoSave = true;

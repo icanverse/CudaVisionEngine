@@ -12,6 +12,8 @@ add_library(kivilcim-core STATIC
         include/Cuda/HardwareDetector.h
         include/Cuda/GpuCheck.h
         src/Cuda/GpuCheck.cpp
+        include/Cuda/GpuMemory.h
+        src/Cuda/GpuMemory.cpp
         src/Cuda/GpuProbe.cu
         include/Platform/FatalDialog.h
         src/Platform/FatalDialog.cpp

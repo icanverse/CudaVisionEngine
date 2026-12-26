@@ -66,6 +66,7 @@ namespace Krender {
         void* function = nullptr;    // CUfunction
         float* scratch = nullptr;    // KvImage::source
         std::size_t scratchCount = 0;
+        bool scratchOnHost = false;    // ek bellekte (Kcore::GpuMemory)
 
         float* tables = nullptr;     // KvParams::tables
         std::size_t tableCount = 0;

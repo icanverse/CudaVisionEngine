@@ -1,6 +1,7 @@
 #pragma once
 #include <GLFW/glfw3.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -153,6 +154,9 @@ private:
     [[nodiscard]] std::string uniquePageName(const std::string& base) const;
 
     Kdata::PreferenceData userPrefs;
+    std::string appliedCachePath;
+    std::string appliedExportPath;
+    void applySettings();
     Kivilcim::UI::PreferencesPanel preferencesPanel;
 
     GLFWwindow* windowHandle;
@@ -229,6 +233,7 @@ private:
     void applyRecovery(const Kui::RecoveryStore::Entry& entry);   // openProject içinden: sayfalar kopyadan
 
     void openProject(int projectId);
+    std::chrono::steady_clock::time_point lastLibraryOpen{};   // kütüphaneden son açılış (çift tıklama süzgeci)
     void toggleTheme();
     void savePreferences();
     void closeWorkspace();
