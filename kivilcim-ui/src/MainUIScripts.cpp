@@ -93,7 +93,11 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
 
     // Belge gerektirmeyenler
     if (change.kind == Kind::NOTIFY) {
-        showDocumentMessage(change.pluginName + ": " + change.text, false);
+        // Görünen bir hata iletisinin (ör. "Proje kaydedilemedi") yerine geçmez.
+        const Kdata::DocumentTabsData& documents = appState.documents;
+        if (!documents.messageError || documents.message.empty() || ImGui::GetTime() >= documents.messageUntil) {
+            showDocumentMessage(change.pluginName + ": " + change.text, false);
+        }
         return result;
     }
     if (change.kind == Kind::PICK_OPEN || change.kind == Kind::PICK_SAVE) {

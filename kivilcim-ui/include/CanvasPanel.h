@@ -6,6 +6,7 @@
 #include "Tools/CropTool.h"
 #include "Tools/MagneticLassoTool.h"
 #include "Tools/SelectionTool.h"
+#include "Tools/ShapeTool.h"
 #include "Tools/TextTool.h"
 #include "Tools/TransformTool.h"
 #include "Transform/CanvasTransform.h"
@@ -50,6 +51,7 @@ private:
     Kui::CropTool cropTool;
     Kui::TransformTool transformTool;
     Kui::TextTool textTool;
+    Kui::ShapeTool shapeTool;
     Kui::MagneticLassoTool magneticTool;
     Kui::ColorRangeTool rangeTool;
 
@@ -66,6 +68,11 @@ private:
                           bool activated, bool active, bool released);
     void drawBrushCursor(ImDrawList* drawList, const Kdata::WorkspaceStateData* state,
                          const Kutil::CanvasTransform& transform) const;
+    // Renk seçici (ya da fırçada Alt): imlecin altındaki rengi okutur.
+    bool pickingColor = false;
+    void handleColorPick(Kdata::WorkspaceStateData* state, const Kutil::CanvasTransform& transform, bool hovered,
+                         bool activated, bool active);
+    static void drawColorPick(ImDrawList* drawList, const Kdata::WorkspaceStateData& state);
     static void pickColor(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform);
 
     // Baz Bar'ın görünüm eylemleri (döndür, yakınlaştır, aynala).

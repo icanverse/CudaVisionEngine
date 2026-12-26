@@ -376,9 +376,9 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             layers.layers.push_back(saved);
         } else if (saved.type == Kdata::LayerType::GROUP) {
             layers.layers.push_back(saved);
-        } else if (saved.type == Kdata::LayerType::TEXT || saved.type == Kdata::LayerType::LIGHT ||
-                   saved.type == Kdata::LayerType::MATERIAL) {
-            // Metnin piksel hali TextPipeline'da, ışığın aydınlatması LightingPipeline'da,
+        } else if (saved.type == Kdata::LayerType::TEXT || saved.type == Kdata::LayerType::SHAPE ||
+                   saved.type == Kdata::LayerType::LIGHT || saved.type == Kdata::LayerType::MATERIAL) {
+            // Metnin piksel hali TextPipeline'da, şeklinki ShapePipeline'da, ışığın aydınlatması LightingPipeline'da,
             // materyalin sonucu MaterialPipeline'da yeniden üretilir.
             layers.layers.push_back(saved);
         }

@@ -18,7 +18,8 @@ namespace Kdata {
         DEPTH = 3,      // Fiziksel katman: derinlik verisi, tuvalde çizilmez (Kdepth)
         LIGHT = 4,      // Işık katmanı: fiziksel katmanın derinliğiyle altındakileri aydınlatır (Klight)
         MATERIAL = 5,   // Materyal katmanı: materyal grafiğini (Knode) maskesi kadar altındakilere uygular
-        GROUP = 6       // Katman grubu: içeriği yoktur, üyeleri Layer::parentId ile bağlanır (Kdata::LayerTree)
+        GROUP = 6,      // Katman grubu: içeriği yoktur, üyeleri Layer::parentId ile bağlanır (Kdata::LayerTree)
+        SHAPE = 7       // Şekil katmanı: düzenlenebilir daire, çizgi, dikdörtgen ya da vektör yolu
     };
 
     // Karışım modları. Numaralar kayda yazılır ve Kernels/BlendModes.cuh ile aynıdır (adlar ve menü sırası orada):
@@ -190,7 +191,7 @@ namespace Kdata {
         bool isLocked = false;
         float opacity = 1.0f;
 
-        Transform transform;           // PIXEL, TEXT, GROUP: tuvaldeki konum, boyut ve biçim (maskeleri birlikte taşınır)
+        Transform transform;           // PIXEL, TEXT, SHAPE, GROUP: tuvaldeki konum, boyut ve biçim (maskeleri birlikte taşınır)
         std::string sourcePath = "";   // Eğer dışarıdan sürüklenmiş bir PNG ise orijinal yolu
 
         unsigned int thumbnailTextureID = 0;  // sahibi katman değilse (ör. kütüphane küçük resmi) silinmez
@@ -212,6 +213,9 @@ namespace Kdata {
 
         // Yalnızca TEXT katmanında anlamlıdır.
         TextContent text;
+
+        // Yalnızca SHAPE katmanında anlamlıdır (piksel hali Kui::ShapePipeline'da üretilir).
+        ShapeContent shape;
 
         // Yalnızca LIGHT katmanında anlamlıdır: ışıklar ve derinliğin alındığı fiziksel katman.
         Klight::LightingSettings lighting;

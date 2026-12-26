@@ -43,7 +43,7 @@ void TransformPipeline::measure(Kdata::WorkspaceStateData& state, const LayerSta
     const int end = layer.type == Kdata::LayerType::GROUP ? index : index + 1;
     for (int i = begin; i < end; ++i) {
         const Kdata::Layer& member = layers.layers[i];
-        if (member.type != Kdata::LayerType::PIXEL && member.type != Kdata::LayerType::TEXT) continue;
+        if (member.type != Kdata::LayerType::PIXEL && member.type != Kdata::LayerType::TEXT && member.type != Kdata::LayerType::SHAPE) continue;
         const unsigned char* pixels = layerStack.getPixels(member.id);
         float l = 0.0f, t = 0.0f, r = 1.0f, b = 1.0f;
         if (pixels == nullptr || !Kutil::LayerResampler::contentBounds(pixels, layerStack.getWidth(), layerStack.getHeight(), l, t, r, b)) continue;

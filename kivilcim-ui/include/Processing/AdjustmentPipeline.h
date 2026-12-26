@@ -126,6 +126,9 @@ namespace Kui {
         // Birleştirilmiş görüntüyü CPU'ya kopyalar (float RGBA 0-1, proxy boyutu, satır 0 alt kenar).
         bool readComposite(std::vector<float>& rgba) const;
 
+        // Birleştirilmiş önizlemenin normalize (y aşağı) noktadaki rengi, side × side pikselin ortalaması (sRGB).
+        bool readColor(float x, float y, int side, float rgb[3]) const;
+
         [[nodiscard]] bool isReady() const;
         [[nodiscard]] unsigned int getTextureId() const;
         [[nodiscard]] int getProxyWidth() const { return proxyWidth; }
@@ -193,12 +196,12 @@ namespace Kui {
         };
 
         // Büyütülen metnin yüksek çözünürlüklü kaynağı.
-        struct DetailedText {
+        struct DetailedLayer {
             Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;
             const unsigned char* source = nullptr;
             unsigned long long revision = ~0ULL;
             int factor = 0;
-            int width = 0;                  // yalnızca metnin bölgesi (Kutil::TextDetail)
+            int width = 0;                  // yalnızca içeriğin bölgesi (Kutil::LayerDetail)
             int height = 0;
             Kutil::LayerTransform placement;
         };
@@ -268,7 +271,7 @@ namespace Kui {
 
         bool offscreen = false;
         std::unordered_map<int, ScaledLayer> scaledLayers;              // katman id → büyütülmüş piksel
-        std::unordered_map<int, DetailedText> detailedTexts;            // katman id → büyütülmüş metin kaynağı
+        std::unordered_map<int, DetailedLayer> detailedLayers;            // katman id → büyütülmüş metin / şekil kaynağı
         std::unordered_map<int, Kivilcim::Core::Cuda::CudaBuffer<unsigned char>> movedMasks;   // ayar id → dönüştürülmüş şekil maskesi
         Kutil::LayerResampler resampler;
         std::unique_ptr<Kutil::TextRasterizer> textRasterizer;          // ekransız modda metin katmanları

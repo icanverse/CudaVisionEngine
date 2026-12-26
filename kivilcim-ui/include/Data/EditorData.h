@@ -2,6 +2,7 @@
 #include "Export/ImageExporter.h"
 
 #include <string>
+#include <vector>
 // Gerekirse Node veya IsoLine yapılarını buraya include edebilirsin
 
 namespace Kdata {
@@ -59,6 +60,14 @@ namespace Kdata {
         std::string folder;
         std::string fileName;
         std::string pluginFormat;       // eklentinin DISA_AKTAR öğesi (UiItem kimliği; boş: yerleşik biçim)
+    };
+
+    // İçe aktar: seçilen görseller etkin sayfaya katman ya da belgeye yeni sayfa olur.
+    struct ImportContext {
+        static constexpr int AS_LAYER = 0;
+        static constexpr int AS_PAGE = 1;
+        std::vector<std::string> paths;
+        int target = AS_LAYER;          // son seçim hatırlanır
     };
 
     // Farklı kaydet: projenin kopyası (yeni kimlik) kütüphaneye eklenir.
@@ -125,6 +134,7 @@ namespace Kdata {
         LightingContext lightingCtx;
         ExportContext exportCtx;
         SaveAsContext saveAsCtx;
+        ImportContext importCtx;
         NodeGraphContext nodeGraphCtx;
 
         bool isEditorActive() const {

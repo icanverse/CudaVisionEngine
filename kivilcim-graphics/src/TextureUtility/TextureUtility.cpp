@@ -447,9 +447,11 @@ bool TextureUtility::savePixelsPng(
         return false;
     }
 
-    stbi_flip_vertically_on_write(1);
-    const int written = stbi_write_png(path.c_str(), width, height, channels, pixels, width * channels);
-    stbi_flip_vertically_on_write(0);
+    // Son satirdan geriye dogru yazilir. stb'nin cevirme ayari genel bir degiskendir; kurtarma kopyasi
+    // arka planda yazilirken ana is parcacigi da PNG yazabildigi icin kullanilmaz.
+    const int stride = width * channels;
+    const unsigned char* top = pixels + static_cast<std::size_t>(height - 1) * stride;
+    const int written = stbi_write_png(path.c_str(), width, height, channels, top, -stride);
 
     if (!written) {
         std::cerr << "[TextureUtility] PNG yazilamadi: " << path << std::endl;

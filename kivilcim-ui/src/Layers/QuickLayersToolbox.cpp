@@ -474,6 +474,16 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         ToolboxUI::drawIcon(drawList, Icon::Material,
                             ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
                             ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 240));
+    } else if (layer.type == Kdata::LayerType::SHAPE) {
+        // Şekil: kendi renginde simgesi; açık renk koyu, koyu renk açık zeminde
+        const float* color = layer.shape.style.color;
+        const bool bright = 0.299f * color[0] + 0.587f * color[1] + 0.114f * color[2] > 0.5f;
+        drawList->AddRectFilled(thumbMin, thumbMax, bright ? IM_COL32(45, 47, 56, 255) : IM_COL32(222, 224, 230, 255), 4.0f);
+        const Icon icon = layer.shape.type == Kdata::ShapeType::CIRCLE ? Icon::Circle
+                        : layer.shape.type == Kdata::ShapeType::LINE   ? Icon::Line
+                        : layer.shape.type == Kdata::ShapeType::SQUARE ? Icon::Square : Icon::Vector;
+        ToolboxUI::drawIcon(drawList, icon, ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f), ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f),
+                            ImGui::ColorConvertFloat4ToU32(ImVec4(color[0], color[1], color[2], 1.0f)));
     } else if (layer.thumbnailTextureID != 0) {
         drawList->AddImage(
             (ImTextureID)(intptr_t)layer.thumbnailTextureID,

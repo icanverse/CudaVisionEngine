@@ -43,6 +43,11 @@ namespace Kui {
             return utf8(dataDirectory() / "user_prefs.kvlcm-user-pref");
         }
 
+        // Hata gunlukleri ve cokme dokumleri (Kcore::AppLog).
+        static std::filesystem::path logDirectory() {
+            return dataDirectory() / "gunluk";
+        }
+
         // Yeni projelerin varsayilan kayit klasoru: Belgeler/KivilcimProjects
         static std::string defaultProjectsDirectory() {
             return utf8(homeDirectory() / "Documents" / "KivilcimProjects");

@@ -5,6 +5,7 @@
 #include "Dialogs/DialogFrame.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
+#include "Persistence/FileDialogs.h"
 #include "Persistence/KvlcmSerializer.h"
 #include "Plugins/PluginManagerView.h"
 #include "Theme/SircaTheme.h"
@@ -300,6 +301,15 @@ namespace Kivilcim {
                         ImGui::SetNextItemWidth(220.0f);
                         if (Kui::SircaWidgets::sliderInt("##AutoSaveInterval", &userPrefs.autoSaveIntervalMinutes, 1, 60, "%d dakika")) isChanged = true;
                     }
+                    hintText("Kaydedilmemiş çalışmanın ayrı bir kurtarma kopyası yazılır, projenin kaydı değişmez. "
+                             "Program beklenmedik biçimde kapanırsa bir sonraki açılışta önerilir.");
+
+                    sectionHeader("Hata günlüğü");
+                    if (Kui::DialogFrame::secondaryButton("Günlük klasörünü aç", ImVec2(180.0f, 32.0f))) {
+                        Kui::FileDialogs::revealInExplorer(Kui::AppPaths::utf8(Kui::AppPaths::logDirectory()));
+                    }
+                    hintText("Sorun bildirirken en yeni günlük dosyasını ekleyin. Günlükler yalnızca bu bilgisayarda durur; "
+                             "açtığınız dosyaların adlarını içerir.");
 
                 }
 

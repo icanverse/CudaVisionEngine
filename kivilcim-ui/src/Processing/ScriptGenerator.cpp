@@ -393,6 +393,11 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                 break;
             }
 
+            case Kdata::LayerType::SHAPE:
+                note("\"" + layer.name + "\" şekil katmanı betikte henüz yok; atlandı",
+                     "shape layer \"" + layer.name + "\" is not in scripts yet; skipped");
+                break;
+
             case Kdata::LayerType::TEXT: {
                 const Kdata::TextContent& text = layer.text;
                 if (text.text.empty()) break;

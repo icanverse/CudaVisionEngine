@@ -17,6 +17,7 @@
 #include "TextureUtility/TextureUtility.h"
 #include "stb_image_resize.h"
 #include "Import/ImageReader.h"
+#include "Shape/ShapeRasterizer.h"
 #include "Text/TextDetail.h"
 #include "Text/TextRasterizer.h"
 
@@ -201,7 +202,7 @@ void AdjustmentPipeline::release() {
     scaledLayers.clear();
     adjustmentMasks.clear();
     movedMasks.clear();
-    detailedTexts.clear();
+    detailedLayers.clear();
     resampler.release();
     maskScratch.reset();
     scaledMasks.clear();
@@ -323,6 +324,28 @@ bool AdjustmentPipeline::readComposite(std::vector<float>& rgba) const {
     } catch (const std::exception& error) {
         std::cerr << "[AdjustmentPipeline] Birlestirme okunamadi: " << error.what() << "\n";
         return false;
+    }
+    return true;
+}
+
+bool AdjustmentPipeline::readColor(float x, float y, int side, float rgb[3]) const {
+    if (!hasRendered || compositeBuffer.empty() || x < 0.0f || y < 0.0f || x >= 1.0f || y >= 1.0f) return false;
+    const int centerX = std::min(static_cast<int>(x * proxyWidth), proxyWidth - 1);
+    const int centerY = std::min(static_cast<int>((1.0f - y) * proxyHeight), proxyHeight - 1);   // satır 0 alt kenar
+    const int half = std::clamp(side, 1, 15) / 2;
+    const int left = std::max(centerX - half, 0), right = std::min(centerX + half, proxyWidth - 1);
+    const int low = std::max(centerY - half, 0), high = std::min(centerY + half, proxyHeight - 1);
+    const int columns = right - left + 1, rows = high - low + 1;
+    std::vector<float> pixels(static_cast<std::size_t>(columns) * rows * 4);
+    const std::size_t rowBytes = static_cast<std::size_t>(columns) * 4 * sizeof(float);
+    if (cudaMemcpy2D(pixels.data(), rowBytes, compositeBuffer.data() + (static_cast<std::size_t>(low) * proxyWidth + left) * 4,
+                     static_cast<std::size_t>(proxyWidth) * 4 * sizeof(float), rowBytes, rows, cudaMemcpyDeviceToHost) != cudaSuccess) {
+        return false;
+    }
+    for (int c = 0; c < 3; ++c) {
+        float sum = 0.0f;
+        for (std::size_t i = 0; i < pixels.size(); i += 4) sum += pixels[i + c];
+        rgb[c] = std::clamp(sum / static_cast<float>(columns * rows), 0.0f, 1.0f);
     }
     return true;
 }
@@ -502,7 +525,7 @@ void AdjustmentPipeline::composite(const Kdata::LayerData& layers, const LayerSt
     // Silinmiş katmanların ve maskelerin önbelleği bırakılır.
     const auto layerExists = [&](const auto& entry) { return Kdata::LayerTree::indexOf(layers, entry.first) >= 0; };
     std::erase_if(adjustedLayers, [&](const auto& entry) { return !layerExists(entry); });
-    std::erase_if(detailedTexts, [&](const auto& entry) { return !layerExists(entry); });
+    std::erase_if(detailedLayers, [&](const auto& entry) { return !layerExists(entry); });
     std::erase_if(scaledLayers, [&](const auto& entry) { return !layerExists(entry); });
     std::erase_if(scaledMasks, [&](const auto& entry) { return layerStack.maskBuffer(entry.first) == nullptr; });
 
@@ -611,7 +634,8 @@ void AdjustmentPipeline::drawLayer(const Kdata::LayerData& layers, const LayerSt
         }
 
         case Kdata::LayerType::PIXEL:
-        case Kdata::LayerType::TEXT: {   // metnin pikselleri TextPipeline'dan
+        case Kdata::LayerType::SHAPE:    // şeklin pikselleri ShapePipeline'dan, metninki TextPipeline'dan
+        case Kdata::LayerType::TEXT: {
             const Kutil::TransformChain chain = chainOf(layers, index);
             const unsigned char* pixels = layerPixels(layer, layerStack, chain);
             if (pixels == nullptr) return;
@@ -755,28 +779,37 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
         int sourceWidth = stackWidth, sourceHeight = stackHeight;
         const float enlarge = chain.magnification() * static_cast<float>(proxyWidth) / stackWidth;
         Kutil::TransformChain sourceChain = chain;
-        const int factor = layer.type == Kdata::LayerType::TEXT ? Kutil::TextDetail::factorFor(enlarge) : 1;
+        const bool isText = layer.type == Kdata::LayerType::TEXT;
+        const bool isShape = layer.type == Kdata::LayerType::SHAPE;
+        const int factor = isText || isShape ? Kutil::LayerDetail::factorFor(enlarge) : 1;
         if (factor > 1) {
-            // Büyütülen metin yüksek çözünürlükte yeniden çizilir; ölçek sürüklenirken yalnızca kat değişince yenilenir.
-            DetailedText& detailed = detailedTexts[layerId];
+            // Büyütülen metin ve şekil yüksek çözünürlükte yeniden çizilir; ölçek sürüklenirken yalnızca kat değişince yenilenir.
+            DetailedLayer& detailed = detailedLayers[layerId];
             if (detailed.factor != factor || detailed.source != pixels || detailed.revision != layerStack.getContentRevision()) {
                 detailed.factor = factor;
                 detailed.source = pixels;
                 detailed.revision = layerStack.getContentRevision();
                 detailed.width = 0;
-                if (!textRasterizer) textRasterizer = std::make_unique<Kutil::TextRasterizer>();
-                const Kdata::TextContent& content = layer.text;
                 float left = 0.0f, top = 0.0f, right = 1.0f, bottom = 1.0f;
-                Kutil::TextDetail detail;
                 const float projectToBuffer = originalWidth > 0 ? static_cast<float>(stackWidth) / originalWidth : 1.0f;
-                if (Kutil::LayerResampler::contentBounds(pixels, stackWidth, stackHeight, left, top, right, bottom) &&
-                    detail.render(*textRasterizer, content.text, content.x, content.y, content.boxWidth, content.style, stackWidth,
-                                  stackHeight, projectToBuffer, factor, left, top, right, bottom)) {
+                const auto keep = [&](const Kutil::LayerDetail& detail) {
                     detailed.pixels.resizeDiscard(detail.rgba.size());
                     detailed.pixels.copyFromHost(detail.rgba.data(), detail.rgba.size());
                     detailed.width = detail.width;
                     detailed.height = detail.height;
                     detailed.placement = detail.placement;
+                };
+                if (!Kutil::LayerResampler::contentBounds(pixels, stackWidth, stackHeight, left, top, right, bottom)) {
+                    // boş katman
+                } else if (isShape) {
+                    Kutil::ShapeDetail detail;
+                    if (detail.render(layer.shape, stackWidth, stackHeight, projectToBuffer, factor, left, top, right, bottom)) keep(detail);
+                } else {
+                    if (!textRasterizer) textRasterizer = std::make_unique<Kutil::TextRasterizer>();
+                    const Kdata::TextContent& content = layer.text;
+                    Kutil::TextDetail detail;
+                    if (detail.render(*textRasterizer, content.text, content.x, content.y, content.boxWidth, content.style, stackWidth,
+                                      stackHeight, projectToBuffer, factor, left, top, right, bottom)) keep(detail);
                 }
             }
             if (detailed.width > 0) {
@@ -788,7 +821,7 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
                 for (const Kutil::LayerTransform& step : chain.getSteps()) sourceChain.add(step);
             }
         } else {
-            detailedTexts.erase(layerId);
+            detailedLayers.erase(layerId);
         }
         resampler.rgba8(source, sourceWidth, sourceHeight, scaled.pixels.data(), proxyWidth, proxyHeight, sourceChain);
         scaled.revision = layerStack.getContentRevision();
@@ -796,8 +829,17 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
         return scaled.pixels.data();
     }
 
-    // Metin büyütülecekse bu boyutta ayarlarından yeniden çizilir (keskin; TextPipeline ile aynı ölçek).
+    // Şekil ve metin büyütülecekse bu boyutta ayarlarından yeniden çizilir (keskin; TextPipeline ile aynı ölçek).
     const bool upscale = proxyWidth > stackWidth || proxyHeight > stackHeight;
+    if (upscale && layer.type == Kdata::LayerType::SHAPE) {
+        std::vector<unsigned char> rgba;
+        const float projectToBuffer = originalWidth > 0 ? static_cast<float>(proxyWidth) / originalWidth : 1.0f;
+        Kutil::ShapeRasterizer::render(layer.shape, proxyWidth, proxyHeight, projectToBuffer, rgba);
+        scaled.pixels.copyFromHost(rgba.data(), rgba.size());
+        scaled.revision = layerStack.getContentRevision();
+        scaled.source = pixels;
+        return scaled.pixels.data();
+    }
     if (upscale && layer.type == Kdata::LayerType::TEXT) {
         if (!textRasterizer) textRasterizer = std::make_unique<Kutil::TextRasterizer>();
         const Kdata::TextContent& content = layer.text;

@@ -172,6 +172,7 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
         Kui::AppPaths::libraryFile()
     );
     leftPanel.loadWorkspace();
+    recoveries = Kui::RecoveryStore::scan();   // beklenmedik kapanistan kalan calisma
 
     // Ekrana birakilan dosyalar (ImGui GLFW backend'i drop callback'i kullanmaz)
     glfwSetDropCallback(windowHandle, &MainUI::onFilesDropped);
@@ -184,6 +185,7 @@ MainUI::~MainUI() {
     Kplugin::ScriptHost::stop();   // betik iş parçacıkları arayüz kapanmadan durur
     leftPanel.saveWorkspace();
     closeWorkspace();
+    recoveryDialog.release();
 
     if (logoTextureId != 0) {
         glDeleteTextures(1, &logoTextureId);
@@ -222,10 +224,15 @@ void MainUI::openProject(int projectId) {
             hideStartScreen();
             return;
         }
-        // Baska projeye geciliyor: acik olanin degisiklikleri kaybolmasin.
-        if (workspaceDirty()) {
-            saveWorkspaceProject();
-        }
+    }
+
+    // Beklenmedik kapanistan kalan kopyasi varsa once hangisinin acilacagi sorulur.
+    if (openingRecovery == nullptr && offerRecovery(projectId)) return;
+
+    // Baska projeye geciliyor: acik olanin degisiklikleri kaybolmasin.
+    if (currentMode == AppMode::WORKSPACE && workspaceDirty()) {
+        saveWorkspaceProject();
+        if (workspaceDirty()) writeRecoveryCopy();   // kaydedilemedi: hic olmazsa kurtarma kopyasi kalsin
     }
 
     leftPanel.markProjectOpened(projectId);
@@ -245,7 +252,7 @@ void MainUI::openProject(int projectId) {
     appState.project = *project;
 
     // Sayfalar: kayıtlı liste, yoksa projenin kendisi tek sayfa. Yalnızca etkin sayfa GPU'ya yüklenir.
-    Kui::ProjectStore::loadPages(documentProject, appState.pages);
+    Kui::ProjectStore::loadPages(openingRecovery != nullptr ? openingRecovery->stored : documentProject, appState.pages);
     if (appState.pages.presentation && !Kui::PresentationFeature::available() && Kui::PresentationFeature::hasData(appState.pages)) {
         showDocumentMessage("Bu sunumun müzik, ses ve geçişleri Sunum eklentisi olmadan görünmez; belgede korunur.", false);
     }
@@ -255,9 +262,18 @@ void MainUI::openProject(int projectId) {
         pendingPresentation = false;
     }
     // Başka belgelerden bağlantılı aktarılan içerik: kaynak o zamandan beri kaydedildiyse yenilenir.
-    for (Kdata::PageData& page : appState.pages.pages) refreshPageLinks(page);
+    if (openingRecovery == nullptr) {
+        for (Kdata::PageData& page : appState.pages.pages) refreshPageLinks(page);
+    }
     loadPageThumbnails();
-    loadActivePage(nullptr);
+    const Kui::PageSnapshot* recovered = nullptr;
+    if (openingRecovery != nullptr) {
+        applyRecovery(*openingRecovery);
+        const Kdata::PagesData& pages = appState.pages;
+        const auto found = pages.valid(pages.activeIndex) ? pageMemory.find(pages.pages[pages.activeIndex].id) : pageMemory.end();
+        if (found != pageMemory.end()) recovered = found->second.get();
+    }
+    loadActivePage(recovered);
 
     // Birlikte açılan / bırakılan diğer görseller sayfa olarak eklenir.
     if (!pendingPageImages.empty()) {
@@ -269,6 +285,7 @@ void MainUI::openProject(int projectId) {
     // Motoru "Çalışma (Editör)" moduna geçir!
     currentMode = AppMode::WORKSPACE;
     rememberOpenDocument();
+    resetRecoveryClock();
     hideStartScreen();
 }
 
@@ -608,7 +625,11 @@ void MainUI::saveWorkspaceProject() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
     if (savePages(documentProject, false)) {
         workspaceHistory.markSaved();
+        recoveryStore.discard(documentProject.id);   // kayit kurtarma kopyasindan yeni
+        resetRecoveryClock();
         Kplugin::ScriptHost::documentSaved();
+    } else {
+        showDocumentMessage("Proje kaydedilemedi. Diskte yer ve klasöre yazma izni olduğundan emin olun.", true);
     }
 }
 
@@ -650,6 +671,8 @@ void MainUI::saveProjectAs() {
 
     if (context.continueWithCopy) {
         workspaceHistory.markSaved();
+        recoveryStore.discard(documentProject.id);   // degisiklikler artik kopyada
+        resetRecoveryClock();
         leftPanel.markProjectOpened(copy.id);
         // Sekme kopyaya geçer (aynı yerde, yeni adla).
         for (Kdata::DocumentTab& tab : appState.documents.tabs) {
@@ -868,6 +891,7 @@ void MainUI::closeWorkspace() {
     // Kaydedilmemis degisiklik varsa calisma alani kapanirken otomatik kaydedilir.
     if (currentMode == AppMode::WORKSPACE && workspaceDirty()) {
         saveWorkspaceProject();
+        if (workspaceDirty()) writeRecoveryCopy();   // kaydedilemedi: bir sonraki acilista onerilir
     }
     workspaceHistory.clear();
     releasePageContent();
@@ -956,6 +980,7 @@ void MainUI::processWorkspaceInput() {
         appState.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::SAVE_AS_DIALOG ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::IMPORT_DIALOG ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
         return;   // editorun / pencerenin kendi kisayollari var
     }
@@ -969,7 +994,9 @@ void MainUI::processWorkspaceInput() {
         return;
     }
 
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z) && !appState.shapeEdit.draft.empty()) {
+        appState.shapeEdit.draft.pop_back();   // çizilmekte olan yolun son noktası
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
         appState.tools.lastFiredAction = Kdata::InstantAction::UNDO;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) {
@@ -1114,6 +1141,7 @@ void MainUI::renderPanels() {
         rightPanel.setUntitledName(leftPanel.getNextUntitledName());
         rightPanel.render(io.DisplaySize.x, io.DisplaySize.y);
 
+        renderRecoveryDialog();
         renderExitConfirm();
     } else {
         rightPanel.update();   // başlangıç ekranı gizliyken de görselden proje oluşturma tamamlanır
@@ -1154,8 +1182,9 @@ void MainUI::renderPanels() {
             appState.saveRequested = false;
             saveWorkspaceProject();
         }
-        // Metin katmanlarının piksel hali (yalnızca içerik değişince yeniden üretilir).
+        // Metin ve şekil katmanlarının piksel hali (yalnızca içerik değişince yeniden üretilir).
         textPipeline.update(appState, layerStack, appState.project.projectWidth);
+        shapePipeline.update(appState, layerStack, appState.project.projectWidth);
         lightingPipeline.update(appState, layerStack);
         createMaterialLayer();
         materialPipeline.update(appState, layerStack);
@@ -1197,6 +1226,7 @@ void MainUI::renderPanels() {
         clipboardPipeline.updateMove(appState, layerStack, adjustmentPipeline, selectionPipeline);
         magneticPipeline.update(appState, adjustmentPipeline);
         colorSelectPipeline.update(appState, layerStack, adjustmentPipeline);
+        Kui::ColorPicker::update(appState, adjustmentPipeline);
 
         depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
         lightingEditor.render(appState, layerStack);
@@ -1207,6 +1237,9 @@ void MainUI::renderPanels() {
         // Dosya pencereleri (çalışma alanı penceresinin ortasında)
         if (saveAsDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId())) {
             saveProjectAs();
+        }
+        if (importDialog.render(appState, workspaceUI.getViewportId())) {
+            importImages();
         }
         if (exportDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId(),
                                 adjustmentPipeline.getProxyWidth(), adjustmentPipeline.getProxyHeight())) {
@@ -1224,7 +1257,10 @@ void MainUI::renderPanels() {
                                       appState.colorTools.galleryOpen);
         // Art arda yazılan harfler tek geri alma adımıdır (metin aracı bekletir).
         workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive() ||
-                                          appState.textEdit.historyHoldFrame == ImGui::GetFrameCount());
+                                          appState.textEdit.historyHoldFrame == ImGui::GetFrameCount() ||
+                                          appState.shapeEdit.historyHoldFrame == ImGui::GetFrameCount());
+
+        updateRecovery();
 
         if (appState.themeToggleRequested) {
             appState.themeToggleRequested = false;

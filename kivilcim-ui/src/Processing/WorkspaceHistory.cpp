@@ -30,7 +30,7 @@ bool sameLayers(const Kdata::LayerData& a, const Kdata::LayerData& b) {
         if (x.id != y.id || x.name != y.name || x.type != y.type || x.blendMode != y.blendMode ||
             x.isVisible != y.isVisible || x.isLocked != y.isLocked || x.opacity != y.opacity ||
             x.isBackground != y.isBackground || x.adjustments.size() != y.adjustments.size() ||
-            !x.text.sameContent(y.text) || x.lighting != y.lighting || x.lightDepthLayerId != y.lightDepthLayerId ||
+            !x.text.sameContent(y.text) || !(x.shape == y.shape) || x.lighting != y.lighting || x.lightDepthLayerId != y.lightDepthLayerId ||
             !(x.material == y.material) || x.parentId != y.parentId || x.isClipped != y.isClipped || x.isRetouch != y.isRetouch ||
             !(x.pixelMask == y.pixelMask) || !(x.transform == y.transform)) {
             return false;
@@ -75,24 +75,26 @@ void WorkspaceHistory::clear() {
     isSuspended = false;
 }
 
+bool WorkspaceHistory::hasPendingChange(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack) const {
+    if (current < 0) return false;
+    const Step& last = steps[current];
+    return !sameAdjustments(last.adjustments, state.tools.adjustmentCtx) || !sameLayers(last.layers, state.layers) ||
+           last.selection != state.selection.shapes || !(last.crop == state.crop) ||
+           last.contentSignature != layerStack.contentSignature();
+}
+
 void WorkspaceHistory::captureIfChanged(Kdata::WorkspaceStateData& state, const LayerStack& layerStack, bool interfaceBusy) {
     if (current < 0) return;
     updateFlags(state);
     if (isSuspended || interfaceBusy) return;
-
-    const Step& last = steps[current];
-    const bool changed = !sameAdjustments(last.adjustments, state.tools.adjustmentCtx) ||
-                         !sameLayers(last.layers, state.layers) ||
-                         last.selection != state.selection.shapes ||
-                         !(last.crop == state.crop) ||
-                         last.contentSignature != layerStack.contentSignature();
-    if (!changed) return;
+    if (!hasPendingChange(state, layerStack)) return;
 
     // Yeni dal: ileri adımlar atılır.
     steps.erase(steps.begin() + current + 1, steps.end());
     if (savedStep > current) savedStep = -2;   // kaydedilmiş durum artık ulaşılamaz
 
     steps.push_back(capture(state, layerStack));
+    ++revision;
     current = static_cast<int>(steps.size()) - 1;
 
     if (steps.size() > maxSteps) {
@@ -105,6 +107,7 @@ void WorkspaceHistory::captureIfChanged(Kdata::WorkspaceStateData& state, const 
 }
 
 void WorkspaceHistory::apply(const Step& step, Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
+    ++revision;
     const int previousActive = state.layers.activeLayerIndex;
     const int previousId = state.layers.hasActiveLayer() ? state.layers.layers[previousActive].id : -1;
     const int previousAdjustment = state.layers.activeAdjustmentId;

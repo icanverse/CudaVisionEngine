@@ -42,6 +42,9 @@ const char* toolHint(Kdata::CanvasTool tool) {
     if (tool == Kdata::CanvasTool::TRANSFORM) return "Köşe: ölçek  ·  Dışı: döndür  ·  İçi: taşı  ·  Shift: oran / 15°  ·  Alt: ortadan  ·  Enter: bitti  ·  Esc: vazgeç";
     if (tool == Kdata::CanvasTool::SELECT_WAND) return "Tıkla: benzer rengi seç  ·  Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
     if (isRetouchTool(tool)) return "Alt+tık: kaynak seç  ·  Boya: rötuş katmanına yazar  ·  Seçim varsa yalnızca içine";
+    if (tool == Kdata::CanvasTool::COLOR_PICKER) return "Tıkla ya da basılı gezdir: rengi fırçaya, şekle ve yeni metne verir";
+    if (tool == Kdata::CanvasTool::SHAPES) return "Sürükle: çiz  ·  Shift: eşit / 45°  ·  Alt: ortadan  ·  Vektör: tıkla, Enter ile bitir  ·  Esc: seçimi bırak";
+    if (tool == Kdata::CanvasTool::BRUSH) return "Seçim varsa yalnızca içine boyar  ·  Alt: renk al  ·  Orta tuş: kaydır";
     if (isPaintTool(tool)) return "Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır";
     if (tool == Kdata::CanvasTool::MOVE) return "Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır";
     if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return "Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç";
@@ -191,9 +194,10 @@ void CanvasPanel::render(
             state->viewport.cameraPosX += io.MouseDelta.x;
             state->viewport.cameraPosY += io.MouseDelta.y;
         }
-        // Çift tık: metnin üstündeyse onu düzenler, değilse görünümü sıfırlar.
+        // Çift tık: metnin ya da şeklin üstündeyse onu düzenler, değilse görünümü sıfırlar.
         if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-            !textTool.openAtMouse(*state, makeTransform(state, fitMin, fitSize, false))) {
+            !textTool.openAtMouse(*state, makeTransform(state, fitMin, fitSize, false)) &&
+            !shapeTool.openAtMouse(*state, makeTransform(state, fitMin, fitSize, false))) {
             state->viewport.zoomLevel = 1.0f;
             state->viewport.cameraPosX = 0.0f;
             state->viewport.cameraPosY = 0.0f;
@@ -218,7 +222,9 @@ void CanvasPanel::render(
         if (tool == Kdata::CanvasTool::SELECT_WAND && activated) pickColor(*state, croppedTransform);
         cropTool.update(*state, fullTransform, hovered, activated, active);
         transformTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TRANSFORM && activated, active);
-        handlePaintInput(state, croppedTransform, isPaintTool(tool) && activated, active, released);
+        handleColorPick(state, croppedTransform, hovered, activated, active);
+        handlePaintInput(state, croppedTransform, isPaintTool(tool) && activated && !pickingColor, active, released);
+        shapeTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::SHAPES && activated, active, released);
         textTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TEXT && activated, active, released);
         handleMoveInput(state, croppedTransform, movesPixels && activated, active, released);
         rangeTool.update(*state, croppedTransform, hovered, activated, active);
@@ -242,7 +248,9 @@ void CanvasPanel::render(
 
         selectionTool.draw(drawList, transform);
         cropTool.draw(drawList, transform, contentMin, contentMax);
-        if (hovered && isPaintTool(tool)) drawBrushCursor(drawList, state, transform);
+        if (state->colorPick.active) drawColorPick(drawList, *state);
+        else if (hovered && isPaintTool(tool)) drawBrushCursor(drawList, state, transform);
+        shapeTool.draw(drawList, *state, transform);
         textTool.draw(drawList, *state, transform);
         transformTool.draw(drawList, *state, transform);
         magneticTool.draw(drawList, *state, transform);
@@ -336,6 +344,55 @@ void CanvasPanel::handlePaintInput(Kdata::WorkspaceStateData* state, const Kutil
     const float dx = mouse.x - lastPaintPoint.x;
     const float dy = mouse.y - lastPaintPoint.y;
     if (dx * dx + dy * dy >= 1.0f) push(mouse);
+}
+
+void CanvasPanel::handleColorPick(Kdata::WorkspaceStateData* state, const Kutil::CanvasTransform& transform, bool hovered,
+                                  bool activated, bool active) {
+    const Kdata::CanvasTool tool = state->tools.activeCanvasTool;
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool ready = tool == Kdata::CanvasTool::COLOR_PICKER || (tool == Kdata::CanvasTool::BRUSH && io.KeyAlt && !painting);
+    if (ready && activated) pickingColor = true;
+    if (!active) pickingColor = false;
+
+    Kdata::ColorPickInput& input = state->colorPick;
+    const Kutil::RoiPoint point = transform.screenToNormalized({io.MousePos.x, io.MousePos.y});
+    input.active = (pickingColor || (ready && hovered && !active)) && point.x >= 0.0f && point.y >= 0.0f && point.x < 1.0f && point.y < 1.0f;
+    input.commit = input.active && pickingColor;
+    input.x = point.x;
+    input.y = point.y;
+    if (!input.active) input.valid = false;
+    if (input.active) ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+}
+
+// İmlecin çevresinde halka: üst yarısı imlecin altındaki renk, alt yarısı şu anki fırça rengi.
+void CanvasPanel::drawColorPick(ImDrawList* drawList, const Kdata::WorkspaceStateData& state) {
+    constexpr float RADIUS = 30.0f, WIDTH = 13.0f, PI = 3.14159265f;
+    const Kdata::ColorPickInput& pick = state.colorPick;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const float* current = state.tools.brushCtx.color;
+    const ImU32 old = ImGui::ColorConvertFloat4ToU32(ImVec4(current[0], current[1], current[2], 1.0f));
+    const ImU32 fresh = pick.valid ? ImGui::ColorConvertFloat4ToU32(ImVec4(pick.color[0], pick.color[1], pick.color[2], 1.0f)) : old;
+
+    drawList->AddCircle(mouse, RADIUS, IM_COL32(0, 0, 0, 150), 64, WIDTH + 5.0f);
+    drawList->AddCircle(mouse, RADIUS, IM_COL32(255, 255, 255, 235), 64, WIDTH + 2.5f);
+    drawList->PathArcTo(mouse, RADIUS, PI, 2.0f * PI, 40);
+    drawList->PathStroke(fresh, 0, WIDTH);
+    drawList->PathArcTo(mouse, RADIUS, 0.0f, PI, 40);
+    drawList->PathStroke(old, 0, WIDTH);
+    for (const auto& [color, thickness] : {std::pair{IM_COL32(0, 0, 0, 190), 3.0f}, std::pair{IM_COL32(255, 255, 255, 240), 1.2f}}) {
+        for (const float sign : {-1.0f, 1.0f}) {
+            drawList->AddLine(ImVec2(mouse.x + sign * 3.0f, mouse.y), ImVec2(mouse.x + sign * 9.0f, mouse.y), color, thickness);
+            drawList->AddLine(ImVec2(mouse.x, mouse.y + sign * 3.0f), ImVec2(mouse.x, mouse.y + sign * 9.0f), color, thickness);
+        }
+    }
+    if (!pick.valid) return;
+    char hex[16];
+    std::snprintf(hex, sizeof(hex), "#%02X%02X%02X", static_cast<int>(pick.color[0] * 255.0f + 0.5f),
+                  static_cast<int>(pick.color[1] * 255.0f + 0.5f), static_cast<int>(pick.color[2] * 255.0f + 0.5f));
+    const ImVec2 size = ImGui::CalcTextSize(hex);
+    const ImVec2 at(mouse.x - size.x * 0.5f, mouse.y + RADIUS + WIDTH);
+    drawList->AddRectFilled(ImVec2(at.x - 7.0f, at.y - 3.0f), ImVec2(at.x + size.x + 7.0f, at.y + size.y + 3.0f), IM_COL32(15, 15, 20, 215), 6.0f);
+    drawList->AddText(at, IM_COL32(255, 255, 255, 240), hex);
 }
 
 // Sihirli değnek: tıklanan yer Kui::ColorSelectPipeline'a bırakılır. Görüntünün dışına tıklamak seçimi kaldırır.

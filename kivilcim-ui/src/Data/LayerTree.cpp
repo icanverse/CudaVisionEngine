@@ -64,7 +64,8 @@ bool LayerTree::isShown(const LayerData& layers, int index) {
 }
 
 bool LayerTree::canTransform(const Layer& layer) {
-    return !layer.isBackground && (layer.type == LayerType::PIXEL || layer.type == LayerType::TEXT || layer.type == LayerType::GROUP);
+    return !layer.isBackground && (layer.type == LayerType::PIXEL || layer.type == LayerType::TEXT ||
+                                    layer.type == LayerType::SHAPE || layer.type == LayerType::GROUP);
 }
 
 Kutil::TransformChain LayerTree::transformChain(const LayerData& layers, int index, float aspect, bool includeSelf) {

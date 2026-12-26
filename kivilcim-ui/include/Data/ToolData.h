@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "Shape/ShapeStyle.h"
 #include "Text/TextStyle.h"
 
 namespace Kdata {
@@ -47,6 +48,7 @@ namespace Kdata {
         LAYER_GROUP, LAYER_UNGROUP,
         LAYER_MASK,             // katmanlar panelinin maske düğmesi (panel içinde işlenir)
         LAYER_ADD_TEXT,         // Kdata::TextEditData::pendingX/Y konumunda metin katmanı
+        LAYER_ADD_SHAPE,        // Kdata::ShapeEditData::pending içeriğiyle şekil katmanı
 
         // Pano (seçim varsa yalnızca seçili alan; Kui::ClipboardPipeline işler)
         CUT, PASTE,
@@ -87,14 +89,20 @@ namespace Kdata {
         float opacity = 1.0f;
     };
 
-    enum class ShapeType { CIRCLE, LINE, SQUARE, VECTOR };
-    enum class ShapeDrawMode { STROKE, FILL };
+    using ShapeType = Kutil::ShapeType;
+    using ShapeDrawMode = Kutil::ShapeDrawMode;
+    using ShapeStyle = Kutil::ShapeStyle;
+    using ShapeContent = Kutil::ShapeContent;
 
+    // Yeni şeklin ayarları; bir şekil seçiliyken onun ayarlarıdır (Kui::ShapeTool eşitler).
     struct ShapeToolContext {
         ShapeType currentShape = ShapeType::SQUARE;
-        float thickness = 2.0f;
-        ShapeDrawMode drawMode = ShapeDrawMode::STROKE;
-        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        ShapeStyle style;
+        int suggestedSide = 0;          // kalınlığın önerildiği belgenin kısa kenarı
+    };
+
+    struct ColorPickContext {
+        int sampleSide = 1;             // okunan karenin kenarı (önizleme pikseli): 1, 3 ya da 5
     };
 
     struct AdjustmentContext {
@@ -174,6 +182,7 @@ namespace Kdata {
         BrushToolContext brushCtx;
         EraseToolContext eraseCtx;
         ShapeToolContext shapeCtx;
+        ColorPickContext colorPickCtx;
         SelectionToolContext selectionCtx;
         ColorSelectContext colorSelectCtx;
         RetouchToolContext retouchCtx;

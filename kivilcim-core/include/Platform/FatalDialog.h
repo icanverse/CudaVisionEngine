@@ -15,6 +15,8 @@ namespace Kcore {
         // Uygulamanın ileti başlıkları
         static std::string gpuTitle(bool english = false);      // "Ekran kartı sorunu"
         static std::string startupTitle(bool english = false);  // "Başlatılamadı"
+        static std::string runtimeTitle(bool english = false);  // "Beklenmedik hata"
+        static std::string crashMessage(bool english = false);  // çökme iletisi (AppLog::installCrashHandler)
     };
 
 } // namespace Kcore

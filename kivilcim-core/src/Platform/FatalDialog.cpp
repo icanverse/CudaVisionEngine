@@ -40,4 +40,17 @@ namespace Kcore {
         return english ? "Could not start" : "Başlatılamadı";
     }
 
+    std::string FatalDialog::runtimeTitle(bool english) {
+        return english ? "Unexpected error" : "Beklenmedik hata";
+    }
+
+    std::string FatalDialog::crashMessage(bool english) {
+        return english ? "Sırça ran into an unexpected error and has to close.\n\n"
+                         "If a recovery copy of your unsaved work exists, it will be offered the next time you start. "
+                         "Details are in the error log: Settings › General › Error log."
+                       : "Sırça beklenmedik bir hatayla karşılaştı ve kapanıyor.\n\n"
+                         "Kaydedilmemiş çalışmanızın kurtarma kopyası varsa bir sonraki açılışta önerilir. "
+                         "Ayrıntılar hata günlüğünde: Ayarlar › Genel › Hata günlüğü.";
+    }
+
 } // namespace Kcore

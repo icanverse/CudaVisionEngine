@@ -103,7 +103,13 @@ void resampleInto(const unsigned char* source, int sourceWidth, int sourceHeight
         for (int i = 0; i < rectWidth; ++i) {
             const int x = rectX + i;
             if (x < 0 || x >= targetWidth) continue;
+            // Renk, saydamlıkla ağırlıklandırılır: saydam piksellerin (çoğu dosyada siyah) rengi kenara karışmaz.
             float sum[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            const auto add = [&sum](const unsigned char* pixel, float weight) {
+                const float alpha = pixel[3] * weight;
+                for (int c = 0; c < 3; ++c) sum[c] += pixel[c] * alpha;
+                sum[3] += alpha;
+            };
             if (stepX > 1.0f || stepY > 1.0f) {
                 const int x0 = std::min(sourceWidth - 1, static_cast<int>(i * stepX));
                 const int x1 = std::clamp(static_cast<int>((i + 1) * stepX), x0 + 1, sourceWidth);
@@ -111,23 +117,24 @@ void resampleInto(const unsigned char* source, int sourceWidth, int sourceHeight
                 const int top1 = std::clamp(static_cast<int>((j + 1) * stepY), top0 + 1, sourceHeight);
                 for (int sy = top0; sy < top1; ++sy) {
                     const unsigned char* in = source + static_cast<std::size_t>(sourceHeight - 1 - sy) * sourceWidth * 4;
-                    for (int sx = x0; sx < x1; ++sx) for (int c = 0; c < 4; ++c) sum[c] += in[sx * 4 + c];
+                    for (int sx = x0; sx < x1; ++sx) add(in + sx * 4, 1.0f);
                 }
-                const float count = static_cast<float>((x1 - x0) * (top1 - top0));
-                for (float& value : sum) value /= count;
+                if (sum[3] > 0.0f) for (int c = 0; c < 3; ++c) sum[c] /= sum[3];
+                sum[3] /= static_cast<float>((x1 - x0) * (top1 - top0));
             } else {
                 const float u = std::clamp((i + 0.5f) * stepX - 0.5f, 0.0f, sourceWidth - 1.0f);
                 const float v = std::clamp((j + 0.5f) * stepY - 0.5f, 0.0f, sourceHeight - 1.0f);
                 const int u0 = static_cast<int>(u), v0 = static_cast<int>(v);
                 const int u1 = std::min(u0 + 1, sourceWidth - 1), v1 = std::min(v0 + 1, sourceHeight - 1);
                 const float fu = u - u0, fv = v - v0;
-                const auto at = [&](int sx, int sy, int c) {
-                    return static_cast<float>(source[(static_cast<std::size_t>(sourceHeight - 1 - sy) * sourceWidth + sx) * 4 + c]);
+                const auto at = [&](int sx, int sy) {
+                    return source + (static_cast<std::size_t>(sourceHeight - 1 - sy) * sourceWidth + sx) * 4;
                 };
-                for (int c = 0; c < 4; ++c) {
-                    sum[c] = (at(u0, v0, c) * (1 - fu) + at(u1, v0, c) * fu) * (1 - fv) +
-                             (at(u0, v1, c) * (1 - fu) + at(u1, v1, c) * fu) * fv;
-                }
+                add(at(u0, v0), (1 - fu) * (1 - fv));
+                add(at(u1, v0), fu * (1 - fv));
+                add(at(u0, v1), (1 - fu) * fv);
+                add(at(u1, v1), fu * fv);
+                if (sum[3] > 0.0f) for (int c = 0; c < 3; ++c) sum[c] /= sum[3];
             }
             for (int c = 0; c < 4; ++c) row[x * 4 + c] = static_cast<unsigned char>(std::clamp(sum[c], 0.0f, 255.0f) + 0.5f);
         }
@@ -223,6 +230,7 @@ void MainUI::releasePageContent() {
     paintPipeline.cancel();
     transformPipeline.release();
     textPipeline.reset();
+    shapePipeline.reset();
     clipboardPipeline.release();
     magneticPipeline.reset();
     colorSelectPipeline.reset();
@@ -279,6 +287,7 @@ void MainUI::loadActivePage(const Kui::PageSnapshot* snapshot) {
 
         // Metin, ışık ve materyal katmanları birleştirmeden önce üretilir (küçük resim ilk karede doğru olsun).
         textPipeline.update(appState, layerStack, appState.project.projectWidth);
+        shapePipeline.update(appState, layerStack, appState.project.projectWidth);
         lightingPipeline.update(appState, layerStack);
         materialPipeline.update(appState, layerStack);
         adjustmentPipeline.render(appState.layers, layerStack);
@@ -484,6 +493,76 @@ int MainUI::addPagesFromImages(const std::vector<std::string>& paths, int insert
         pages.structureModified = true;
     }
     return first;
+}
+
+int MainUI::addLayersFromImages(const std::vector<std::string>& paths) {
+    if (!adjustmentPipeline.isReady()) return 0;
+    const int documentWidth = layerStack.getWidth();
+    const int documentHeight = layerStack.getHeight();
+    if (documentWidth <= 0 || documentHeight <= 0) return 0;
+    // Belge kaynaktan küçük tutuluyorsa (uzun kenar > 8192) görsel de aynı oranda küçülür.
+    const float documentScale = appState.project.projectWidth > 0
+        ? static_cast<float>(documentWidth) / static_cast<float>(appState.project.projectWidth) : 1.0f;
+
+    int added = 0;
+    for (const std::string& path : paths) {
+        int imageWidth = 0, imageHeight = 0, sourceWidth = 0, sourceHeight = 0;
+        unsigned char* image = TextureUtility::loadFittedPixels(path, Kui::AdjustmentPipeline::MAX_DOCUMENT_SIDE, 4, imageWidth,
+                                                                imageHeight, sourceWidth, sourceHeight);
+        if (image == nullptr) {
+            std::cerr << "[Ice aktar] Gorsel okunamadi: " << path << "\n";
+            continue;
+        }
+        // Kendi boyutunda; belgeye sığmıyorsa oranını koruyarak sığdırılır.
+        const float boxWidth = std::min(static_cast<float>(documentWidth), sourceWidth * documentScale);
+        const float boxHeight = std::min(static_cast<float>(documentHeight), sourceHeight * documentScale);
+        int x = 0, y = 0, width = 0, height = 0;
+        fitRect(imageWidth, imageHeight, (documentWidth - boxWidth) * 0.5f, (documentHeight - boxHeight) * 0.5f, boxWidth, boxHeight,
+                x, y, width, height);
+        std::vector<unsigned char> pixels(static_cast<std::size_t>(documentWidth) * documentHeight * 4, 0);
+        resampleInto(image, imageWidth, imageHeight, pixels.data(), documentWidth, documentHeight, x, y, width, height);
+        std::free(image);
+
+        const int id = layerStack.addPixelLayer(appState.layers);
+        if (id < 0) continue;
+        appState.layers.layers[appState.layers.activeLayerIndex].name = fileStem(path);
+        if (!layerStack.replacePixels(id, pixels.data())) {
+            const Kdata::InstantAction action = appState.tools.lastFiredAction;
+            appState.tools.lastFiredAction = Kdata::InstantAction::LAYER_DELETE;
+            layerStack.handleAction(appState, adjustmentPipeline);
+            appState.tools.lastFiredAction = action;
+            continue;
+        }
+        ++added;
+    }
+    if (added > 0) Kui::LayerAdjustments::selectLayer(appState, appState.layers.activeLayerIndex);
+    return added;
+}
+
+void MainUI::importImages() {
+    const std::vector<std::string> paths = appState.editors.importCtx.paths;
+    const int total = static_cast<int>(paths.size());
+    if (appState.editors.importCtx.target == Kdata::ImportContext::AS_LAYER) {
+        const int added = addLayersFromImages(paths);
+        if (added == 0) {
+            importDialog.reportFailure(total > 1 ? "Görseller okunamadı ya da ekran kartı belleği yetmedi."
+                                                 : "Görsel okunamadı ya da ekran kartı belleği yetmedi.");
+            return;
+        }
+        importDialog.close(appState);
+        if (added < total) showDocumentMessage(std::to_string(total - added) + " görsel eklenemedi.", true);
+        return;
+    }
+
+    const int first = addPagesFromImages(paths, appState.pages.activeIndex + 1);
+    if (first < 0) {
+        importDialog.reportFailure("Seçilen dosyalar sayfa olarak eklenemedi.");
+        return;
+    }
+    appState.pages.presentation = true;   // çok sayfalı belge sunumdur
+    appState.pages.stripOpen = true;
+    importDialog.close(appState);
+    switchPage(first);
 }
 
 // Boş sayfa: sunumun slayt boyutunda (ayarlanmadıysa etkin sayfanınkinde), beyaz.
@@ -763,6 +842,7 @@ bool MainUI::renderStoredPage(const Kdata::ProjectData& document, const Kdata::P
 
     Kui::LayerStack stack;
     Kui::TextPipeline text;
+    Kui::ShapePipeline shape;
     Kui::LightingPipeline lighting;
     Kui::MaterialPipeline material;
     bool ok = false;
@@ -778,6 +858,7 @@ bool MainUI::renderStoredPage(const Kdata::ProjectData& document, const Kdata::P
             stack.initialize(scratch.layers, full.getDocumentWidth(), full.getDocumentHeight(), scratch.project.textureID);
             if (snapshot != nullptr) Kui::ProjectStore::restore(scratch, stack, full, *snapshot);
             text.update(scratch, stack, scratch.project.projectWidth);
+            shape.update(scratch, stack, scratch.project.projectWidth);
             lighting.update(scratch, stack);
             material.update(scratch, stack);
             full.render(scratch.layers, stack);

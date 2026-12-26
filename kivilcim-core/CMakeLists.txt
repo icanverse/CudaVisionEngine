@@ -15,6 +15,8 @@ add_library(kivilcim-core STATIC
         src/Cuda/GpuProbe.cu
         include/Platform/FatalDialog.h
         src/Platform/FatalDialog.cpp
+        include/Platform/AppLog.h
+        src/Platform/AppLog.cpp
         include/Platform/Resources.h
         src/Platform/Resources.cpp
         include/Platform/DisplayProfile.h
@@ -25,7 +27,7 @@ add_library(kivilcim-core STATIC
 
 # Kullanıcıya gösterilen Türkçe metinler UTF-8 olarak derlenir (sistem kod sayfasından bağımsız).
 if(MSVC)
-    set_source_files_properties(src/Cuda/GpuCheck.cpp src/Platform/FatalDialog.cpp
+    set_source_files_properties(src/Cuda/GpuCheck.cpp src/Platform/FatalDialog.cpp src/Platform/AppLog.cpp
             PROPERTIES COMPILE_OPTIONS "/utf-8")
 endif()
 
@@ -46,7 +48,7 @@ target_link_libraries(kivilcim-core
 
 # HardwareDetector'ın monitör bilgisi GLFW ister; başsız derlemede (KIVILCIM_ARAYUZ=OFF) GLFW yoktur.
 if(WIN32)
-    target_link_libraries(kivilcim-core PRIVATE gdi32)   # GetICMProfileW (DisplayProfile)
+    target_link_libraries(kivilcim-core PRIVATE gdi32 dbghelp)   # GetICMProfileW (DisplayProfile); çağrı yığını ve döküm (AppLog)
 endif()
 
 if(KIVILCIM_ARAYUZ)

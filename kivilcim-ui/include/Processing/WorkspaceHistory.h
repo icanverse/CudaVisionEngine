@@ -49,6 +49,10 @@ namespace Kui {
         // Kaydedilmemiş değişiklik var mı (son kayıttan bu yana)?
         [[nodiscard]] bool isDirty() const { return current != savedStep; }
         void markSaved() { savedStep = current; }
+        // Adıma dönüşmemiş değişiklik (açık bir editörde ya da sürükleme sırasında) var mı?
+        [[nodiscard]] bool hasPendingChange(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack) const;
+        // Her yeni adımda, geri almada ve yinelemede artar (otomatik kayıt: son kopyadan beri değişti mi?).
+        [[nodiscard]] std::uint64_t getRevision() const { return revision; }
 
     private:
         struct Step {
@@ -70,6 +74,7 @@ namespace Kui {
         std::vector<Step> steps;
         int current = -1;
         int savedStep = -1;
+        std::uint64_t revision = 0;
         std::size_t maxSteps = DEFAULT_MAX_STEPS;
         bool isSuspended = false;
     };

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "Mask/SelectionShape.h"
+#include "Shape/ShapeStyle.h"
 #include "ToolData.h"
 
 namespace Kdata {
@@ -107,6 +108,24 @@ namespace Kdata {
         bool created = false;           // katman bu istekle eklendi: metin aracı onu düzenlemeye alır
         bool isSample = false;          // düzenlenen katmanda hâlâ örnek metin var: kaydedilmez, dışa aktarılmaz
         int historyHoldFrame = -1;      // bu karede geri alma adımı alınmaz (yazma sürüyor)
+    };
+
+    // Şekil aracının durumu. layerId >= 0 iken o şekil katmanı seçilidir (tutamakları görünür).
+    struct ShapeEditData {
+        int layerId = -1;
+        Kutil::ShapeContent pending;            // LAYER_ADD_SHAPE ile oluşturulacak şekil (tuval uzayında)
+        std::vector<Kutil::RoiPoint> draft;     // çizilmekte olan vektör yolunun noktaları (tuval uzayında)
+        int historyHoldFrame = -1;              // bu karede geri alma adımı alınmaz (yeni pikseller sonraki karede)
+    };
+
+    // Renk seçici: tuval okunacak yeri yazar, Kui::ColorPicker rengi doldurur ve onaylanınca araçlara verir. Normalize.
+    struct ColorPickInput {
+        bool active = false;                    // imleç görüntünün üstünde
+        bool commit = false;                    // basılı: renk araçlara yazılır
+        float x = 0.0f;
+        float y = 0.0f;
+        bool valid = false;
+        float color[3] = {0.0f, 0.0f, 0.0f};    // en son okunan renk (sRGB)
     };
 
     // Tahribatsız kırpma: görüntünün görünen ve dışa aktarılacak bölgesi

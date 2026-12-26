@@ -37,11 +37,13 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 // kivilcim-core
 #include "Cuda/GpuCheck.h"
+#include "Platform/AppLog.h"
 #include "Platform/FatalDialog.h"
 #include "Platform/Resources.h"
 
 // kivilcim-ui
 #include "MainUI.h"
+#include "Persistence/AppPaths.h"
 #include "Platform/FramePacer.h"
 #include "Theme/SircaTheme.h"
 
@@ -151,6 +153,10 @@ void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
 } // namespace
 
 int main() {
+    // Konsol ciktisi gunluge de yazilir; yakalanmayan hatanin yeri gunlukte kalir.
+    Kcore::AppLog::start(Kui::AppPaths::logDirectory(), "Sirca (derleme " __DATE__ " " __TIME__ ")");
+    Kcore::AppLog::installCrashHandler(Kcore::FatalDialog::runtimeTitle(), Kcore::FatalDialog::crashMessage());
+    bool started = false;   // pencere acildiktan sonraki hata "baslatilamadi" diye gosterilmez
     try {
         // GPU denetimi pencere acilmadan yapilir: uygun kart yoksa kullaniciya nedenini
         // ve ne yapacagini anlatan bir ileti kutusu gosterilir. Uygun kart etkin yapilir;
@@ -260,6 +266,7 @@ int main() {
             previousFrameTime = frameTime;
             animationTime += deltaTime;
 
+            started = true;
             sircaUI.newFrame();
             sircaUI.renderPanels();
 
@@ -362,10 +369,10 @@ int main() {
 
         return 0;
     } catch (const std::exception& error) {
-        Kcore::FatalDialog::show(Kcore::FatalDialog::startupTitle(), error.what());
+        Kcore::FatalDialog::show(started ? Kcore::FatalDialog::runtimeTitle() : Kcore::FatalDialog::startupTitle(), error.what());
         return 1;
     } catch (...) {
-        Kcore::FatalDialog::show(Kcore::FatalDialog::startupTitle(), "Bilinmeyen kritik hata.");
+        Kcore::FatalDialog::show(started ? Kcore::FatalDialog::runtimeTitle() : Kcore::FatalDialog::startupTitle(), "Bilinmeyen kritik hata.");
         return 1;
     }
 }

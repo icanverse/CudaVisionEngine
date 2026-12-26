@@ -96,6 +96,19 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeli
             }
             break;
         }
+        case Kdata::InstantAction::LAYER_ADD_SHAPE: {
+            Kdata::ShapeContent content = std::move(state.shapeEdit.pending);
+            state.shapeEdit.pending = {};
+            const int id = addShapeLayer(layers, content);
+            if (id >= 0) {
+                const int index = Kdata::LayerTree::indexOf(layers, id);
+                const Kutil::TransformChain chain = Kdata::LayerTree::transformChain(layers, index, static_cast<float>(width) / height);
+                for (Kutil::RoiPoint& point : layers.layers[index].shape.points) point = chain.unmap(point);
+                state.layers.activeAdjustmentId = -1;
+                state.tools.activeAdjustment.clear();
+            }
+            break;
+        }
         case Kdata::InstantAction::LAYER_DUPLICATE:
             duplicateActiveLayer(layers, pipeline);
             break;
@@ -197,6 +210,30 @@ int LayerStack::addTextLayer(Kdata::LayerData& layers, const Kdata::TextContent&
         return id;
     } catch (const std::exception& error) {
         std::cerr << "[LayerStack] Metin katmani eklenemedi: " << error.what() << "\n";
+        return -1;
+    }
+}
+
+int LayerStack::addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeContent& content) {
+    if (width <= 0 || height <= 0 || content.points.empty()) return -1;
+
+    try {
+        auto pixels = std::make_shared<PixelBuffer>(static_cast<std::size_t>(width) * height * 4);
+        pixels->zero();
+
+        Kdata::Layer layer;
+        layer.type = Kdata::LayerType::SHAPE;
+        const char* name = content.type == Kdata::ShapeType::CIRCLE ? "Daire"
+                         : content.type == Kdata::ShapeType::LINE   ? "Çizgi"
+                         : content.type == Kdata::ShapeType::SQUARE ? "Dikdörtgen" : "Vektör yolu";
+        layer.name = makeUniqueName(layers, name);
+        layer.shape = content;
+
+        const int id = insertLayer(layers, layer);
+        pixelBuffers[id] = std::move(pixels);
+        return id;
+    } catch (const std::exception& error) {
+        std::cerr << "[LayerStack] Sekil katmani eklenemedi: " << error.what() << "\n";
         return -1;
     }
 }
@@ -349,7 +386,8 @@ int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipelin
         std::vector<Kdata::Layer> block(layers.layers.begin() + begin, layers.layers.begin() + index + 1);
         std::unordered_map<int, int> newIds;
         for (const Kdata::Layer& layer : block) {
-            const bool needsPixels = layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT;
+            const bool needsPixels = layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT ||
+                                     layer.type == Kdata::LayerType::SHAPE;
             if (needsPixels && getPixels(layer.id) == nullptr) return -1;
         }
         for (Kdata::Layer& copy : block) {

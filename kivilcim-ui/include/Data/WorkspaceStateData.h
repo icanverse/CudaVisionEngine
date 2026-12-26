@@ -30,6 +30,8 @@ namespace Kdata {
         CropData crop;                  // tahribatsız kırpma (projeyle kaydedilir)
         CanvasStroke stroke;            // tuvalin bu karedeki fırça / silgi girdisi (geçici)
         TextEditData textEdit;          // metin aracının düzenlediği katman
+        ShapeEditData shapeEdit;        // şekil aracının seçili katmanı ve taslağı (geçici)
+        ColorPickInput colorPick;       // renk seçicinin okuduğu yer (geçici)
         TransformEditData transformEdit; // dönüştürme aracı (geçici; dönüşüm katmandadır)
         MoveInput moveInput;            // taşıma aracının sürükleme girdisi (geçici)
         ColorSelectInput colorSelect;   // sihirli değnek tıklaması (geçici)
@@ -80,6 +82,8 @@ namespace Kdata {
             tools.retouchCtx.hasSource = tools.retouchCtx.hasOffset = false;
             crop.reset();
             textEdit = TextEditData{};
+            shapeEdit = ShapeEditData{};
+            colorPick = ColorPickInput{};
             transformEdit = TransformEditData{};
             colorTools = ColorToolData{};
 

@@ -24,6 +24,22 @@ void QuickDrawToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
                           ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_AlphaBar |
                           ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_NoLabel);
         ToolboxUI::popInlineFieldStyle();
+        ToolboxUI::barSeparator(iconSide);
+
+        ToolboxUI::barLabel("Örnek", iconSide);
+        ToolboxUI::barNext();
+        ToolboxUI::pushInlineFieldStyle(iconSide);
+        constexpr int sides[] = {1, 3, 5};
+        constexpr const char* names[] = {"Nokta", "3 × 3 ortalama", "5 × 5 ortalama"};
+        int& side = tools.colorPickCtx.sampleSide;
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::BeginCombo("##PickSide", names[side >= 5 ? 2 : side >= 3 ? 1 : 0])) {
+            for (int i = 0; i < 3; ++i) {
+                if (ImGui::Selectable(names[i], side == sides[i])) side = sides[i];
+            }
+            ImGui::EndCombo();
+        }
+        ToolboxUI::popInlineFieldStyle();
 
         ToolboxUI::endBar();
         return;

@@ -59,6 +59,8 @@ namespace Kui {
         int addRetouchLayer(Kdata::LayerData& layers);   // rötuş araçlarının yazdığı piksel katmanı
         // Metin katmanı: boş (saydam) tamponla eklenir; piksel hali TextPipeline'da üretilir.
         int addTextLayer(Kdata::LayerData& layers, const Kdata::TextContent& content);
+        // Şekil katmanı: metin gibi; piksel hali ShapePipeline'da üretilir.
+        int addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeContent& content);
         // Işık katmanı: içerik tamponu yoktur; sonucu LightingPipeline üretir.
         int addLightLayer(Kdata::LayerData& layers, int depthLayerId, const Klight::LightingSettings& settings);
         // Materyal katmanı (içeriği MaterialPipeline birleştirmede üretir). name boşsa "Materyal".

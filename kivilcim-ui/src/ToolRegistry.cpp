@@ -21,8 +21,8 @@ namespace UIRegistry {
             { Kdata::CanvasTool::TRANSFORM,        "Donustur##Left",     "Dönüştür (Ctrl+T)",            Icon::Transform,               "Katmanı bozmadan ölçekler, döndürür ve büker." },
             { Kdata::CanvasTool::BRUSH,            "Firca##Left",        "Fırça ve silgi",               Icon::Brush,                   "Pikselleri serbestçe boyar veya siler." },
             { Kdata::CanvasTool::HEAL,             "Rotus##Left",        "Rötuş: iyileştir ve klonla",   Icon::Healing,                 "Lekeleri giderir, bir yeri başka yere kopyalar. Ayrı katmana yazar." },
-            { Kdata::CanvasTool::SHAPES,           "Sekil##Left",        "Şekiller",                     Icon::Square,                  "Daire, çizgi, dikdörtgen ve vektör yolu çizer." },
-            { Kdata::CanvasTool::COLOR_PICKER,     "Renk##Left",         "Renk seçici",                  Icon::Color,                   "Fırça ve şekil rengini belirler." },
+            { Kdata::CanvasTool::SHAPES,           "Sekil##Left",        "Şekiller",                     Icon::Square,                  "Sonradan düzenlenebilen daire, çizgi, dikdörtgen ve vektör yolu çizer." },
+            { Kdata::CanvasTool::COLOR_PICKER,     "Renk##Left",         "Renk seçici",                  Icon::Color,                   "Görüntüden renk alır: fırça, şekil ve yeni metin bu rengi kullanır." },
             { Kdata::CanvasTool::TEXT,             "Metin##Left",        "Metin",                        Icon::Text,                    "Tuvale yazı katmanı ekler." }
         };
 

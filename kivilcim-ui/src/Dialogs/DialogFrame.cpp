@@ -299,10 +299,12 @@ bool footer(const char* info, const char* confirmLabel, bool confirmEnabled, boo
         ImGui::SameLine();
     }
     ImGui::SetCursorPosX(rowStart + available - buttonsWidth);
-    ImGui::SetCursorPosY(lineStart.y - ImGui::GetWindowPos().y + 8.0f + ImGui::GetStyle().ItemSpacing.y);
+    const float rowTop = lineStart.y - ImGui::GetWindowPos().y + 8.0f + ImGui::GetStyle().ItemSpacing.y;
+    ImGui::SetCursorPosY(rowTop);
 
     cancelled = secondaryButton(cancelLabel, cancelSize) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     ImGui::SameLine();
+    ImGui::SetCursorPosY(rowTop);   // soldaki bilgi metni satırın hizasını kaydırır
     ImGui::BeginDisabled(!confirmEnabled);
     const bool confirmed = (destructive ? dangerButton(confirmLabel, confirmSize) : accentButton(confirmLabel, confirmSize)) ||
                            (confirmEnabled && !ImGui::GetIO().WantTextInput &&

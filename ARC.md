@@ -87,9 +87,11 @@ CudaVisionEngine/
 │   ├── include/Roi/            # RoiRect.h, RoiPolygon.h, LiveWire.h (manyetik kement yol bulucu)
 │   ├── include/Mask/           # SelectionShape.h (normalize şekil + işlem), SelectionMask.h (GPU maske)
 │   ├── include/Transform/      # CanvasTransform.h (ekran ↔ görüntü ↔ normalize ↔ kaynak), LayerTransform.h (katman dönüşümü,
-│   │                           # bükme ağı, zincir), LayerResampler.h (GPU yeniden örnekleme)
+│   │                           # bükme ağı, zincir), LayerResampler.h (GPU yeniden örnekleme),
+│   │                           # LayerDetail.h (büyütülen metin / şekil için ortak yeniden çizim oranı)
 │   ├── include/Paint/          # BrushStroke.h (GPU fırça / silgi vuruşu)
 │   ├── include/Text/           # TextStyle.h, FontCatalog.h, TextRasterizer.h (CPU metin, stb_truetype), TextDetail.h (büyütülen metin)
+│   ├── include/Shape/          # ShapeStyle.h (tür, stil, noktalar), ShapeRasterizer.h (CPU şekil çizimi, isabet, büyütülen şekil)
 │   └── src/Roi/, src/Mask/ (SelectionMask.cu, MaskMath.cuh), src/Transform/ (LayerResampler.cu, TransformMath.cuh), src/Paint/ (BrushStroke.cu, PaintMath.cuh),
 │       src/Text/ (FontCatalog.cpp, TextRasterizer.cpp, imstb_truetype.h: modülün kendi kopyası)
 │
@@ -165,14 +167,17 @@ CudaVisionEngine/
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h, FontPreviews.h (font listesi önizlemesi)
 │   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman), LightingEditor.h, NodeGraphEditor.h (Materyal grafiği);
 │   │   │                       # tuval araçları: SelectionTool, CropTool,
-│   │   │                       # TextTool, TextCursor (imleç / seçim, çizimsiz), MagneticLassoTool, TransformTool (tutamaklar), TransformEdit (ortak düzenleme işlemleri)
+│   │   │                       # TextTool, TextCursor (imleç / seçim, çizimsiz), MagneticLassoTool, TransformTool (tutamaklar), TransformEdit (ortak düzenleme işlemleri),
+│   │   │                       # ShapeTool (şekil çizme ve düzenleme)
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
-│   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, LibraryLoader.h (arka planda kütüphane), ProjectStore.h (çalışma alanı kaydı)
+│   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, LibraryLoader.h (arka planda kütüphane), ProjectStore.h (çalışma alanı kaydı),
+│   │   │                       # RecoveryStore.h (otomatik kaydın kurtarma kopyaları)
 │   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), DetailPreview.h (yakınlaşınca keskin görünüm), LayerStack.h, WorkspaceHistory.h,
 │   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
 │   │   │                       # TransformPipeline.h (içerik kutusu, piksellere işleme),
 │   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h (metin katmanı; çizici Kutil'de),
-│   │   │                       # ClipboardPipeline.h (kopyala / kes / yapıştır / taşı), MagneticLassoPipeline.h
+│   │   │                       # ClipboardPipeline.h (kopyala / kes / yapıştır / taşı), MagneticLassoPipeline.h,
+│   │   │                       # ShapePipeline.h (şekil katmanı; çizici Kutil'de), ColorPicker.h (tuvalden renk alma)
 │   │   ├── Theme/              # SircaTheme.h: fontlar, açık/koyu palet, stil profilleri
 │   │   ├── AssetsManager/      # IconManager.h, IconAtlasLayout.h (üretilmiş)
 │   │   └── ImGUI/              # Dear ImGui kaynakları ve backends/ (dokunulmaz)
@@ -423,7 +428,7 @@ kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmışt�
   | `SELECT_RECTANGLE`, `SELECT_FREE` | `QuickSelectionToolbox` | Mod, yumuşatma (`selectionCtx`) |
   | `CROP` | `QuickCropToolbox` | Oran, onayla / iptal (`cropCtx`) |
   | `BRUSH`, `ERASE`, `COLOR_PICKER` | `QuickDrawToolbox` (Çizim Bar) | Fırça / silgi, boyut, sertlik veya opaklık, renk |
-  | `SHAPES` | `QuickShapeToolbox` (Şekil Bar) | Şekil türü, kontur / dolgu, kalınlık, renk (`shapeCtx`) |
+  | `SHAPES` | `QuickShapeToolbox` (Şekil Bar) | Şekil türü, kontur / dolgu, kalınlık, köşe yarıçapı, yumuşak eğri, renk (`shapeCtx`) |
   | `TEXT` | `QuickTextToolbox` (Metin Bar) | Boyut, renk, hizalama, kalın / italik (`textCtx`) |
 
   `MOVE` ve araç seçilmemiş durumda yalnızca Baz Bar görünür. Yeni bir araç
@@ -689,6 +694,25 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   PNG, yoksa JPEG gömülü), paket sıkıştırmasız ZIP. ODP'de `styles.xml`
   `office:styles` içermezse Impress sayfa boyutunu yok sayar.
 
+- İçe aktar (`ImportDialog`, `ExclusiveEditor::IMPORT_DIALOG`): önce dosya seçici, sonra "Katman /
+  Yeni sayfa" sorusu. Katman kendi boyutunda ortalanır, sayfadan büyükse sığdırılır; adı dosyanınkidir.
+  Yeni sayfa seçilirse belge sunuma çevrilir (`MainUI::importImages`).
+
+### Otomatik kayıt, çökme kurtarma ve hata günlüğü
+
+- Otomatik kayıt projenin kaydına dokunmaz. Ayarlardaki süre (1-60 dk) dolduysa, kaydedilmemiş değişiklik
+  varsa ve kullanıcı son kopyadan beri bir şey yaptıysa `MainUI::writeRecoveryCopy` (`MainUIRecovery.cpp`)
+  değişen sayfaları GPU'dan indirir; `Kui::RecoveryStore` arka planda `%APPDATA%/Sirca/kurtarma/<a|b>/kivilcim_<id>/`
+  altına proje klasörüyle aynı düzende yazar. İki yuva sırayla kullanılır, `kurtarma.kvlcm` işareti en son
+  yazılır: yazarken çökme önceki kopyayı bozmaz. Fare basılıyken ve gösterimde kopya alınmaz.
+- Proje kaydedilince, farklı kaydedilince ve kapanınca kopya silinir. Kayıt başarısız olursa kapanışta kopya bırakılır.
+- Açılışta kalan kopya, beklenmedik kapanış demektir: `RecoveryDialog` önizleme, kopyanın ve son kaydın zamanıyla
+  sorar (aç / daha sonra / sil). Asıl proje kopyadan sonra kaydedilmişse kopya eskimiştir ve silinir; başka bir
+  açık Sırça'nın kopyasına dokunulmaz (işaretteki süreç kimliği ve başlangıç zamanı).
+- `Kcore::AppLog`: `std::cout` / `std::cerr` satırları zaman damgasıyla `%APPDATA%/Sirca/gunluk/sirca_*.log`
+  dosyasına da yazılır (en yeni 10, dosya başına 8 MB). Yakalanmayan hatada hata türü, yeri, çağrı yığını günlüğe,
+  küçük döküm (`.dmp`, en yeni 3) yanına yazılır ve ileti gösterilir. `printf` çıktısı günlüğe girmez.
+
 ### Tuval
 
 - Tuval kenarsızdır ve çalışma alanının tamamını kaplar; zemin çalışma alanı
@@ -780,6 +804,20 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   italik ve hizalamayı taşır; aralık, dış çizgi ve gölge Metin Bar'dadır. Font listesinde aile adları
   kendi yazı tipiyle çizilir (`Kui::FontPreviews`: görünen satırlar, karede en çok ~6 ms).
   Kayıt: `L_TEXT`, `L_TEXT_STYLE`, `L_TEXT_FONT` ve `L_TEXT_CONTENT` (kaçışlı).
+
+### Şekil katmanı ve renk seçici
+
+- `LayerType::SHAPE` içeriği `Kutil::ShapeContent`'tir (0-1 noktalar + stil): elips, çizgi, dikdörtgen (köşe
+  yarıçapı), vektör yolu (açık / kapalı, isteğe bağlı yumuşak eğri). Piksel hali `Kui::ShapePipeline` ile içerik
+  değişince CPU'da üretilir (`Kutil::ShapeRasterizer`: dolguda tam alan örtüsü, konturda uzaklık). Dönüşümle
+  büyütülen şekil ve yakın görünüm `ShapeDetail` ile yeniden çizilir, pikselleşmez.
+- `Kui::ShapeTool`: sürükleyerek çizer (Shift eşit kenar / 45°, Alt ortadan); seçili şekil tutamaklarla ve
+  gövdesinden düzenlenir, bar ve Özellikler seçili şeklin stilini değiştirir. Vektör: her tık nokta, başlangıca tık
+  kapatır, Enter ya da çift tık bitirir, Backspace / Ctrl+Z son noktayı siler, Esc vazgeçer. Seçili şeklin dışına
+  tık seçimi bırakır (vektörde yeni yolun ilk noktasıdır). Taşıma aracında çift tık şekli düzenlemeye açar.
+- Kayıt: `L_SHAPE`, `L_SHAPE_POINTS`. Betik üretici şekilleri henüz yazmaz, not düşer.
+- Renk seçici (`Kui::ColorPicker`, fırçada Alt): önizleme birleşiminden nokta, 3×3 ya da 5×5 ortalama okur; fırça,
+  şekil ve yeni metin rengini ayarlar.
 
 ### Pano ve taşıma
 

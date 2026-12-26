@@ -439,14 +439,16 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
 
         case Kdata::CanvasTool::SHAPES: {
             Kdata::ShapeToolContext& shape = tools.shapeCtx;
-            StageColumns columns(1);
-            colorStage("##InsShapeColor", shape.color, true);
+            const bool isSquare = shape.currentShape == Kdata::ShapeType::SQUARE;
+            StageColumns columns(isSquare ? 2 : 1);
+            colorStage("##InsShapeColor", shape.style.color, true);
             columns.stageDone();
-            ImGui::BeginDisabled(shape.drawMode == Kdata::ShapeDrawMode::FILL);
-            scaleSlider("Kalınlık", "##InsThickness", &shape.thickness, 0.5f, 64.0f, columns.next(), "%.1f px", true, 2.0f);
+            ImGui::BeginDisabled(shape.style.drawMode == Kdata::ShapeDrawMode::FILL && shape.currentShape != Kdata::ShapeType::LINE);
+            scaleSlider("Kalınlık", "##InsThickness", &shape.style.thickness, 0.5f, 300.0f, columns.next(), "%.1f px", true, 4.0f);
             ImGui::EndDisabled();
+            if (isSquare) scaleSlider("Köşe", "##InsCorner", &shape.style.cornerRadius, 0.0f, 500.0f, columns.next(), "%.0f px", true, 0.0f);
 
-            swatchRow(shape.color);
+            swatchRow(shape.style.color);
             for (const auto& option : UIRegistry::ToolRegistry::getShapeTools()) {
                 const std::string id = option.name + "Ins";
                 if (ToolboxUI::toolButton(id.c_str(), option.icon, 18.0f, shape.currentShape == option.id, option.tooltip.c_str())) {
@@ -455,12 +457,18 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
                 ImGui::SameLine();
             }
             ImGui::SameLine(0.0f, 12.0f);
-            if (ToolboxUI::toolButton("Kontur##InsShape", Icon::Shape_Stroke, 18.0f, shape.drawMode == Kdata::ShapeDrawMode::STROKE, "Kontur")) {
-                shape.drawMode = Kdata::ShapeDrawMode::STROKE;
+            if (ToolboxUI::toolButton("Kontur##InsShape", Icon::Shape_Stroke, 18.0f, shape.style.drawMode == Kdata::ShapeDrawMode::STROKE, "Kontur")) {
+                shape.style.drawMode = Kdata::ShapeDrawMode::STROKE;
             }
             ImGui::SameLine();
-            if (ToolboxUI::toolButton("Dolgu##InsShape", Icon::Shape_Fill, 18.0f, shape.drawMode == Kdata::ShapeDrawMode::FILL, "Dolgu")) {
-                shape.drawMode = Kdata::ShapeDrawMode::FILL;
+            if (ToolboxUI::toolButton("Dolgu##InsShape", Icon::Shape_Fill, 18.0f, shape.style.drawMode == Kdata::ShapeDrawMode::FILL, "Dolgu")) {
+                shape.style.drawMode = Kdata::ShapeDrawMode::FILL;
+            }
+            if (shape.currentShape == Kdata::ShapeType::VECTOR) {
+                ImGui::SameLine(0.0f, 12.0f);
+                if (ToolboxUI::toolButton("Yumusak##InsShape", Icon::Curves, 18.0f, shape.style.smooth, "Yumuşak eğri")) {
+                    shape.style.smooth = !shape.style.smooth;
+                }
             }
             break;
         }

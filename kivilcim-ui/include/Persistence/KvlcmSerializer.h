@@ -511,6 +511,17 @@ namespace Kivilcim {
                     }
                     meta << "L_TEXT_CONTENT: " << escaped << "\n";
                 }
+                if (layer.type == Kdata::LayerType::SHAPE) {
+                    // Şekil katmanı da ayarlarından yeniden çizilir.
+                    const Kdata::ShapeContent& shape = layer.shape;
+                    const Kdata::ShapeStyle& style = shape.style;
+                    meta << std::setprecision(7) << "L_SHAPE: " << static_cast<int>(shape.type) << " " << static_cast<int>(style.drawMode)
+                         << " " << style.thickness << " " << style.cornerRadius << " " << style.smooth << " " << shape.closed << " "
+                         << style.color[0] << " " << style.color[1] << " " << style.color[2] << " " << style.color[3] << "\n";
+                    meta << std::setprecision(9) << "L_SHAPE_POINTS: " << shape.points.size();
+                    for (const Kutil::RoiPoint& point : shape.points) meta << " " << point.x << " " << point.y;
+                    meta << "\n" << std::setprecision(6);
+                }
                 if (layer.type == Kdata::LayerType::LIGHT) {
                     // Işık katmanı: ayarlar yazılır, aydınlatma açılışta yeniden üretilir.
                     const Klight::LightingSettings& lighting = layer.lighting;
@@ -758,6 +769,26 @@ namespace Kivilcim {
                         light.type = static_cast<Klight::LightType>(type);
                         light.enabled = enabled != 0;
                         if (values || values.eof()) tempLayer.lighting.lights.push_back(light);
+                    }
+                    else if (line.find("L_SHAPE: ") == 0) {
+                        std::istringstream values(line.substr(9));
+                        Kdata::ShapeContent& shape = tempLayer.shape;
+                        Kdata::ShapeStyle& style = shape.style;
+                        int type = 0, mode = 0, smooth = 0, closed = 0;
+                        values >> type >> mode >> style.thickness >> style.cornerRadius >> smooth >> closed
+                               >> style.color[0] >> style.color[1] >> style.color[2] >> style.color[3];
+                        shape.type = static_cast<Kdata::ShapeType>(std::clamp(type, 0, 3));
+                        style.drawMode = mode != 0 ? Kdata::ShapeDrawMode::FILL : Kdata::ShapeDrawMode::STROKE;
+                        style.smooth = smooth != 0;
+                        shape.closed = closed != 0;
+                    }
+                    else if (line.find("L_SHAPE_POINTS: ") == 0) {
+                        std::istringstream values(line.substr(16));
+                        std::size_t count = 0;
+                        values >> count;
+                        tempLayer.shape.points.clear();
+                        Kutil::RoiPoint point;
+                        while (tempLayer.shape.points.size() < count && values >> point.x >> point.y) tempLayer.shape.points.push_back(point);
                     }
                     else if (line.find("L_TEXT: ") == 0) {
                         std::istringstream values(line.substr(8));
