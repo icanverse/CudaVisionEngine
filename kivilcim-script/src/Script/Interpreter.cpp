@@ -1201,6 +1201,29 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
             out.depth->spec.estimatedFrom = out.depth->source->handle;
             return true;
         }
+        case CommandId::SIMILAR_COLOR:
+        case CommandId::COLOR_MASK: {
+            ColorMaskRequest request;
+            request.fromPoint = command.id == CommandId::SIMILAR_COLOR;
+            if (request.fromPoint) {
+                request.x = f(0);
+                request.y = f(1);
+                request.contiguous = number(3) != 0.0;
+                if (request.x < 0.0f || request.y < 0.0f || request.x > 1.0f || request.y > 1.0f) {
+                    return fail(expression.nameRange, "'" + expression.text + "' noktası 0-1 aralığında olmalı.");
+                }
+            } else {
+                for (int c = 0; c < 3; ++c) request.color[c] = channel(number(c));
+                request.contiguous = false;
+            }
+            request.tolerance = std::clamp(f(request.fromPoint ? 2 : 3) / 100.0f, 0.0f, 1.0f);
+            MaskRef mask = backend.colorMask(target.image->handle, request, error);
+            if (!mask) return fail(expression.nameRange, "'" + expression.text + "' başarısız: " + error);
+            out = Value{};
+            out.type = ValueType::MASK;
+            out.mask = std::move(mask);
+            return true;
+        }
         case CommandId::ILLUMINATE:
         case CommandId::AMBIENT:
         case CommandId::SHADOW_STRENGTH:

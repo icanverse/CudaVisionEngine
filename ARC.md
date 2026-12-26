@@ -598,6 +598,32 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   yalnız `Kui::TransformEdit` işlemlerini çağırır. "Piksellere işle" dönüşümü kalıcı yapar (tuval dışı kaybolur).
 - Kayıt: `L_TRANSFORM` (eksenle birlikte) ve bükme varsa `L_WARP`. Kısayol: Ctrl+T; Enter bitirir, Esc vazgeçer.
 
+### Renkle seçim ve rötuş
+
+- Sihirli değnek ve renk aralığı `Kutil::ColorSelection` ile Lab uzaklığından 8 bit maske üretir; maske seçime `PIXELS`
+  türünde bir şekil olarak girer. `ColorSelectPipeline` isteği belge çözünürlüğünde işler.
+- Klonlama, iyileştirme ve içeriğe duyarlı doldurma etkin rötuş katmanına yazar (`Layer::isRetouch`, kayıtta `L_RETOUCH`);
+  yoksa `LayerStack::addRetouchLayer` "Rötuş" katmanını açar. Özgün katmanın pikselleri değişmez.
+- `RetouchPipeline` vuruş başında örneklenecek görüntüyü bir kez alır (`AdjustmentPipeline::sampleAt`; kapsam
+  `SampleScope`). Vuruş kendi yazdığını örneklemez.
+- İyileştirme kaynağın dokusunu, çevrenin rengine `MembraneSolver` ile uydurur. Doldurma (`ContentFill`) kabadan inceye
+  yama eşleştirmesidir; renge ek olarak doku eğimine bakar, en kaba düzey dıştan içe halka halka örülür.
+- Kısayol: Shift+Delete seçimi doldurur (Shift+F5 sunumun).
+
+### Lens düzeltmeleri
+
+- Ayarlar `resources/eklentiler/kivilcim.lens` paketindedir: perspektif, bozulma, lens_profili, gurultu.
+- `Krender::LensLibrary` `resources/lensfun/*.xml` dosyalarını ilk istekte okur, makine ve lensi eşleştirir, odak ve
+  diyafram arasında ara değer bulup `lens_profili` parametrelerini üretir. Çekirdek veritabanını bilmez.
+  Lensfun'ın kütüphanesi kullanılmaz; veritabanı CC BY-SA 3.0'dır (`KAYNAKLAR.md`).
+- Çekim bilgisi `Kio::PhotoInfoReader`'dan gelir (EXIF; RAW'da LibRaw). Okuma sınır denetimlidir, bozuk EXIF boş sonuç verir.
+- Düzenleyici (`AdjustmentView::LENS`) seçili lensi `mercek` metniyle saklar; bu bir parametre değildir. Katsayılar projeye
+  yazıldığından eski proje, veritabanı değişse de aynı görünür.
+- Bozulma, renk sapması ve kırpma tek örneklemede yapılır. Köşe kararması doğrusal ışıkta düzeltilir.
+- Eklenti çekirdeklerinde satır 0 alt kenardır. Başsız motorun resimleri üst satır önce olduğundan
+  `CudaImageBackend::runOnGpu` ayar komutlarında satırları çevirir.
+- Lens ayarı katmanı kaydırır, üstündeki rötuş katmanını kaydırmaz: önce lens, sonra rötuş.
+
 ### Geri al / yinele
 
 - `Kui::WorkspaceHistory` adımları otomatik kaydeder: her karenin sonunda
@@ -841,6 +867,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   uygulanır. `buk` içerik kutusunu kullandığı için `donustur`'dan önce yazılır.
 - Renk komutları: `seviye`, `otoSeviye`, `egri`, `tonEgri`, `renkAralik`, `lut`, `lutResim`, `lutKaydet`. `ayar`
   ayrıca `"anahtar=değer"` metinleri alır (eğri, renk, LUT yalnızca böyle).
+- Rötuş ve lens komutları: `benzerRenk`, `renkMaskesi` (maske üretir), `klonla`, `iyilestir`, `icerikDoldur`, `perspektif`,
+  `bozulmaDuzelt`, `lensProfili`, `gurultuAzalt`. `lensProfili()` lensi dosyanın EXIF bilgisinden bulur, bulamazsa hata verir.
 - `Kheadless::CudaImageBackend` ayarları çalışma alanıyla aynı anlamda uygular (`AdjustmentPipeline::applyAdjustment` ile birebir: RGB / HSV seçimi, gama tersi, beyaz dengesi ölçeği). İkisinden biri değişirse diğeri de güncellenmelidir. Kırpma, ölçek ve harmanlama CPU'dadır; kayıt `Kio::ImageExporter` ile.
   - Maskeli komut kopyada çalışır, `MaskRaster` (CPU, 4×4 örnek, üç geçişli kutu yumuşatma)
     kapsamasıyla özgüne karışır.

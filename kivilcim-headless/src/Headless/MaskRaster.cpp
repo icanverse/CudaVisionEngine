@@ -142,6 +142,14 @@ std::vector<float> evaluate(const MaskNode& node, int width, int height) {
             for (float& value : coverage) value = std::clamp(value, 0.0f, 1.0f);   // süzgeç taşması
             return coverage;
         }
+        case MaskNode::Kind::PIXELS: {
+            if (node.pixels.empty()) return std::vector<float>(size, 0.0f);
+            if (node.pixelWidth == width && node.pixelHeight == height) return node.pixels;
+            coverage.resize(size);
+            stbir_resize_float(node.pixels.data(), node.pixelWidth, node.pixelHeight, 0, coverage.data(), width, height, 0, 1);
+            for (float& value : coverage) value = std::clamp(value, 0.0f, 1.0f);
+            return coverage;
+        }
         case MaskNode::Kind::INVERT:
             coverage = node.first ? evaluate(*node.first, width, height) : std::vector<float>(size, 0.0f);
             for (float& value : coverage) value = 1.0f - value;

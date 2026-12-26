@@ -54,10 +54,13 @@ namespace Kscript {
     // Maske: şekiller ve işlemlerden oluşan ağaç (normalize koordinat, sol üst orijin).
     // Arka uç görüntü boyutunda 0-1 kapsamaya rasterleştirir.
     struct MaskNode {
-        enum class Kind { BOX, ELLIPSE, FREEFORM, UNION, SUBTRACT, INTERSECT, INVERT, FEATHER, IMAGE };
+        enum class Kind { BOX, ELLIPSE, FREEFORM, UNION, SUBTRACT, INTERSECT, INVERT, FEATHER, IMAGE, PIXELS };
         Kind kind = Kind::BOX;
         std::vector<float> values;                  // şekil: köşeler / noktalar; FEATHER: [piksel]
         std::string file;                           // IMAGE: gri maske dosyası (UTF-8)
+        int pixelWidth = 0;                         // PIXELS: görüntüden üretilen kapsama (0-1, üst satır önce)
+        int pixelHeight = 0;
+        std::vector<float> pixels;
         std::shared_ptr<const MaskNode> first;      // işlemlerin girdileri
         std::shared_ptr<const MaskNode> second;
     };

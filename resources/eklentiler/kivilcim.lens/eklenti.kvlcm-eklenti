@@ -1,0 +1,73 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.lens
+AD "Lens ve geometri" "Lens and geometry"
+ACIKLAMA "Perspektif, bozulma, renk sapması, lens profili ve gürültü azaltma" "Perspective, distortion, chromatic aberration, lens profile and noise reduction"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME cekirdek
+ARKA_UC cuda
+YAYINCI "Kıvılcım"
+LISANS MPL-2.0
+
+AYAR perspektif "Perspektif ve düzleştirme" "Perspective and straighten"
+  ACIKLAMA "Eğik ufku ve birbirine yaklaşan dikey / yatay çizgileri düzeltir." "Fixes a tilted horizon and converging vertical / horizontal lines."
+  KAYNAK kernels/geometri.cu
+  GIRIS perspektif
+  IKON ikonlar/perspektif.png
+  PARAMETRE dikey "Dikey" "Vertical" 0 -100 100 "%.0f"
+  PARAMETRE yatay "Yatay" "Horizontal" 0 -100 100 "%.0f"
+  PARAMETRE aci "Açı" "Angle" 0 -45 45 "%.1f°"
+  PARAMETRE oran "En / boy" "Aspect" 0 -100 100 "%.0f"
+  PARAMETRE olcek "Ölçek" "Scale" 100 50 200 "%.0f%%"
+  PARAMETRE kirp "Boş kenarları kırp" "Crop empty edges" 1 0 1 "%.0f"
+SON
+
+AYAR bozulma "Bozulma ve renk sapması" "Distortion and fringing"
+  ACIKLAMA "Fıçı / yastık bozulmasını ve kenarlardaki renk saçaklarını elle düzeltir." "Manually fixes barrel / pincushion distortion and color fringes near the edges."
+  KAYNAK kernels/geometri.cu
+  GIRIS bozulma
+  IKON ikonlar/bozulma.png
+  PARAMETRE bozulma "Bozulma" "Distortion" 0 -100 100 "%.0f"
+  PARAMETRE kirmizi "Kırmızı / camgöbeği" "Red / cyan" 0 -100 100 "%.0f"
+  PARAMETRE mavi "Mavi / sarı" "Blue / yellow" 0 -100 100 "%.0f"
+  PARAMETRE kirp "Boş kenarları kırp" "Crop empty edges" 1 0 1 "%.0f"
+SON
+
+AYAR lens_profili "Lens profili" "Lens profile"
+  ACIKLAMA "Lensin ölçülmüş bozulmasını, renk sapmasını ve köşe kararmasını düzeltir." "Corrects the measured distortion, fringing and vignetting of the lens."
+  KAYNAK kernels/geometri.cu
+  GIRIS lensProfili
+  IKON ikonlar/lens_profili.png
+  GORUNUM lens_profili
+  PARAMETRE siddet_bozulma "Bozulma" "Distortion" 1 0 1.5 "%.2f"
+  PARAMETRE siddet_sapma "Renk sapması" "Fringing" 1 0 1.5 "%.2f"
+  PARAMETRE siddet_kararma "Köşe kararması" "Vignetting" 1 0 1.5 "%.2f"
+  PARAMETRE kirp "Boş kenarları kırp" "Crop empty edges" 1 0 1 "%.0f"
+  PARAMETRE odak "Odak uzaklığı" "Focal length" 0 0 3000 "%.0f mm"
+  PARAMETRE diyafram "Diyafram" "Aperture" 0 0 64 "f/%.1f"
+  PARAMETRE carpan "Kırpma çarpanı" "Crop factor" 0 0 20 "%.2f"
+  PARAMETRE d0 "Bozulma 0" "Distortion 0" 0 -1000 1000 "%.4f"
+  PARAMETRE d1 "Bozulma 1" "Distortion 1" 0 -1000 1000 "%.4f"
+  PARAMETRE d2 "Bozulma 2" "Distortion 2" 0 -1000 1000 "%.4f"
+  PARAMETRE d3 "Bozulma 3" "Distortion 3" 0 -1000 1000 "%.4f"
+  PARAMETRE d4 "Bozulma 4" "Distortion 4" 0 -1000 1000 "%.4f"
+  PARAMETRE k0 "Kırmızı 0" "Red 0" 0 -1000 1000 "%.4f"
+  PARAMETRE k1 "Kırmızı 1" "Red 1" 0 -1000 1000 "%.4f"
+  PARAMETRE k2 "Kırmızı 2" "Red 2" 0 -1000 1000 "%.4f"
+  PARAMETRE m0 "Mavi 0" "Blue 0" 0 -1000 1000 "%.4f"
+  PARAMETRE m1 "Mavi 1" "Blue 1" 0 -1000 1000 "%.4f"
+  PARAMETRE m2 "Mavi 2" "Blue 2" 0 -1000 1000 "%.4f"
+  PARAMETRE v1 "Kararma 1" "Vignetting 1" 0 -1000 1000 "%.4f"
+  PARAMETRE v2 "Kararma 2" "Vignetting 2" 0 -1000 1000 "%.4f"
+  PARAMETRE v3 "Kararma 3" "Vignetting 3" 0 -1000 1000 "%.4f"
+SON
+
+AYAR gurultu "Gürültü azaltma" "Noise reduction"
+  ACIKLAMA "Parlaklık ve renk gürültüsünü kenarları koruyarak azaltır. %100 yakınlaştırmada değerlendirin." "Reduces luminance and color noise while keeping edges. Judge it at 100% zoom."
+  KAYNAK kernels/gurultu.cu
+  GIRIS gurultu
+  IKON ikonlar/gurultu.png
+  PARAMETRE parlaklik "Parlaklık" "Luminance" 0 0 100 "%.0f"
+  PARAMETRE ayrinti "Ayrıntı" "Detail" 50 0 100 "%.0f"
+  PARAMETRE renk "Renk" "Color" 0 0 100 "%.0f"
+SON

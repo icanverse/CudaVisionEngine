@@ -16,9 +16,11 @@ namespace UIRegistry {
             { Kdata::CanvasTool::SELECT_RECTANGLE, "KareSecim##Left",    "Dikdörtgen seçim",             Icon::Select_Region_Rectangle, "Dikdörtgen şeklinde alan seçer." },
             { Kdata::CanvasTool::SELECT_FREE,      "SerbestSecim##Left", "Serbest seçim (Kement)",       Icon::Select_Region_Free,      "Tuvalde serbest biçimli alan seçer." },
             { Kdata::CanvasTool::SELECT_MAGNETIC,  "ManyetikSecim##Left","Manyetik kement",              Icon::Lasso_Polygon,           "Tıkladıkça kenarlara yapışan seçim çizer. Başlangıca tıkla, çift tıkla veya Enter: kapat." },
+            { Kdata::CanvasTool::SELECT_WAND,      "Degnek##Left",       "Sihirli değnek ve renk aralığı", Icon::Magic_Wand,            "Tıklanan yere benzeyen renkleri seçer." },
             { Kdata::CanvasTool::CROP,             "Kirp##Left",         "Kırp",                         Icon::Crop,                    "Tuvali seçilen alana göre kırpar." },
             { Kdata::CanvasTool::TRANSFORM,        "Donustur##Left",     "Dönüştür (Ctrl+T)",            Icon::Transform,               "Katmanı bozmadan ölçekler, döndürür ve büker." },
             { Kdata::CanvasTool::BRUSH,            "Firca##Left",        "Fırça ve silgi",               Icon::Brush,                   "Pikselleri serbestçe boyar veya siler." },
+            { Kdata::CanvasTool::HEAL,             "Rotus##Left",        "Rötuş: iyileştir ve klonla",   Icon::Healing,                 "Lekeleri giderir, bir yeri başka yere kopyalar. Ayrı katmana yazar." },
             { Kdata::CanvasTool::SHAPES,           "Sekil##Left",        "Şekiller",                     Icon::Square,                  "Daire, çizgi, dikdörtgen ve vektör yolu çizer." },
             { Kdata::CanvasTool::COLOR_PICKER,     "Renk##Left",         "Renk seçici",                  Icon::Color,                   "Fırça ve şekil rengini belirler." },
             { Kdata::CanvasTool::TEXT,             "Metin##Left",        "Metin",                        Icon::Text,                    "Tuvale yazı katmanı ekler." }

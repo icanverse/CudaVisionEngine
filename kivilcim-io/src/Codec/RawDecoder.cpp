@@ -86,7 +86,23 @@ bool RawDecoder::decode(const std::vector<unsigned char>& bytes, bool halfSize, 
     return true;
 }
 
+bool RawDecoder::readInfo(const std::vector<unsigned char>& bytes, PhotoInfo& info) {
+    auto processor = std::make_unique<LibRaw>();
+    if (processor->open_buffer(bytes.data(), bytes.size()) != LIBRAW_SUCCESS) return false;
+    const libraw_data_t& data = processor->imgdata;
+    info.cameraMaker = data.idata.make;
+    info.cameraModel = data.idata.model;
+    info.lensModel = data.lens.Lens;
+    if (info.lensModel.empty()) info.lensModel = data.lens.makernotes.Lens;
+    info.focalLength = data.other.focal_len;
+    info.focalLength35 = data.lens.FocalLengthIn35mmFormat;
+    info.aperture = data.other.aperture;
+    return true;
+}
+
 #else
+
+bool RawDecoder::readInfo(const std::vector<unsigned char>&, PhotoInfo&) { return false; }
 
 bool RawDecoder::supported() { return false; }
 

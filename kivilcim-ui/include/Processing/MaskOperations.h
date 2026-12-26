@@ -25,6 +25,8 @@ namespace Kui {
         }
 
     private:
+        // Piksel seçimiyle (sihirli değnek) eklenen maskeleri katmanın kendi düzleminde piksel maskesine çevirir.
+        static void bakeRasterShapes(Kdata::LayerData& layers, LayerStack& layerStack, int projectWidth);
         static bool apply(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection,
                           int projectWidth, Kdata::MaskRequest request);
     };

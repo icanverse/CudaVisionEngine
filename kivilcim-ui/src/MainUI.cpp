@@ -997,6 +997,8 @@ void MainUI::processWorkspaceInput() {
         }
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_G)) {
         appState.tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_Delete) && appState.selection.hasSelection()) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::CONTENT_FILL;
     } else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && appState.selection.hasSelection()) {
         appState.tools.lastFiredAction = Kdata::InstantAction::ACTION_DELETE;
     }
@@ -1174,9 +1176,11 @@ void MainUI::renderPanels() {
         updateWorkspaceFade(io.DeltaTime);
 
         // Tuvalin bu karedeki fırça / silgi noktaları piksel katmanına işlenir.
+        retouchPipeline.update(appState, layerStack, adjustmentPipeline, selectionPipeline);
         paintPipeline.update(appState, layerStack, selectionPipeline, appState.project.projectWidth);
         clipboardPipeline.updateMove(appState, layerStack, adjustmentPipeline, selectionPipeline);
         magneticPipeline.update(appState, adjustmentPipeline);
+        colorSelectPipeline.update(appState, layerStack, adjustmentPipeline);
 
         depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
         lightingEditor.render(appState, layerStack);

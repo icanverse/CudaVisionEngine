@@ -304,6 +304,9 @@ bool WorkspaceTopPanel::render(
         if (ImGui::MenuItem("Seçili pikselleri sil", "Delete", false, state->selection.hasSelection())) {
             state->tools.lastFiredAction = Kdata::InstantAction::ACTION_DELETE;
         }
+        if (ImGui::MenuItem("Seçimi içerikle doldur", "Shift+Delete", false, state->selection.hasSelection())) {
+            state->tools.lastFiredAction = Kdata::InstantAction::CONTENT_FILL;
+        }
 
         ImGui::Separator();
 

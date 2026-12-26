@@ -2,6 +2,7 @@
 #define KIVILCIM_IO_CODEC_RAWDECODER_H
 
 #include "Codec/ImageCodecs.h"
+#include "Import/PhotoInfo.h"
 
 #include <string>
 #include <vector>
@@ -27,6 +28,9 @@ namespace Kio {
         // fullWidth / fullHeight: döndürme sonrası tam boyut (halfSize'da da tam boyut).
         static bool decode(const std::vector<unsigned char>& bytes, bool halfSize, RawImage& image,
                            int& fullWidth, int& fullHeight, std::string& error);
+
+        // Makine, lens, odak uzaklığı, diyafram (görüntü çözülmez).
+        static bool readInfo(const std::vector<unsigned char>& bytes, PhotoInfo& info);
 
         [[nodiscard]] static std::string version();
     };

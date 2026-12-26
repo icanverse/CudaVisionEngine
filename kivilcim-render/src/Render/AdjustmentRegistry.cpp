@@ -392,8 +392,9 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
         } else if (word == "GORUNUM" && count == 2) {
             if (line.tokens[1] == "seviyeler") definition.view = AdjustmentView::LEVELS;
             else if (line.tokens[1] == "renk_araliklari") definition.view = AdjustmentView::RANGES;
+            else if (line.tokens[1] == "lens_profili") definition.view = AdjustmentView::LENS;
             else {
-                error = where + "bilinmeyen görünüm '" + line.tokens[1] + "' (seviyeler, renk_araliklari)";
+                error = where + "bilinmeyen görünüm '" + line.tokens[1] + "' (seviyeler, renk_araliklari, lens_profili)";
                 return false;
             }
         } else if (word == "YERLESIK" && count == 2) {
@@ -418,7 +419,7 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
         return false;
     }
     // Özel düzenleyiciler her grupta belli sayıda PARAMETRE bekler.
-    if (definition.view != AdjustmentView::STANDARD) {
+    if (definition.view == AdjustmentView::LEVELS || definition.view == AdjustmentView::RANGES) {
         const int wanted = definition.view == AdjustmentView::LEVELS ? 5 : ColorRanges::COUNT;
         std::vector<int> counts(definition.groups.size(), 0);
         bool valid = !definition.groups.empty();

@@ -40,6 +40,16 @@ namespace Kscript {
         float shadowStrength = -1.0f;
     };
 
+    // Görüntüden renge göre maske (benzerRenk, renkMaskesi).
+    struct ColorMaskRequest {
+        bool fromPoint = true;          // renk (x, y) noktasından alınır; değilse color
+        float x = 0.5f;                 // normalize, sol üst köşe
+        float y = 0.5f;
+        float color[3] = {0.0f, 0.0f, 0.0f};
+        float tolerance = 0.12f;        // 0-1
+        bool contiguous = true;         // yalnızca noktaya bağlı alan
+    };
+
     // Görüntü işlemlerinin yürütüldüğü arka uç. kivilcim-headless CUDA ile
     // uygular; testler CPU taklidiyle.
     class ImageBackend {
@@ -66,6 +76,11 @@ namespace Kscript {
         // Fiziksel katmanı gri derinlik resmine çevirir (yakın açık). reference: boyut için
         // (NO_IMAGE: dosyanın / tahminin kendi boyutu).
         virtual ImageHandle depthToImage(const DepthSpec& depth, ImageHandle reference, std::string& error) = 0;
+
+        virtual MaskRef colorMask(ImageHandle, const ColorMaskRequest&, std::string& error) {
+            error = "renkle seçim burada kullanılamaz";
+            return nullptr;
+        }
 
         // LUT kafesi: tüm renkleri içeren resim ve onun .cube olarak kaydı.
         virtual ImageHandle createLutImage(int, std::string& error) { error = "LUT burada kullanılamaz"; return NO_IMAGE; }

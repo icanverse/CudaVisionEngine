@@ -60,6 +60,15 @@ namespace Kdata {
         void reset() { *this = MagneticLassoData{}; }
     };
 
+    // Sihirli değneğin tıklaması (tuval yazar, Kui::ColorSelectPipeline tüketir). Normalize.
+    struct ColorSelectInput {
+        bool requested = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        Kutil::SelectionOperation operation = Kutil::SelectionOperation::REPLACE;
+        bool addSample = false;     // renk aralığı: örneklere yeni renk ekle
+    };
+
     // Taşıma aracının seçili pikselleri sürükleme girdisi (tuval yazar, ClipboardPipeline tüketir).
     // offset: sürüklemenin başından beri normalize kayma.
     struct MoveInput {

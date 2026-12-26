@@ -35,7 +35,8 @@ __global__ void compositeStrokeKernel(const unsigned char* base, unsigned char* 
                                       const unsigned char* coverage, const unsigned char* mask,
                                       int width, int height,
                                       int regionLeft, int regionTop, int regionWidth, int regionHeight,
-                                      float red, float green, float blue, float opacity, bool erase) {
+                                      float red, float green, float blue, float opacity, bool erase,
+                                      const unsigned char* clone, int cloneX, int cloneY) {
     const int localX = blockIdx.x * blockDim.x + threadIdx.x;
     const int localY = blockIdx.y * blockDim.y + threadIdx.y;
     if (localX >= regionWidth || localY >= regionHeight) return;
@@ -50,7 +51,13 @@ __global__ void compositeStrokeKernel(const unsigned char* base, unsigned char* 
 
     const unsigned char* source = base + 4 * static_cast<size_t>(index);
     unsigned char* destination = target + 4 * static_cast<size_t>(index);
-    if (erase) {
+    if (clone != nullptr) {
+        const int sx = x + cloneX, sy = y + cloneY;
+        if (sx < 0 || sy < 0 || sx >= width || sy >= height) return;
+        const unsigned char* sample = clone + 4 * (sx + static_cast<size_t>(height - 1 - sy) * width);
+        const float color[3] = {sample[0] / 255.0f, sample[1] / 255.0f, sample[2] / 255.0f};
+        PaintMath::paintOver(source, destination, color, amount * sample[3] / 255.0f);
+    } else if (erase) {
         PaintMath::eraseOver(source, destination, amount);
     } else {
         const float color[3] = {red, green, blue};
@@ -249,7 +256,8 @@ void BrushStroke::stampSegment(const RoiPoint& from, const RoiPoint& to) {
         compositeStrokeKernel<<<grid, block>>>(base, target, coverage.data(), mask, width, height,
                                                region.x, region.y, region.width, region.height,
                                                settings.color[0], settings.color[1], settings.color[2],
-                                               settings.opacity, settings.erase);
+                                               settings.opacity, settings.erase, settings.cloneSource,
+                                               settings.cloneX, settings.cloneY);
     }
     cudaGetLastError();
 

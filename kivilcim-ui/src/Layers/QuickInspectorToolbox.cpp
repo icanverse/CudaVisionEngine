@@ -3,6 +3,7 @@
 #include "Plugins/PluginIcons.h"
 #include "Plugins/PluginUi.h"
 #include "Layers/QuickContextToolbox.h"
+#include "Layers/QuickRetouchToolbox.h"
 #include "Layers/QuickTransformToolbox.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
@@ -354,7 +355,9 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
 
     // Silgi sol panelde fırça olarak görünür; başlık da fırçanınkini kullanır.
     const Kdata::CanvasTool registryTool =
-        activeTool == Kdata::CanvasTool::ERASE ? Kdata::CanvasTool::BRUSH : activeTool;
+        activeTool == Kdata::CanvasTool::ERASE         ? Kdata::CanvasTool::BRUSH
+        : activeTool == Kdata::CanvasTool::CLONE_STAMP ? Kdata::CanvasTool::HEAL
+                                                       : activeTool;
     const UIRegistry::ToolUI_Info* info = UIRegistry::ToolRegistry::findCanvasTool(registryTool);
 
     if (info == nullptr) {
@@ -464,7 +467,8 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
 
         case Kdata::CanvasTool::SELECT_RECTANGLE:
         case Kdata::CanvasTool::SELECT_FREE:
-        case Kdata::CanvasTool::SELECT_MAGNETIC: {
+        case Kdata::CanvasTool::SELECT_MAGNETIC:
+        case Kdata::CanvasTool::SELECT_WAND: {
             Kdata::SelectionToolContext& selection = tools.selectionCtx;
             fieldLabel("Birleştirme");
             for (const auto& mode : UIRegistry::ToolRegistry::getSelectionModes()) {
@@ -476,6 +480,17 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             }
             ImGui::NewLine();
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
+            if (activeTool == Kdata::CanvasTool::SELECT_WAND) {
+                Kdata::ColorSelectContext& color = tools.colorSelectCtx;
+                propertySlider("Tolerans", "##InsTolerance", &color.tolerance, 0.0f, 100.0f, "%.0f", 12.0f);
+                ImGui::BeginDisabled(color.range);
+                Kui::SircaWidgets::toggle("Yalnız bitişik alan", &color.contiguous);
+                ImGui::EndDisabled();
+                ImGui::AlignTextToFramePadding();
+                fieldLabel("Örnek");
+                ImGui::SameLine(90.0f);
+                QuickRetouchToolbox::scopeCombo("##InsColorScope", color.scope, -FLT_MIN);
+            }
             propertySlider("Yumuşatma", "##InsFeather", &selection.feather, 0.0f, 250.0f, "%.0f px", 0.0f);
             ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
@@ -486,8 +501,14 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             ImGui::EndDisabled();
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
             hintText("Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim");
+            if (state->selection.hasSelection()) QuickRetouchToolbox::renderFill(*state);
             break;
         }
+
+        case Kdata::CanvasTool::CLONE_STAMP:
+        case Kdata::CanvasTool::HEAL:
+            QuickRetouchToolbox::renderPanel(*state);
+            break;
 
         case Kdata::CanvasTool::CROP: {
             Kdata::CropToolContext& crop = tools.cropCtx;

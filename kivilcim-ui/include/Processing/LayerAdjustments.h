@@ -42,7 +42,7 @@ namespace Kui {
             std::vector<Kutil::SelectionShape> shapes = state.selection.shapes;
             const float aspect = static_cast<float>(std::max(state.project.projectWidth, 1)) / static_cast<float>(std::max(state.project.projectHeight, 1));
             const Kutil::TransformChain chain = Kdata::LayerTree::transformChain(state.layers, state.layers.activeLayerIndex, aspect);
-            if (chain.isIdentity()) return shapes;
+            if (chain.isIdentity() || Kutil::hasRasterShape(shapes)) return shapes;   // piksel seçimini MaskOperations dönüştürür
             const int divisions = chain.isAffine() ? 1 : 16;   // bükmede düz kenar eğrilir
             for (Kutil::SelectionShape& shape : shapes) {
                 std::vector<Kutil::RoiPoint> points;
@@ -71,9 +71,11 @@ namespace Kui {
             const float feather = masked ? state.tools.selectionCtx.feather : 0.0f;
 
             const std::vector<Kutil::SelectionShape> maskShapes = masked ? selectionForLayer(state) : std::vector<Kutil::SelectionShape>{};
+            const std::uint64_t rasterSource = Kutil::hasRasterShape(maskShapes) ? Kutil::selectionSignature(maskShapes, feather) : 0;
             Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
             for (const Kdata::LayerAdjustment& adjustment : layer.adjustments) {
-                const bool sameMask = masked
+                const bool sameMask = rasterSource != 0 ? adjustment.pixelMask.exists() && adjustment.maskSource == rasterSource
+                    : masked
                     ? !adjustment.pixelMask.exists() && adjustment.maskShapes == maskShapes && adjustment.maskFeather == feather
                     : !adjustment.hasMask();
                 if (adjustment.kind == kind && sameMask) {

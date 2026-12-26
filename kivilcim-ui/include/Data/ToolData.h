@@ -28,7 +28,10 @@ namespace Kdata {
         TEXT_COLOR,
 
         SELECT_MAGNETIC,        // manyetik kement (kenarlara yapışan seçim)
-        TRANSFORM               // katman dönüştürme: ölçek, döndürme, bükme
+        TRANSFORM,              // katman dönüştürme: ölçek, döndürme, bükme
+        SELECT_WAND,            // sihirli değnek ve renk aralığı
+        CLONE_STAMP,            // klonlama (rötuş katmanına)
+        HEAL                    // iyileştirme (rötuş katmanına)
     };
 
     enum class InstantAction {
@@ -58,7 +61,8 @@ namespace Kdata {
         CANVAS_ZOOM_IN,
         CANVAS_ZOOM_OUT,
         MIRROR_HORIZONTAL,
-        MIRROR_VERTICAL
+        MIRROR_VERTICAL,
+        CONTENT_FILL            // seçimi çevresindeki içerikle doldur (Kui::RetouchPipeline işler)
     };
 
     // Metin biçimi kivilcim-utility'dedir (betik ve başsız motor da kullanır).
@@ -115,6 +119,44 @@ namespace Kdata {
         float feather = 0.0f;
     };
 
+    // Renk okuyan araçların gördüğü görüntü.
+    enum class SampleScope {
+        ALL,                    // görünen her şey
+        LAYER_AND_BELOW,        // seçili katman ve altındakiler (rötuşta varsayılan)
+        LAYER                   // yalnızca seçili katman
+    };
+
+    struct ColorSelectContext {
+        bool range = false;             // renk aralığı: örnek renkler görüntünün tamamında aranır
+        float tolerance = 12.0f;        // 0-100
+        bool contiguous = true;         // sihirli değnek: yalnızca tıklanan yere bağlı alan
+        SampleScope scope = SampleScope::ALL;
+        bool operator==(const ColorSelectContext&) const = default;
+    };
+
+    struct RetouchToolContext {
+        float radius = 30.0f;
+        float hardness = 0.6f;
+        float opacity = 1.0f;
+        SampleScope scope = SampleScope::LAYER_AND_BELOW;
+        bool aligned = true;            // kaynak vuruşlar arasında fırçayla birlikte ilerler; değilse her vuruş aynı yerden başlar
+        bool automaticSource = true;    // iyileştirme: kaynak çevreden bulunur (Alt+tık elle seçime geçirir)
+
+        // Alt+tık ile seçilen kaynak ve ilk vuruşta oluşan kayma (normalize).
+        bool hasSource = false;
+        float sourceX = 0.0f;
+        float sourceY = 0.0f;
+        bool hasOffset = false;
+        float offsetX = 0.0f;
+        float offsetY = 0.0f;
+    };
+
+    struct ContentFillContext {
+        float expand = 4.0f;            // seçim bu kadar proje pikseli büyütülür
+        float colorAdaptation = 1.0f;
+        int seed = 1;
+    };
+
     struct CropToolContext {
         bool keepAspectRatio = false;
         float aspectRatioX = 1.0f;
@@ -132,6 +174,9 @@ namespace Kdata {
         EraseToolContext eraseCtx;
         ShapeToolContext shapeCtx;
         SelectionToolContext selectionCtx;
+        ColorSelectContext colorSelectCtx;
+        RetouchToolContext retouchCtx;
+        ContentFillContext fillCtx;
         CropToolContext cropCtx;
         AdjustmentContext adjustmentCtx;   // eski (katmansız) kayıtların genel ayarları; yalnızca taşıma için okunur
 

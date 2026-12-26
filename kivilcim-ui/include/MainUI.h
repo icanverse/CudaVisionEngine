@@ -24,7 +24,9 @@
 #include "Processing/TextPipeline.h"
 #include "Processing/TransformPipeline.h"
 #include "Processing/ClipboardPipeline.h"
+#include "Processing/ColorSelectPipeline.h"
 #include "Processing/MagneticLassoPipeline.h"
+#include "Processing/RetouchPipeline.h"
 #include "Processing/LightingPipeline.h"
 #include "Processing/MaterialPipeline.h"
 #include "Tools/LightingEditor.h"
@@ -162,6 +164,8 @@ private:
     Kui::TextPipeline textPipeline;
     Kui::ClipboardPipeline clipboardPipeline;
     Kui::MagneticLassoPipeline magneticPipeline;
+    Kui::ColorSelectPipeline colorSelectPipeline;   // sihirli değnek ve renk aralığı
+    Kui::RetouchPipeline retouchPipeline;           // klonlama, iyileştirme, içerikle doldurma
     Kui::LightingPipeline lightingPipeline;
     Kui::MaterialPipeline materialPipeline;
     Kui::LightingEditor lightingEditor;

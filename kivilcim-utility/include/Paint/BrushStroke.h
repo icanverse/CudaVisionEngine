@@ -15,6 +15,11 @@ namespace Kutil {
         float color[3] = {1.0f, 1.0f, 1.0f};
         bool erase = false;         // silgi: renk yerine saydamlık açar
         float maskValue = 1.0f;     // maske vuruşunda yazılan değer (1 gösterir, 0 gizler)
+
+        // Klonlama: doluysa renk bu görüntüden (RGBA8, tamponla aynı boyut) cloneX / cloneY kayık okunur (piksel, y aşağı).
+        const unsigned char* cloneSource = nullptr;
+        int cloneX = 0;
+        int cloneY = 0;
     };
 
     // Tek bir fırça / silgi vuruşu (GPU).
@@ -51,6 +56,8 @@ namespace Kutil {
         [[nodiscard]] bool isActive() const noexcept { return active; }
         // Vuruşun şimdiye kadar değiştirdiği bölge (görüntü pikseli, y aşağı).
         [[nodiscard]] RoiRect dirtyBounds() const noexcept { return dirty; }
+        // Biriken kapsama (8 bit, satır 0 alt kenar); begin()'e kadar geçerlidir.
+        [[nodiscard]] const unsigned char* coverageData() const noexcept { return coverage.data(); }
 
     private:
         bool active = false;

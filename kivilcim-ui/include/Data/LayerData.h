@@ -116,6 +116,9 @@ namespace Kdata {
         // Fırçayla boyanan maske; varsa şekil maskesinin yerine geçer (boyamaya başlayınca şekil piksele çevrilir).
         PixelMask pixelMask;
 
+        // Piksel seçimiyle (sihirli değnek) maskelendiyse seçimin imzası: aynı seçimle aynı ayar ikinci kez eklenmez. Kaydedilmez.
+        std::uint64_t maskSource = 0;
+
         bool hasMask() const { return !maskShapes.empty() || pixelMask.exists(); }
     };
 
@@ -197,6 +200,9 @@ namespace Kdata {
         bool isExpanded = true;        // GROUP: listede açık mı
         bool isClipped = false;        // kırpma maskesi: yalnızca altındaki katmanın kapladığı yerde görünür
         PixelMask pixelMask;           // fırçayla boyanan katman maskesi
+
+        // Rötuş katmanı: klonlama, iyileştirme ve doldurmanın yazıldığı piksel katmanı.
+        bool isRetouch = false;
 
         // Arka plan: projenin görseli. Her zaman en alttadır, silinemez.
         bool isBackground = false;

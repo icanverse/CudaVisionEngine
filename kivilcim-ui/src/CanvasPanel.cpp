@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -23,7 +24,12 @@ ImVec2 toImVec(const Kutil::RoiPoint& point) {
 }
 
 bool isPaintTool(Kdata::CanvasTool tool) {
-    return tool == Kdata::CanvasTool::BRUSH || tool == Kdata::CanvasTool::ERASE;
+    return tool == Kdata::CanvasTool::BRUSH || tool == Kdata::CanvasTool::ERASE || tool == Kdata::CanvasTool::CLONE_STAMP ||
+           tool == Kdata::CanvasTool::HEAL;
+}
+
+bool isRetouchTool(Kdata::CanvasTool tool) {
+    return tool == Kdata::CanvasTool::CLONE_STAMP || tool == Kdata::CanvasTool::HEAL;
 }
 
 bool isSelectionTool(Kdata::CanvasTool tool) {
@@ -34,6 +40,8 @@ const char* toolHint(Kdata::CanvasTool tool) {
     if (isSelectionTool(tool)) return "Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
     if (tool == Kdata::CanvasTool::CROP) return "Tutamakları sürükle  ·  Enter: uygula  ·  Esc: vazgeç";
     if (tool == Kdata::CanvasTool::TRANSFORM) return "Köşe: ölçek  ·  Dışı: döndür  ·  İçi: taşı  ·  Shift: oran / 15°  ·  Alt: ortadan  ·  Enter: bitti  ·  Esc: vazgeç";
+    if (tool == Kdata::CanvasTool::SELECT_WAND) return "Tıkla: benzer rengi seç  ·  Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
+    if (isRetouchTool(tool)) return "Alt+tık: kaynak seç  ·  Boya: rötuş katmanına yazar  ·  Seçim varsa yalnızca içine";
     if (isPaintTool(tool)) return "Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır";
     if (tool == Kdata::CanvasTool::MOVE) return "Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır";
     if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return "Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç";
@@ -205,6 +213,7 @@ void CanvasPanel::render(
         } else if (selectionTool.isDragging()) {
             selectionTool.cancel();
         }
+        if (tool == Kdata::CanvasTool::SELECT_WAND && activated) pickColor(*state, croppedTransform);
         cropTool.update(*state, fullTransform, hovered, activated, active);
         transformTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TRANSFORM && activated, active);
         handlePaintInput(state, croppedTransform, isPaintTool(tool) && activated, active, released);
@@ -289,6 +298,20 @@ void CanvasPanel::handlePaintInput(Kdata::WorkspaceStateData* state, const Kutil
         lastPaintPoint = screen;
     };
 
+    if (activated && isRetouchTool(state->tools.activeCanvasTool)) {
+        Kdata::RetouchToolContext& retouch = state->tools.retouchCtx;
+        if (ImGui::GetIO().KeyAlt) {   // kaynak noktası
+            const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
+            retouch.hasSource = true;
+            retouch.sourceX = std::clamp(point.x, 0.0f, 1.0f);
+            retouch.sourceY = std::clamp(point.y, 0.0f, 1.0f);
+            retouch.hasOffset = false;
+            retouch.automaticSource = false;
+            return;
+        }
+        const bool automatic = state->tools.activeCanvasTool == Kdata::CanvasTool::HEAL && retouch.automaticSource;
+        if (!automatic && !retouch.hasSource) return;   // ipucu ve Özellikler kaynağı seçmeyi söyler
+    }
     if (activated) {
         painting = true;
         stroke.began = true;
@@ -311,19 +334,52 @@ void CanvasPanel::handlePaintInput(Kdata::WorkspaceStateData* state, const Kutil
     if (dx * dx + dy * dy >= 1.0f) push(mouse);
 }
 
+// Sihirli değnek: tıklanan yer Kui::ColorSelectPipeline'a bırakılır. Görüntünün dışına tıklamak seçimi kaldırır.
+void CanvasPanel::pickColor(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const Kutil::RoiPoint point = transform.screenToNormalized({io.MousePos.x, io.MousePos.y});
+    Kdata::ColorSelectInput& input = state.colorSelect;
+    input.operation = Kui::SelectionTool::currentOperation(state.tools.selectionCtx);
+    if (point.x < 0.0f || point.y < 0.0f || point.x >= 1.0f || point.y >= 1.0f) {
+        if (input.operation == Kutil::SelectionOperation::REPLACE) state.selection.clear();
+        return;
+    }
+    input.requested = true;
+    input.addSample = io.KeyShift && !io.KeyAlt;
+    input.x = point.x;
+    input.y = point.y;
+}
+
 // Fırça ucunun ekrandaki boyutu: koyu gölgeli açık çember.
 void CanvasPanel::drawBrushCursor(ImDrawList* drawList, const Kdata::WorkspaceStateData* state,
-                                  const Kutil::CanvasTransform& transform) {
+                                  const Kutil::CanvasTransform& transform) const {
     const bool erasing = state->tools.activeCanvasTool == Kdata::CanvasTool::ERASE;
-    const float radius = (erasing ? state->tools.eraseCtx.radius : state->tools.brushCtx.radius) * transform.pixelScale();
+    const Kdata::RetouchToolContext& retouch = state->tools.retouchCtx;
+    const bool retouching = isRetouchTool(state->tools.activeCanvasTool);
+    const float radius = (erasing ? state->tools.eraseCtx.radius : retouching ? retouch.radius : state->tools.brushCtx.radius) * transform.pixelScale();
+    const float hardness = retouching ? retouch.hardness : state->tools.brushCtx.hardness;
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const int segments = std::clamp(static_cast<int>(radius * 0.8f), 16, 96);
 
     drawList->AddCircle(mouse, std::max(radius, 1.5f), IM_COL32(0, 0, 0, 150), segments, 2.5f);
     drawList->AddCircle(mouse, std::max(radius, 1.5f), IM_COL32(255, 255, 255, 230), segments, 1.0f);
-    if (!erasing && state->tools.brushCtx.hardness < 0.99f && radius > 6.0f) {
+    if (!erasing && hardness < 0.99f && radius > 6.0f) {
         // Sertlik yarıçapı (bu çemberin içi tam örtücü)
-        drawList->AddCircle(mouse, radius * state->tools.brushCtx.hardness, IM_COL32(255, 255, 255, 70), segments, 1.0f);
+        drawList->AddCircle(mouse, radius * hardness, IM_COL32(255, 255, 255, 70), segments, 1.0f);
+    }
+    const bool automatic = state->tools.activeCanvasTool == Kdata::CanvasTool::HEAL && retouch.automaticSource;
+    if (retouching && retouch.hasSource && !automatic) {
+        // Okunan yer: ilk vuruştan sonra (hizalıysa) fırçayla birlikte ilerler.
+        Kutil::RoiPoint source{retouch.sourceX, retouch.sourceY};
+        if (retouch.hasOffset && (retouch.aligned || painting)) {
+            const Kutil::RoiPoint here = transform.screenToNormalized({mouse.x, mouse.y});
+            source = {here.x + retouch.offsetX, here.y + retouch.offsetY};
+        }
+        const ImVec2 at = toImVec(transform.normalizedToScreen(source));
+        for (const auto& [color, thickness] : {std::pair{IM_COL32(0, 0, 0, 170), 3.0f}, std::pair{IM_COL32(255, 255, 255, 235), 1.2f}}) {
+            drawList->AddLine(ImVec2(at.x - 7.0f, at.y), ImVec2(at.x + 7.0f, at.y), color, thickness);
+            drawList->AddLine(ImVec2(at.x, at.y - 7.0f), ImVec2(at.x, at.y + 7.0f), color, thickness);
+        }
     }
 }
 

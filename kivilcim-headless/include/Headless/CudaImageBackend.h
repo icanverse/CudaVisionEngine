@@ -49,6 +49,8 @@ namespace Kheadless {
         Kscript::ImageHandle depthToImage(const Kscript::DepthSpec& depth, Kscript::ImageHandle reference,
                                           std::string& error) override;
 
+        Kscript::MaskRef colorMask(Kscript::ImageHandle image, const Kscript::ColorMaskRequest& request, std::string& error) override;
+
         Kscript::ImageHandle createLutImage(int size, std::string& error) override;
         bool saveLut(Kscript::ImageHandle image, const std::string& pathUtf8, const std::string& title, std::string& error) override;
 
@@ -58,6 +60,7 @@ namespace Kheadless {
             int height = 0;
             std::vector<float> rgb;            // width × height × 3, 0-1, üst satır önce
             std::vector<unsigned char> icc;    // kaynağın gömülü ICC profili (kayıtta korunur)
+            std::string sourcePath;            // okunduğu dosya (lens profili çekim bilgisi için); üretilen resimde boş
         };
 
         std::map<Kscript::ImageHandle, Image> images;
@@ -74,6 +77,8 @@ namespace Kheadless {
                                            const Kscript::CallArguments& arguments, std::string& error);
         // Fiziksel katmanın derinliği (çalışma çözünürlüğü, satır 0 alt kenar). Hata: nullptr.
         std::unique_ptr<Kdepth::DepthLayerDocument> buildDepth(const Kscript::DepthSpec& depth, std::string& error);
+        // Klonlama, iyileştirme ve içerikle doldurma: arguments.mask'ın gösterdiği yerde.
+        bool retouch(Kscript::CommandId command, Image& image, const Kscript::CallArguments& arguments, std::string& error);
         bool runOnGpu(Kscript::CommandId command, Image& image, const Kscript::CallArguments& arguments, std::string& error);
     };
 

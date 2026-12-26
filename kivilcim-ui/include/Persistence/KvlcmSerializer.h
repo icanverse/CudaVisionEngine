@@ -459,6 +459,7 @@ namespace Kivilcim {
                 if (layer.parentId >= 0) meta << "L_PARENT: " << layer.parentId << "\n";
                 if (layer.type == Kdata::LayerType::GROUP) meta << "L_EXPANDED: " << layer.isExpanded << "\n";
                 if (layer.isClipped) meta << "L_CLIPPED: 1\n";
+                if (layer.isRetouch) meta << "L_RETOUCH: 1\n";
                 if (layer.pixelMask.exists()) meta << "L_MASK: " << layer.pixelMask.id << " " << layer.pixelMask.enabled << "\n";
                 for (const auto& adjustment : layer.adjustments) {
                     if (adjustment.kind.empty() || adjustment.kind.find_first_of(" \t\r\n") != std::string::npos) continue;
@@ -660,6 +661,7 @@ namespace Kivilcim {
                     else if (line.find("L_BLEND: ") == 0) tempLayer.blendMode = static_cast<Kdata::BlendMode>(std::clamp(std::stoi(line.substr(9)), 0, Kdata::BLEND_MODE_COUNT - 1));
                     else if (line.find("L_PARENT: ") == 0) tempLayer.parentId = std::stoi(line.substr(10));
                     else if (line.find("L_EXPANDED: ") == 0) tempLayer.isExpanded = (line.substr(12) == "1");
+                    else if (line.find("L_RETOUCH: ") == 0) tempLayer.isRetouch = (line.substr(11) == "1");
                     else if (line.find("L_CLIPPED: ") == 0) tempLayer.isClipped = (line.substr(11) == "1");
                     else if (line.find("L_MASK: ") == 0) {
                         std::istringstream values(line.substr(8));

@@ -32,6 +32,7 @@ namespace Kdata {
         TextEditData textEdit;          // metin aracının düzenlediği katman
         TransformEditData transformEdit; // dönüştürme aracı (geçici; dönüşüm katmandadır)
         MoveInput moveInput;            // taşıma aracının sürükleme girdisi (geçici)
+        ColorSelectInput colorSelect;   // sihirli değnek tıklaması (geçici)
         MagneticLassoData magnetic;     // manyetik kement oturumu (geçici)
         ColorToolData colorTools;       // histogram, eğri / LUT düzenleyicileri (geçici)
 
@@ -76,6 +77,7 @@ namespace Kdata {
 
             // Seçim ve Maskeleri Sıfırla
             selection.clear();
+            tools.retouchCtx.hasSource = tools.retouchCtx.hasOffset = false;
             crop.reset();
             textEdit = TextEditData{};
             transformEdit = TransformEditData{};

@@ -139,6 +139,30 @@ std::vector<Command> buildCommands() {
         adjustment(CommandId::RETINEX, C::FILTER, "retinex", "retinex", {number("guc", "strength", 1.0)},
                    "Retinex ile aydınlatma dengeleme.", "Retinex illumination balancing."),
 
+        // ---------------------------------------------------------------- lens
+        method(CommandId::PERSPECTIVE, C::FILTER, T::IMAGE, "perspektif", "perspective",
+               {number("dikey", "vertical", 0.0), number("yatay", "horizontal", 0.0), number("aci", "angle", 0.0),
+                number("kirp", "crop", 1.0), number("olcek", "scale", 1.0)},
+               T::IMAGE, true,
+               "Birbirine yaklaşan dikey / yatay çizgileri (-100 … 100) ve eğikliği (derece, artı: saat yönü) düzeltir. kirp 0 ise boş kenarlar siyah kalır.",
+               "Fixes converging vertical / horizontal lines (-100 … 100) and tilt (degrees, positive: clockwise). With crop 0 empty edges stay black."),
+        method(CommandId::DISTORTION, C::FILTER, T::IMAGE, "bozulmaDuzelt", "fixDistortion",
+               {number("bozulma", "distortion", 0.0), number("kirmizi", "red", 0.0), number("mavi", "blue", 0.0), number("kirp", "crop", 1.0)},
+               T::IMAGE, true,
+               "Lens bozulmasını (-100 … 100, artı fıçıyı düzeltir) ve kırmızı / mavi renk saçaklarını elle düzeltir.",
+               "Manually fixes lens distortion (-100 … 100, positive fixes barrel) and red / blue color fringes."),
+        method(CommandId::LENS_PROFILE, C::FILTER, T::IMAGE, "lensProfili", "lensProfile",
+               {text("lens", "lens", true), number("odak", "focal", 0.0), number("diyafram", "aperture", 0.0)},
+               T::IMAGE, true,
+               "Lensin ölçülmüş bozulmasını, renk sapmasını ve köşe kararmasını düzeltir. Lens verilmezse fotoğrafın çekim bilgisinden bulunur. "
+               "Ör. foto.lensProfili(), foto.lensProfili(\"FE 28-70mm f/3.5-5.6 OSS\", 28, 4).",
+               "Corrects the measured distortion, fringing and vignetting of the lens. Without a name the lens is found from the photo's "
+               "metadata. E.g. photo.lensProfile(), photo.lensProfile(\"FE 28-70mm f/3.5-5.6 OSS\", 28, 4)."),
+        adjustment(CommandId::DENOISE, C::FILTER, "gurultuAzalt", "denoise",
+                   {number("parlaklik", "luminance", 30.0), number("renk", "color", 30.0), number("ayrinti", "detail", 50.0)},
+                   "Parlaklık ve renk gürültüsünü azaltır (0 … 100); ayrıntı yükseldikçe doku korunur.",
+                   "Reduces luminance and color noise (0 … 100); a higher detail keeps more texture."),
+
         // ---------------------------------------------------------------- analiz
         method(CommandId::EDGES, C::ANALYSIS, T::IMAGE, "kenarBul", "edges", {}, T::IMAGE, false,
                "Kenar haritası döndürür (resim değişmez).", "Returns an edge map (image unchanged)."),
@@ -189,6 +213,29 @@ std::vector<Command> buildCommands() {
                T::IMAGE, true, "Kırpar; kenarlar 0-1 aralığında (sol üst köşe orijin).", "Crops; edges in 0-1 (top-left origin)."),
         method(CommandId::RESIZE, C::COMPOSE, T::IMAGE, "boyut", "resize", {number("oran", "scale", 1.0, false)}, T::IMAGE, true,
                "Ölçekler (0.5 yarı, 2 iki kat).", "Scales (0.5 half, 2 double)."),
+
+        // ---------------------------------------------------------------- rötuş
+        method(CommandId::CLONE, C::COMPOSE, T::IMAGE, "klonla", "clone",
+               {{"maske", "mask", T::MASK, false, 0.0}, number("kaymaX", "offsetX", 0.0, false), number("kaymaY", "offsetY", 0.0, false)},
+               T::IMAGE, true,
+               "Maskenin gösterdiği yere, kayma kadar ötedeki pikselleri kopyalar (kayma resmin genişliğine / yüksekliğine oranla). "
+               "Ör. foto.klonla(elips(0.4, 0.4, 0.5, 0.5), 0.2, 0).",
+               "Copies the pixels found at the given offset into the masked area (offset as a fraction of width / height). "
+               "E.g. photo.clone(ellipse(0.4, 0.4, 0.5, 0.5), 0.2, 0)."),
+        method(CommandId::HEAL, C::COMPOSE, T::IMAGE, "iyilestir", "heal",
+               {{"maske", "mask", T::MASK, false, 0.0}, number("kaymaX", "offsetX", 0.0), number("kaymaY", "offsetY", 0.0)},
+               T::IMAGE, true,
+               "Leke giderir: dokuyu kayma kadar öteden alır, rengi maskenin çevresine uydurur. Kayma verilmezse kaynak kendiliğinden bulunur.",
+               "Removes a blemish: takes texture from the given offset and matches the color around the mask. Without an offset the "
+               "source is found automatically."),
+        method(CommandId::CONTENT_FILL, C::COMPOSE, T::IMAGE, "icerikDoldur", "contentFill",
+               {{"maske", "mask", T::MASK, false, 0.0}, number("genislet", "expand", 4.0), number("renkUyumu", "colorMatch", 1.0),
+                number("tohum", "seed", 1.0)},
+               T::IMAGE, true,
+               "Maskenin gösterdiği yeri çevresindeki içerikle doldurur. Genişlet: maske bu kadar piksel büyütülür. Renk uyumu 0-1. "
+               "Tohum değişince başka bir sonuç denenir.",
+               "Fills the masked area with content from its surroundings. Expand: grows the mask by this many pixels. Color match 0-1. "
+               "A different seed tries another result."),
 
         // ---------------------------------------------------------------- katmanlar
         method(CommandId::ADD_TEXT, C::COMPOSE, T::IMAGE, "ekle", "add", {{"metin", "text", T::TEXT, false, 0.0}}, T::IMAGE, true,
@@ -281,6 +328,18 @@ std::vector<Command> buildCommands() {
         function(CommandId::MASK_IMAGE, C::MASK, "maskeResmi", "maskImage", {text("dosya", "file")}, T::MASK,
                  "Resim dosyasından maske: beyaz etkili, siyah etkisiz (resmin boyutuna uydurulur).",
                  "Mask from an image file: white is affected, black is not (fitted to the image size)."),
+        method(CommandId::SIMILAR_COLOR, C::MASK, T::IMAGE, "benzerRenk", "similarColor",
+               {number("x", "x", 0.5, false), number("y", "y", 0.5, false), number("tolerans", "tolerance", 12.0),
+                number("bitisik", "contiguous", 1.0)},
+               T::MASK, false,
+               "Sihirli değnek: noktadaki (0-1) renge benzeyen alanı maske olarak döndürür. Tolerans 0-100. bitisik 0 ise resmin tamamında arar.",
+               "Magic wand: returns the area similar to the color at the point (0-1) as a mask. Tolerance 0-100. With contiguous 0 the "
+               "whole image is searched."),
+        method(CommandId::COLOR_MASK, C::MASK, T::IMAGE, "renkMaskesi", "colorMask",
+               {number("k", "r", 0.0, false), number("y", "g", 0.0, false), number("m", "b", 0.0, false), number("tolerans", "tolerance", 12.0)},
+               T::MASK, false,
+               "Verilen renge (0-255) yakın yerlerin maskesi; gölgedeki aynı renk de seçilir. Tolerans 0-100.",
+               "Mask of the areas close to the given color (0-255), including the same color in shade. Tolerance 0-100."),
         method(CommandId::MASK_UNION, C::MASK, T::MASK, "topla", "union", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,
                "Birleşim.", "Union."),
         method(CommandId::MASK_SUBTRACT, C::MASK, T::MASK, "eksilt", "subtract", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,

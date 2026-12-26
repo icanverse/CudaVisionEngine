@@ -7,6 +7,7 @@
 #include "Layers/QuickCropToolbox.h"
 #include "Layers/QuickTransformToolbox.h"
 #include "Layers/QuickDrawToolbox.h"
+#include "Layers/QuickRetouchToolbox.h"
 #include "Layers/QuickSelectionToolbox.h"
 #include "Layers/QuickShapeToolbox.h"
 #include "Layers/QuickTextToolbox.h"
@@ -28,6 +29,7 @@ private:
     QuickCropToolbox cropToolbox;
     QuickTransformToolbox transformToolbox;
     QuickDrawToolbox drawToolbox;
+    QuickRetouchToolbox retouchToolbox;
     QuickShapeToolbox shapeToolbox;
     QuickTextToolbox textToolbox;
 };

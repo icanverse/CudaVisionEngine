@@ -2,6 +2,8 @@
 
 #include "Dialogs/DialogFrame.h"
 #include "Render/ColorRanges.h"
+#include "Import/PhotoInfo.h"
+#include "Render/LensLibrary.h"
 #include "Render/CubeLut.h"
 #include "Render/ToneCurve.h"
 #include "Theme/SircaTheme.h"
@@ -41,6 +43,8 @@ struct EditorState {
     bool dragging = false;     // nokta sürükleniyor
     bool leaving = false;      // nokta grafiğin dışına çekildi: bırakınca silinir
     int handle = -1;           // seviyelerde sürüklenen tutamak
+    char search[96] = {};      // lens listesinde aranan
+    bool everyMount = false;   // lens listesi: yalnızca makineye uyanlar yerine hepsi
 };
 EditorState editor;
 
@@ -152,6 +156,12 @@ void numberSlider(Kdata::LayerAdjustment& adjustment, const Krender::ParameterDe
     SircaWidgets::SliderOptions options;
     options.resetValue = parameter.neutral;
     const std::string id = "##Adj_" + parameter.key;
+    // 0-1 arası tam sayı: açma kapama düğmesi.
+    if (parameter.minimum == 0.0f && parameter.maximum == 1.0f && parameter.format == "%.0f") {
+        bool on = value > 0.5f;
+        if (SircaWidgets::toggle((std::string(label) + id).c_str(), &on)) adjustment.setValue(parameter.key, on ? 1.0f : 0.0f);
+        return;
+    }
     if (SircaWidgets::propertySlider(label, id.c_str(), &value, parameter.minimum, parameter.maximum, parameter.format.c_str(), options)) {
         adjustment.setValue(parameter.key, value);
     }
@@ -549,6 +559,151 @@ void colorRow(Kdata::LayerAdjustment& adjustment, const Krender::ParameterDefini
     }
 }
 
+// ------------------------------------------------------------------ lens profili
+constexpr const char* LENS_KEY = "mercek";      // seçili lens (LensLibrary::Lens::id); parametre değil, yalnızca saklanır
+constexpr std::size_t MAX_LENS_ROWS = 200;
+
+// Projenin fotoğrafının çekim bilgisi (dosya değişince yeniden okunur).
+const Krender::LensLibrary::Shot& photoShot(const std::string& path) {
+    static std::string current;
+    static Krender::LensLibrary::Shot shot;
+    if (path != current) {
+        current = path;
+        const Kio::PhotoInfo info = path.empty() ? Kio::PhotoInfo{} : Kio::PhotoInfoReader::read(path);
+        shot = {info.cameraMaker, info.cameraModel, info.lensModel, info.focalLength, info.focalLength35, info.aperture, info.distance};
+    }
+    return shot;
+}
+
+// Seçili lensin katsayılarını odak, diyafram ve kırpma çarpanına göre yazar.
+void updateLens(Kdata::LayerAdjustment& adjustment, const Krender::LensLibrary::Lens* lens, float distance) {
+    if (lens == nullptr) return;
+    for (const auto& [key, value] : Krender::LensLibrary::coefficients(*lens, adjustment.value("carpan", 0.0f), adjustment.value("odak", 0.0f),
+                                                                       adjustment.value("diyafram", 0.0f), distance)) {
+        adjustment.setValue(key, value);
+    }
+}
+
+void chooseLens(Kdata::LayerAdjustment& adjustment, const Krender::LensLibrary::Lens& lens, const Krender::LensLibrary::Match& match,
+                const Krender::LensLibrary::Shot& shot) {
+    adjustment.setText(LENS_KEY, lens.id);
+    const bool sensorKnown = match.camera != nullptr || shot.focal35 > 0.0f;
+    adjustment.setValue("carpan", sensorKnown ? match.cropFactor : lens.cropFactor);
+    const float focal = shot.focal > 0.0f ? shot.focal : adjustment.value("odak", 0.0f);
+    adjustment.setValue("odak", lens.maxFocal > 0.0f ? std::clamp(focal, lens.minFocal, lens.maxFocal) : focal);
+    adjustment.setValue("diyafram", shot.aperture > 0.0f ? shot.aperture : std::max(adjustment.value("diyafram", 0.0f), lens.minAperture));
+    updateLens(adjustment, &lens, shot.distance);
+}
+
+void lensEditor(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment, const Krender::AdjustmentDefinition& definition) {
+    using Krender::LensLibrary;
+    const ThemePalette& palette = SircaTheme::palette();
+    const LensLibrary::Shot& shot = photoShot(state.project.imagePath);
+    static const LensLibrary::Shot* matchedShot = nullptr;
+    static std::string matchedPath;
+    static LensLibrary::Match match;
+    if (matchedShot == nullptr || matchedPath != state.project.imagePath) {
+        matchedShot = &shot;
+        matchedPath = state.project.imagePath;
+        match = LensLibrary::match(shot);
+    }
+    const auto muted = [&](const std::string& text) {
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+        ImGui::TextWrapped("%s", text.c_str());
+        ImGui::PopStyleColor();
+    };
+
+    // Ayar yeni eklendi: fotoğraftan bulunan lens kendiliğinden seçilir.
+    if (adjustment.text(LENS_KEY) == nullptr) {
+        if (match.lens != nullptr) chooseLens(adjustment, *match.lens, match, shot);
+        else adjustment.setText(LENS_KEY, "-");
+    }
+    static std::string lensId;
+    static const LensLibrary::Lens* lens = nullptr;
+    if (const std::string* id = adjustment.text(LENS_KEY); id != nullptr && *id != lensId) {
+        lensId = *id;
+        lens = LensLibrary::find(lensId);
+    }
+
+    if (shot.cameraModel.empty()) muted("Bu görselde çekim bilgisi yok; lensi listeden seçin.");
+    else if (match.lens == nullptr) {
+        muted(shot.cameraModel + (shot.lensModel.empty() ? ": lens bilgisi yok, listeden seçin." : " · " + shot.lensModel + " veritabanında bulunamadı."));
+    } else {
+        muted("Fotoğraftan: " + shot.cameraModel);
+    }
+
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, 340.0f));
+    if (ImGui::BeginCombo("##Lens", lens != nullptr ? lens->displayName().c_str() : "Lens seçin...", ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::IsWindowAppearing()) {
+            editor.search[0] = '\0';
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##LensSearch", "Ara: marka, model, 24-70...", editor.search, sizeof(editor.search));
+        if (match.camera != nullptr) SircaWidgets::toggle("Tüm lensler", &editor.everyMount);
+        const std::vector<const LensLibrary::Lens*> rows =
+            LensLibrary::search(editor.search, editor.everyMount ? nullptr : match.camera, MAX_LENS_ROWS);
+        ImGui::BeginChild("##LensRows", ImVec2(0.0f, 230.0f));
+        for (const LensLibrary::Lens* row : rows) {
+            ImGui::PushID(row);
+            if (ImGui::Selectable(row->displayName().c_str(), row == lens)) {
+                chooseLens(adjustment, *row, match, row == match.lens ? shot : LensLibrary::Shot{{}, {}, {}, shot.focal, shot.focal35, shot.aperture, shot.distance});
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SetItemTooltip("Ölçüldüğü algılayıcı: %.2fx\nBozulma: %s · Renk sapması: %s · Köşe kararması: %s", row->cropFactor,
+                                  row->distortion.empty() ? "yok" : "var", row->fringing.empty() ? "yok" : "var",
+                                  row->vignetting.empty() ? "yok" : "var");
+            ImGui::PopID();
+        }
+        if (rows.empty()) muted("Eşleşen lens yok.");
+        else if (rows.size() == MAX_LENS_ROWS) muted("İlk 200 lens; daraltmak için arayın.");
+        ImGui::EndChild();
+        ImGui::EndCombo();
+    }
+    if (match.lens != nullptr && match.lens != lens && DialogFrame::secondaryButton("Fotoğraftan bul", ImVec2(-FLT_MIN, 0.0f))) {
+        chooseLens(adjustment, *match.lens, match, shot);
+    }
+    if (lens == nullptr) return;
+
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    const auto parameter = [&](const char* key) -> const Krender::ParameterDefinition* {
+        const int index = definition.parameterIndex(key);
+        return index < 0 ? nullptr : &definition.parameters[index];
+    };
+    const auto row = [&](const char* key, bool available) {
+        const Krender::ParameterDefinition* found = parameter(key);
+        if (found == nullptr) return;
+        ImGui::BeginDisabled(!available);
+        numberSlider(adjustment, *found, found->nameTr.c_str());
+        ImGui::EndDisabled();
+    };
+    row("siddet_bozulma", !lens->distortion.empty());
+    row("siddet_sapma", !lens->fringing.empty());
+    row("siddet_kararma", !lens->vignetting.empty());
+    row("kirp", !lens->distortion.empty());
+
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    bool changed = false;
+    if (lens->maxFocal > lens->minFocal) {
+        float focal = adjustment.value("odak", lens->minFocal);
+        if (SircaWidgets::propertySlider("Odak", "##LensFocal", &focal, lens->minFocal, lens->maxFocal, "%.0f mm", SircaWidgets::SliderOptions{})) {
+            adjustment.setValue("odak", focal);
+            changed = true;
+        }
+    }
+    if (!lens->vignetting.empty()) {
+        float aperture = adjustment.value("diyafram", lens->minAperture);
+        if (SircaWidgets::propertySlider("Diyafram", "##LensAperture", &aperture, std::max(lens->minAperture, 0.9f), 32.0f, "f/%.1f",
+                                         SircaWidgets::SliderOptions{true})) {
+            adjustment.setValue("diyafram", aperture);
+            changed = true;
+        }
+    }
+    if (changed) updateLens(adjustment, lens, shot.distance);
+    muted("Makine JPEG'i kendisi düzelttiyse profili kapatın. Ölçümler: Lensfun, CC BY-SA 3.0.");
+}
+
 } // namespace
 
 void AdjustmentEditors::compositeHistogram(const ImageHistogram* histogram, const ImVec2& size) {
@@ -584,6 +739,10 @@ void AdjustmentEditors::parameters(Kdata::WorkspaceStateData& state, Kdata::Laye
     }
     if (definition.view == Krender::AdjustmentView::RANGES) {
         rangesEditor(state, adjustment, definition);
+        return;
+    }
+    if (definition.view == Krender::AdjustmentView::LENS) {
+        lensEditor(state, adjustment, definition);
         return;
     }
 

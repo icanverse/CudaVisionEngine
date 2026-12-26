@@ -141,6 +141,13 @@ namespace Kui {
         // İşaretçi bir sonraki çağrıya kadar geçerlidir; başarısızsa nullptr.
         const float* adjustedBackgroundAt(const Kdata::LayerData& layers, int width, int height);
 
+        // Araçların renk okuduğu görüntü, belge çözünürlüğünde RGBA8 (satır 0 alt kenar). LAYER_AND_BELOW ve LAYER seçili
+        // katmana göredir; orada rötuş katmanı opaklıksız ve ayarsız (yazıldığı gibi) görünür.
+        bool sampleAt(const Kdata::LayerData& layers, const LayerStack& layerStack, Kdata::SampleScope scope,
+                      Kivilcim::Core::Cuda::CudaBuffer<unsigned char>& rgba);
+        // Belge çözünürlüğündeki yardımcı hattı bırakır (gerekince yeniden kurulur).
+        void releaseDocumentPipeline() { documentBackground.reset(); }
+
     private:
         static constexpr int CHANNELS = 3;
 
@@ -189,6 +196,8 @@ namespace Kui {
             std::uint64_t signature = 0;
         };
 
+        // Belge çözünürlüğündeki ekransız hattı kurar (kaynak aynı); kurulamazsa false.
+        bool ensureDocumentPipeline(int width, int height);
         bool uploadSource(const float* pixels, int width, int height, int sourceWidth, int sourceHeight);
         // Motorun güncel görüntüsüne (float RGB) ayar listesini uygular.
         // chain: ayar maskelerinin dönüşümü (katmanınki).

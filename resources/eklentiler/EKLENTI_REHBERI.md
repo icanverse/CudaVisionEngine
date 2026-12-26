@@ -115,6 +115,12 @@ Sayı dışındaki parametreler ve isteğe bağlı satırlar:
 
 Yalnızca eğrilerden oluşan ayarda her eğri bir sekmedir. Tam örnek: `kivilcim.renk` paketi.
 
+Aralığı 0-1 ve biçimi `"%.0f"` olan sayı parametresi kaydırıcı yerine aç / kapat düğmesi olarak çizilir;
+çekirdek 0 ya da 1 alır. Örnek: `kivilcim.lens` paketindeki `kirp`.
+
+`GORUNUM lens_profili` programla gelen `kivilcim.lens` paketine özeldir: düzenleyici, lens katsayılarını
+paketin parametre anahtarlarına yazar. Kendi ayarınızda kullanmayın.
+
 Özellikler panelindeki kaydırıcılar parametre tanımlarından otomatik üretilir; eklenti arayüz kodu yazmaz.
 
 ### Çekirdek sözleşmesi

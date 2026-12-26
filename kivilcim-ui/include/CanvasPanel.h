@@ -64,8 +64,9 @@ private:
     ImVec2 lastPaintPoint;
     void handlePaintInput(Kdata::WorkspaceStateData* state, const Kutil::CanvasTransform& transform,
                           bool activated, bool active, bool released);
-    static void drawBrushCursor(ImDrawList* drawList, const Kdata::WorkspaceStateData* state,
-                                const Kutil::CanvasTransform& transform);
+    void drawBrushCursor(ImDrawList* drawList, const Kdata::WorkspaceStateData* state,
+                         const Kutil::CanvasTransform& transform) const;
+    static void pickColor(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform);
 
     // Baz Bar'ın görünüm eylemleri (döndür, yakınlaştır, aynala).
     static void handleViewActions(Kdata::WorkspaceStateData* state);

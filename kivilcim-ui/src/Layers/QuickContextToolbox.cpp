@@ -5,6 +5,9 @@ bool QuickContextToolbox::hasBar(Kdata::CanvasTool tool) {
         case Kdata::CanvasTool::SELECT_RECTANGLE:
         case Kdata::CanvasTool::SELECT_FREE:
         case Kdata::CanvasTool::SELECT_MAGNETIC:
+        case Kdata::CanvasTool::SELECT_WAND:
+        case Kdata::CanvasTool::CLONE_STAMP:
+        case Kdata::CanvasTool::HEAL:
         case Kdata::CanvasTool::CROP:
         case Kdata::CanvasTool::TRANSFORM:
         case Kdata::CanvasTool::BRUSH:
@@ -25,7 +28,13 @@ void QuickContextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2&
         case Kdata::CanvasTool::SELECT_RECTANGLE:
         case Kdata::CanvasTool::SELECT_FREE:
         case Kdata::CanvasTool::SELECT_MAGNETIC:
+        case Kdata::CanvasTool::SELECT_WAND:
             selectionToolbox.render(state, position, iconSide);
+            break;
+
+        case Kdata::CanvasTool::CLONE_STAMP:
+        case Kdata::CanvasTool::HEAL:
+            retouchToolbox.render(state, position, iconSide);
             break;
 
         case Kdata::CanvasTool::CROP:

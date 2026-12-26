@@ -17,6 +17,7 @@ namespace Kui {
 namespace {
 
 constexpr const char* PIXEL_LAYER_NAME = "Katman";
+constexpr const char* RETOUCH_LAYER_NAME = "Rötuş";
 constexpr const char* TEXT_LAYER_NAME = "Metin";
 constexpr const char* LIGHT_LAYER_NAME = "Işık";
 constexpr const char* MATERIAL_LAYER_NAME = "Materyal";
@@ -165,6 +166,16 @@ int LayerStack::addPixelLayer(Kdata::LayerData& layers) {
         std::cerr << "[LayerStack] Katman eklenemedi: " << error.what() << "\n";
         return -1;
     }
+}
+
+int LayerStack::addRetouchLayer(Kdata::LayerData& layers) {
+    const int id = addPixelLayer(layers);
+    if (id < 0) return -1;
+    Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
+    layer.name.clear();
+    layer.name = makeUniqueName(layers, RETOUCH_LAYER_NAME);
+    layer.isRetouch = true;
+    return id;
 }
 
 int LayerStack::addTextLayer(Kdata::LayerData& layers, const Kdata::TextContent& content) {

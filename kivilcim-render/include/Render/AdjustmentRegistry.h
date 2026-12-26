@@ -75,7 +75,8 @@ namespace Krender {
     // Parametrelerin özel düzenleyicisi (manifestte GORUNUM); STANDARD: türüne göre satırlar.
     //   LEVELS: her grupta siyah, gama, beyaz, çıkış siyahı, çıkış beyazı (histogram üstünde tutamaklar)
     //   RANGES: her grupta 8 renk aralığı (görüntüden sürükleyerek ayarlanabilir)
-    enum class AdjustmentView { STANDARD, LEVELS, RANGES };
+    //   LENS: şiddetler ve makine / lens seçimi; katsayıları Krender::LensLibrary doldurur
+    enum class AdjustmentView { STANDARD, LEVELS, RANGES, LENS };
 
     // Motorun güncel görüntüsüne (float RGB) ayarı uygular. Etkisiz parametreler atlanır.
     using AdjustmentFunction = std::function<void(EngineFactory& engine, const AdjustmentValues& values)>;
@@ -150,6 +151,13 @@ namespace Krender {
         inline constexpr const char* HUE_CURVES = "kivilcim.renk/ton_egrileri";
         inline constexpr const char* COLOR_RANGES = "kivilcim.renk/hsl";     // ton_<renk>, doygunluk_<renk>, parlaklik_<renk>
         inline constexpr const char* LUT = "kivilcim.renk/lut";              // lut, yogunluk
+
+        // Programla gelen lens paketi (resources/eklentiler/kivilcim.lens).
+        inline constexpr const char* LENS_PLUGIN = "kivilcim.lens";
+        inline constexpr const char* PERSPECTIVE = "kivilcim.lens/perspektif";     // dikey, yatay, aci, oran, olcek, kirp
+        inline constexpr const char* DISTORTION = "kivilcim.lens/bozulma";         // bozulma, kirmizi, mavi, kirp
+        inline constexpr const char* LENS_PROFILE = "kivilcim.lens/lens_profili";  // siddet_*, kirp, odak, diyafram, carpan, katsayılar
+        inline constexpr const char* DENOISE = "kivilcim.lens/gurultu";            // parlaklik, ayrinti, renk
     }
 
 } // namespace Krender

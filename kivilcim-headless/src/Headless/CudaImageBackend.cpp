@@ -9,15 +9,20 @@
 #include "EngineFactory/EngineFactory.cuh"
 #include "Export/ImageExporter.h"
 #include "Import/ImageReader.h"
+#include "Import/PhotoInfo.h"
 #include "Kernels/BlendModes.cuh"
 #include "Lighting/LightingRenderer.h"
 #include "OperationWrapper.cuh"
 #include "Render/AdjustmentRegistry.h"
+#include "Mask/ColorSelection.h"
 #include "Plugin/KvlcmText.h"
 #include "Render/ColorProfile.h"
 #include "Render/ColorRanges.h"
 #include "Render/CubeLut.h"
 #include "Render/ImageHistogram.h"
+#include "Render/LensLibrary.h"
+#include "Retouch/ContentFill.h"
+#include "Retouch/HealBlend.h"
 #include "Text/TextDetail.h"
 #include "Text/TextRasterizer.h"
 #include "Transform/LayerResampler.h"
@@ -163,6 +168,7 @@ ImageHandle CudaImageBackend::load(const std::string& pathUtf8, std::string& err
     image.width = decoded.width;
     image.height = decoded.height;
     image.rgb = std::move(decoded.pixels);
+    image.sourcePath = pathUtf8;
     image.icc = Krender::ColorProfile::srgb().iccBytes();
     return store(std::move(image));
 }
@@ -359,6 +365,76 @@ bool applyColorTool(EngineFactory& vision, CommandId command, int width, int hei
     return true;
 }
 
+// Lens komutları (kivilcim.lens ayarları).
+bool applyLensTool(EngineFactory& vision, CommandId command, const std::string& sourcePath, const Kscript::CallArguments& arguments, std::string& error) {
+    namespace Ids = Krender::AdjustmentIds;
+    const char* id = command == CommandId::PERSPECTIVE   ? Ids::PERSPECTIVE
+                     : command == CommandId::DISTORTION  ? Ids::DISTORTION
+                     : command == CommandId::DENOISE     ? Ids::DENOISE
+                                                         : Ids::LENS_PROFILE;
+    const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(id);
+    if (definition == nullptr) {
+        error = std::string("programla gelen ") + Ids::LENS_PLUGIN + " paketi yüklü değil ya da kapalı";
+        return false;
+    }
+    Krender::AdjustmentValues values = definition->neutralValues();
+    const auto set = [&](const std::string& key, double value) {
+        const int index = definition->parameterIndex(key);
+        if (index < 0) return;
+        const Krender::ParameterDefinition& parameter = definition->parameters[index];
+        values[index] = std::clamp(static_cast<float>(value), parameter.minimum, parameter.maximum);
+    };
+    const auto& numbers = arguments.numbers;
+    if (command == CommandId::PERSPECTIVE) {
+        set("dikey", numbers[0]);
+        set("yatay", numbers[1]);
+        set("aci", numbers[2]);
+        set("kirp", numbers[3]);
+        set("olcek", numbers[4] * 100.0);
+    } else if (command == CommandId::DISTORTION) {
+        set("bozulma", numbers[0]);
+        set("kirmizi", numbers[1]);
+        set("mavi", numbers[2]);
+        set("kirp", numbers[3]);
+    } else if (command == CommandId::DENOISE) {
+        set("parlaklik", numbers[0]);
+        set("renk", numbers[1]);
+        set("ayrinti", numbers[2]);
+    } else {
+        const Kio::PhotoInfo photo = sourcePath.empty() ? Kio::PhotoInfo{} : Kio::PhotoInfoReader::read(sourcePath);
+        Krender::LensLibrary::Shot shot{photo.cameraMaker, photo.cameraModel, photo.lensModel, photo.focalLength, photo.focalLength35,
+                                        photo.aperture, photo.distance};
+        const std::string& name = arguments.strings[0];
+        if (!name.empty()) shot.lensModel = name;
+        if (numbers[1] > 0.0) shot.focal = static_cast<float>(numbers[1]);
+        if (numbers[2] > 0.0) shot.aperture = static_cast<float>(numbers[2]);
+        Krender::LensLibrary::Match match = Krender::LensLibrary::match(shot);
+        if (match.lens == nullptr && !name.empty()) {      // makine bilinmiyor ya da uymuyor: adla ara
+            match.lens = Krender::LensLibrary::find(name);
+            if (match.lens == nullptr) {
+                const auto found = Krender::LensLibrary::search(name, nullptr, 1);
+                if (!found.empty()) match.lens = found.front();
+            }
+        }
+        if (match.lens == nullptr) {
+            error = !name.empty()                 ? "lens bulunamadı: " + name
+                    : photo.empty()               ? std::string("resimde çekim bilgisi yok; lens adını verin")
+                    : photo.lensModel.empty()     ? "bu makinenin lensi bilinmiyor: " + photo.cameraModel
+                                                  : "lens veritabanında yok: " + photo.lensModel;
+            return false;
+        }
+        if (match.camera == nullptr && photo.focalLength35 <= 0.0f) match.cropFactor = match.lens->cropFactor;   // makine bilinmiyor
+        set("carpan", match.cropFactor);
+        set("odak", shot.focal);
+        set("diyafram", shot.aperture);
+        for (const auto& [key, value] : Krender::LensLibrary::coefficients(*match.lens, match.cropFactor, shot.focal, shot.aperture, shot.distance)) {
+            set(key, value);
+        }
+    }
+    definition->apply(vision, values);
+    return true;
+}
+
 } // namespace
 
 bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::CallArguments& arguments, std::string& error) {
@@ -381,7 +457,18 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
         vision.applyOpticalFlowLucasKanade(1.0f);
     }
 
+    // Eklenti çekirdeklerinde satır 0 alt kenardır (KvImage); burada resimler üst satır önce tutulur.
+    const bool bottomUp = command == CommandId::ADJUST || command == CommandId::PERSPECTIVE || command == CommandId::DISTORTION ||
+                          command == CommandId::LENS_PROFILE || command == CommandId::DENOISE;
+    const auto flipRows = [&] {
+        const std::size_t row = static_cast<std::size_t>(image.width) * CHANNELS;
+        for (int y = 0; y < image.height / 2; ++y) {
+            std::swap_ranges(&image.rgb[y * row], &image.rgb[y * row] + row, &image.rgb[(image.height - 1 - y) * row]);
+        }
+    };
+    if (bottomUp) flipRows();
     vision.uploadFrameFloat(image.rgb.data());
+    if (bottomUp) flipRows();        // hata olursa resim olduğu gibi kalır
 
     // Ayarlar: çalışma alanıyla aynı kayıt defteri (Krender::AdjustmentRegistry). Betik komutu ayarın tek
     // parametresini verir; diğerleri etkisiz değerinde kalır.
@@ -445,6 +532,12 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
         case CommandId::LUT:
             if (!applyColorTool(vision, command, image.width, image.height, arguments, error)) return false;
             break;
+        case CommandId::PERSPECTIVE:
+        case CommandId::DISTORTION:
+        case CommandId::LENS_PROFILE:
+        case CommandId::DENOISE:
+            if (!applyLensTool(vision, command, image.sourcePath, arguments, error)) return false;
+            break;
         case CommandId::BRIGHTNESS:    adjust(Ids::BRIGHTNESS_CONTRAST, {{0, number(0)}}); break;
         case CommandId::CONTRAST:      adjust(Ids::BRIGHTNESS_CONTRAST, {{1, number(0)}}); break;
         case CommandId::SATURATION:    adjust(Ids::HUE_SATURATION, {{1, number(0)}}); break;
@@ -502,6 +595,7 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
     }
 
     vision.downloadFrameFloat(image.rgb.data());
+    if (bottomUp) flipRows();
     return true;
 }
 
@@ -626,8 +720,171 @@ void alphaBox(const std::vector<float>& rgba, int width, int height, float box[4
 
 } // namespace
 
+namespace {
+
+using ByteBuffer = Kivilcim::Core::Cuda::CudaBuffer<unsigned char>;
+
+// Float RGB (üst satır önce) → GPU'da opak RGBA8 (alt satır önce).
+void uploadRgba8(const std::vector<float>& rgb, int width, int height, ByteBuffer& out) {
+    std::vector<unsigned char> bytes(static_cast<std::size_t>(width) * height * 4, 255);
+    for (int y = 0; y < height; ++y) {
+        const float* in = &rgb[static_cast<std::size_t>(y) * width * CHANNELS];
+        unsigned char* row = &bytes[static_cast<std::size_t>(height - 1 - y) * width * 4];
+        for (int x = 0; x < width; ++x) {
+            for (int c = 0; c < CHANNELS; ++c) row[x * 4 + c] = static_cast<unsigned char>(std::clamp(in[x * CHANNELS + c], 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+    }
+    out.resizeDiscard(bytes.size());
+    out.copyFromHost(bytes.data(), bytes.size());
+}
+
+} // namespace
+
+Kscript::MaskRef CudaImageBackend::colorMask(ImageHandle handle, const Kscript::ColorMaskRequest& request, std::string& error) {
+    const Image* image = find(handle);
+    if (image == nullptr) {
+        error = "geçersiz resim";
+        return nullptr;
+    }
+    try {
+        ByteBuffer pixels;
+        uploadRgba8(image->rgb, image->width, image->height, pixels);
+        Kutil::ColorSelectionSettings settings;
+        settings.tolerance = request.tolerance;
+        settings.contiguous = request.contiguous;
+        settings.metric = request.fromPoint ? Kutil::ColorMetric::CHANNEL : Kutil::ColorMetric::PERCEPTUAL;
+        Kutil::ColorSeed seed;
+        if (request.fromPoint) {
+            seed = Kutil::ColorSelection::sample(pixels.data(), image->width, image->height, static_cast<int>(request.x * image->width),
+                                                 static_cast<int>(request.y * image->height), 1);
+        } else {
+            std::copy_n(request.color, 3, seed.color);
+        }
+        auto node = std::make_shared<Kscript::MaskNode>();
+        node->kind = Kscript::MaskNode::Kind::PIXELS;
+        node->pixelWidth = image->width;
+        node->pixelHeight = image->height;
+        node->pixels.assign(static_cast<std::size_t>(image->width) * image->height, 0.0f);
+        const auto raster = Kutil::ColorSelection::select(pixels.data(), image->width, image->height, {seed}, settings);
+        if (raster != nullptr) {
+            const int left = static_cast<int>(std::lround(raster->left * image->width)), top = static_cast<int>(std::lround(raster->top * image->height));
+            for (int y = 0; y < raster->height; ++y) {
+                for (int x = 0; x < raster->width; ++x) {
+                    node->pixels[static_cast<std::size_t>(top + y) * image->width + left + x] =
+                        raster->coverage[static_cast<std::size_t>(y) * raster->width + x] / 255.0f;
+                }
+            }
+        }
+        return node;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return nullptr;
+    }
+}
+
+bool CudaImageBackend::retouch(CommandId command, Image& image, const Kscript::CallArguments& arguments, std::string& error) {
+    const int width = image.width, height = image.height;
+    const std::vector<float> coverage = MaskRaster::rasterize(*arguments.mask, width, height);
+    const int offsetX = command == CommandId::CONTENT_FILL ? 0 : static_cast<int>(std::lround(arguments.numbers[1] * width));
+    const int offsetY = command == CommandId::CONTENT_FILL ? 0 : static_cast<int>(std::lround(arguments.numbers[2] * height));
+    int left = width, top = height, right = -1, bottom = -1;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (coverage[static_cast<std::size_t>(y) * width + x] < 0.5f / 255.0f) continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = y;
+        }
+    }
+    if (right < 0) return true;   // boş maske: bir şey değişmez
+
+    if (command == CommandId::CLONE) {
+        const std::vector<float> source = image.rgb;
+        for (int y = top; y <= bottom; ++y) {
+            for (int x = left; x <= right; ++x) {
+                const int sx = x + offsetX, sy = y + offsetY;
+                if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
+                const std::size_t index = static_cast<std::size_t>(y) * width + x, from = static_cast<std::size_t>(sy) * width + sx;
+                for (int c = 0; c < CHANNELS; ++c) {
+                    float& out = image.rgb[index * CHANNELS + c];
+                    out += (source[from * CHANNELS + c] - out) * coverage[index];
+                }
+            }
+        }
+        return true;
+    }
+
+    // Sonuç, çalışma alanındaki rötuş katmanı gibi saydam bir RGBA8 tamponda üretilip resme bindirilir.
+    ByteBuffer pixels, mask, base, target;
+    uploadRgba8(image.rgb, width, height, pixels);
+    std::vector<unsigned char> bytes(coverage.size());
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            bytes[static_cast<std::size_t>(height - 1 - y) * width + x] =
+                static_cast<unsigned char>(coverage[static_cast<std::size_t>(y) * width + x] * 255.0f + 0.5f);
+        }
+    }
+    mask.resizeDiscard(bytes.size());
+    mask.copyFromHost(bytes.data(), bytes.size());
+    base.resizeDiscard(pixels.size());
+    base.zero();
+    target.resizeDiscard(pixels.size());
+    target.zero();
+
+    if (command == CommandId::HEAL && (offsetX != 0 || offsetY != 0)) {
+        Kutil::HealBlend::Request request;
+        request.width = width;
+        request.height = height;
+        request.source = request.destination = pixels.data();
+        request.base = base.data();
+        request.target = target.data();
+        request.coverage = mask.data();
+        request.region = {left, top, right - left + 1, bottom - top + 1};
+        request.offsetX = offsetX;
+        request.offsetY = offsetY;
+        Kutil::HealBlend().apply(request);
+    } else {
+        Kutil::ContentFillSettings settings;
+        if (command == CommandId::CONTENT_FILL) {
+            settings.expand = static_cast<int>(std::lround(std::clamp(arguments.numbers[1], 0.0, 64.0)));
+            settings.colorAdaptation = static_cast<float>(arguments.numbers[2]);
+            settings.seed = static_cast<std::uint32_t>(std::clamp(arguments.numbers[3], 0.0, 1.0e9));
+        }
+        if (!Kutil::ContentFill().apply(pixels.data(), mask.data(), nullptr, base.data(), target.data(), width, height, 1.0f, settings)) {
+            error = "çevrede örnek alınacak yer yok";
+            return false;
+        }
+    }
+    std::vector<unsigned char> result(target.size());
+    target.copyToHost(result.data(), result.size());
+    for (int y = 0; y < height; ++y) {
+        const unsigned char* row = &result[static_cast<std::size_t>(height - 1 - y) * width * 4];
+        float* out = &image.rgb[static_cast<std::size_t>(y) * width * CHANNELS];
+        for (int x = 0; x < width; ++x) {
+            const float amount = row[x * 4 + 3] / 255.0f;
+            if (amount <= 0.0f) continue;
+            for (int c = 0; c < CHANNELS; ++c) out[x * CHANNELS + c] += (row[x * 4 + c] / 255.0f - out[x * CHANNELS + c]) * amount;
+        }
+    }
+    return true;
+}
+
 ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const Kscript::CallArguments& arguments,
                                     std::string& error) {
+    if (command == CommandId::CLONE || command == CommandId::HEAL || command == CommandId::CONTENT_FILL) {
+        Image* image = find(handle);
+        if (image == nullptr || !arguments.mask) {
+            error = image == nullptr ? "geçersiz resim" : "maske bekleniyor";
+            return NO_IMAGE;
+        }
+        try {
+            return retouch(command, *image, arguments, error) ? handle : NO_IMAGE;
+        } catch (const std::exception& exception) {
+            error = exception.what();
+            return NO_IMAGE;
+        }
+    }
     if (!arguments.mask) return applyUnmasked(command, handle, arguments, error);
 
     // Maskeli: kopyada uygula, kapsamayla özgüne karıştır.

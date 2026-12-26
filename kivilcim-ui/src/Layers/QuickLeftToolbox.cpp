@@ -9,6 +9,7 @@ float QuickLeftToolbox::getPanelWidth(float iconSide) {
 
 bool QuickLeftToolbox::isToolActive(Kdata::CanvasTool tool, Kdata::CanvasTool activeTool) {
     if (tool == activeTool) return true;
+    if (tool == Kdata::CanvasTool::HEAL) return activeTool == Kdata::CanvasTool::CLONE_STAMP;
     return tool == Kdata::CanvasTool::BRUSH && activeTool == Kdata::CanvasTool::ERASE;
 }
 

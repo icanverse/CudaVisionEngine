@@ -40,6 +40,32 @@ __global__ void rasterizeShapeKernel(unsigned char* mask, int width, int height,
     mask[index] = MaskMath::combine(mask[index], coverage, operation);
 }
 
+// Piksel şekli: maske pikseli şeklin kendi eksenlerine (u, v) taşınır ve iki doğrusal okunur.
+__global__ void rasterizePixelsKernel(unsigned char* mask, int width, int height, const unsigned char* coverage,
+                                      int sourceWidth, int sourceHeight, float2 origin, float2 rowU, float2 rowV,
+                                      int operation, bool flipRows) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    const float px = x + 0.5f - origin.x, py = (flipRows ? height - 1 - y : y) + 0.5f - origin.y;
+    const float u = rowU.x * px + rowU.y * py, v = rowV.x * px + rowV.y * py;
+    int value = 0;
+    if (u >= 0.0f && v >= 0.0f && u <= 1.0f && v <= 1.0f) {
+        const float fx = u * sourceWidth - 0.5f, fy = v * sourceHeight - 0.5f;
+        const int left = static_cast<int>(floorf(fx)), top = static_cast<int>(floorf(fy));
+        const float tx = fx - left, ty = fy - top;
+        float sum = 0.0f;
+        for (int i = 0; i < 4; ++i) {
+            const int sx = min(max(left + (i & 1), 0), sourceWidth - 1), sy = min(max(top + (i >> 1), 0), sourceHeight - 1);
+            sum += coverage[sx + static_cast<size_t>(sy) * sourceWidth] * ((i & 1) ? tx : 1.0f - tx) * ((i >> 1) ? ty : 1.0f - ty);
+        }
+        value = static_cast<int>(sum + 0.5f);
+    }
+    if (value == 0 && (operation == MaskMath::OPERATION_ADD || operation == MaskMath::OPERATION_SUBTRACT)) return;
+    const size_t index = x + static_cast<size_t>(y) * width;
+    mask[index] = MaskMath::combine(mask[index], value, operation);
+}
+
 __global__ void blurRowsKernel(const unsigned char* source, unsigned char* target, int width, int height, int radius) {
     const int row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= height) return;
@@ -211,6 +237,22 @@ void SelectionMask::rasterize(const std::vector<SelectionShape>& shapes, bool fl
 
     for (const SelectionShape& shape : shapes) {
         if (!shape.isValid()) continue;
+
+        if (shape.raster != nullptr && shape.points.size() == 4) {
+            const SelectionRaster& raster = *shape.raster;
+            const float2 origin = {shape.points[0].x * width, shape.points[0].y * height};
+            const float2 u = {shape.points[1].x * width - origin.x, shape.points[1].y * height - origin.y};
+            const float2 v = {shape.points[3].x * width - origin.x, shape.points[3].y * height - origin.y};
+            const float determinant = u.x * v.y - u.y * v.x;
+            if (std::fabs(determinant) < 1e-6f) continue;
+            Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels(raster.coverage.size());
+            pixels.copyFromHost(raster.coverage.data(), raster.coverage.size());
+            rasterizePixelsKernel<<<grid, block>>>(hardMask.data(), width, height, pixels.data(), raster.width, raster.height, origin,
+                                                   float2{v.y / determinant, -v.x / determinant}, float2{-u.y / determinant, u.x / determinant},
+                                                   toOperationCode(shape.operation), flipRows);
+            cudaDeviceSynchronize();    // geçici tampon bırakılmadan
+            continue;
+        }
 
         // Normalize → maske pikseli; şeklin piksel sınırı çekirdeği kısaltır.
         pixelPoints.resize(shape.points.size() * 2);

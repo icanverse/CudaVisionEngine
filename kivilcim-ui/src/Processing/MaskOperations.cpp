@@ -107,6 +107,35 @@ bool MaskOperations::apply(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     return false;
 }
 
+void MaskOperations::bakeRasterShapes(Kdata::LayerData& layers, LayerStack& layerStack, int projectWidth) {
+    for (int i = 0; i < static_cast<int>(layers.layers.size()); ++i) {
+        const auto bake = [&](std::vector<Kutil::SelectionShape>& shapes, float& feather) {
+            const int width = layerStack.getWidth(), height = layerStack.getHeight();
+            Kutil::SelectionMask mask;
+            mask.resize(width, height);
+            mask.update(shapes, SelectionPipeline::featherToProxy(feather, width, projectWidth), true);
+            TransformPipeline mapper;
+            LayerStack::PixelBuffer mapped;
+            const unsigned char* source = mask.data() != nullptr ? mapper.maskForLayer(mask.data(), layers, i, layerStack, mapped) : nullptr;
+            const int id = layerStack.createMask(layers, source, 0);
+            shapes.clear();
+            feather = 0.0f;
+            return id;
+        };
+        Kdata::Layer& layer = layers.layers[i];
+        for (Kdata::LayerAdjustment& adjustment : layer.adjustments) {
+            if (!Kutil::hasRasterShape(adjustment.maskShapes)) continue;
+            adjustment.maskSource = Kutil::selectionSignature(adjustment.maskShapes, adjustment.maskFeather);
+            const int id = bake(adjustment.maskShapes, adjustment.maskFeather);
+            if (id != 0) adjustment.pixelMask = {id, true};
+        }
+        if (Kutil::hasRasterShape(layer.material.maskShapes)) {
+            const int id = bake(layer.material.maskShapes, layer.material.maskFeather);
+            if (id != 0) layer.pixelMask = {id, true};
+        }
+    }
+}
+
 bool MaskOperations::update(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection,
                             int projectWidth) {
     Kdata::LayerData& layers = state.layers;
@@ -121,6 +150,11 @@ bool MaskOperations::update(Kdata::WorkspaceStateData& state, LayerStack& layerS
             std::cerr << "[Maske] Islem basarisiz: " << error.what() << "\n";
         }
         if (changed) layerStack.pruneMasks(layers);
+    }
+    try {
+        bakeRasterShapes(layers, layerStack, projectWidth);
+    } catch (const std::exception& error) {
+        std::cerr << "[Maske] Piksel secimi maskeye cevrilemedi: " << error.what() << "\n";
     }
     if (layers.maskEditing && !editing(layers)) layers.maskEditing = false;   // silindi ya da geri alındı
     return changed;

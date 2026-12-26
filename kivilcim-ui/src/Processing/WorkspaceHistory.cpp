@@ -31,7 +31,7 @@ bool sameLayers(const Kdata::LayerData& a, const Kdata::LayerData& b) {
             x.isVisible != y.isVisible || x.isLocked != y.isLocked || x.opacity != y.opacity ||
             x.isBackground != y.isBackground || x.adjustments.size() != y.adjustments.size() ||
             !x.text.sameContent(y.text) || x.lighting != y.lighting || x.lightDepthLayerId != y.lightDepthLayerId ||
-            !(x.material == y.material) || x.parentId != y.parentId || x.isClipped != y.isClipped ||
+            !(x.material == y.material) || x.parentId != y.parentId || x.isClipped != y.isClipped || x.isRetouch != y.isRetouch ||
             !(x.pixelMask == y.pixelMask) || !(x.transform == y.transform)) {
             return false;
         }

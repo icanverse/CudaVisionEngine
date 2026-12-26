@@ -22,6 +22,23 @@ void QuickSelectionToolbox::render(Kdata::WorkspaceStateData* state, const ImVec
 
     ToolboxUI::barSeparator(iconSide);
 
+    if (state->tools.activeCanvasTool == Kdata::CanvasTool::SELECT_WAND) {
+        Kdata::ColorSelectContext& color = state->tools.colorSelectCtx;
+        if (ToolboxUI::toolButton("Degnek##Color", Icon::Magic_Wand, iconSide, !color.range, "Sihirli değnek: tıklanan yere benzeyen alan")) color.range = false;
+        ToolboxUI::barNext();
+        if (ToolboxUI::toolButton("Aralik##Color", Icon::Swatches, iconSide, color.range,
+                                  "Renk aralığı: rengi resmin tamamında bulur; Shift+tık yeni örnek ekler")) color.range = true;
+        ToolboxUI::barSeparator(iconSide);
+        ToolboxUI::barLabel("Tolerans", iconSide);
+        ToolboxUI::barNext();
+        ToolboxUI::pushInlineFieldStyle(iconSide);
+        ImGui::SetNextItemWidth(130.0f);
+        Kui::SircaWidgets::slider("##ColorTolerance", &color.tolerance, 0.0f, 100.0f, "%.0f");
+        ToolboxUI::popInlineFieldStyle();
+        ImGui::SetItemTooltip("Renk farkına izin. Tıkladıktan sonra değiştirince seçim yenilenir.");
+        ToolboxUI::barSeparator(iconSide);
+    }
+
     ToolboxUI::barLabel("Yumuşatma", iconSide);
     ToolboxUI::barNext();
     ToolboxUI::pushInlineFieldStyle(iconSide);

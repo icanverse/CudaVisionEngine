@@ -222,6 +222,8 @@ void MainUI::releasePageContent() {
     textPipeline.reset();
     clipboardPipeline.release();
     magneticPipeline.reset();
+    colorSelectPipeline.reset();
+    retouchPipeline.release();
     lightingPipeline.reset();
     materialPipeline.reset();
 }

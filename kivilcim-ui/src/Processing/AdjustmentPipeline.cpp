@@ -217,23 +217,78 @@ void AdjustmentPipeline::release() {
     hasRendered = false;
 }
 
+bool AdjustmentPipeline::ensureDocumentPipeline(int width, int height) {
+    if (documentBackground && documentBackground->proxyWidth == width && documentBackground->proxyHeight == height) return true;
+    const int side = std::max(width, height);
+    documentBackground = std::make_unique<AdjustmentPipeline>(true);
+    const bool loaded = !sourcePath.empty()
+        ? documentBackground->loadSource(sourcePath, side)
+        : documentBackground->loadSolidColor(originalWidth, originalHeight, solidColor, side);
+    if (loaded && documentBackground->proxyWidth == width && documentBackground->proxyHeight == height) return true;
+    std::cerr << "[AdjustmentPipeline] Belge cozunurlugunde arka plan uretilemedi (" << width << "x" << height << ")\n";
+    documentBackground.reset();
+    return false;
+}
+
+bool AdjustmentPipeline::sampleAt(const Kdata::LayerData& layers, const LayerStack& layerStack, Kdata::SampleScope scope,
+                                  Kivilcim::Core::Cuda::CudaBuffer<unsigned char>& rgba) {
+    const int width = layerStack.getWidth(), height = layerStack.getHeight();
+    if (width <= 0 || height <= 0 || engine == nullptr) return false;
+    if (!layers.hasActiveLayer()) scope = Kdata::SampleScope::ALL;
+
+    Kdata::LayerData visible = layers;
+    visible.maskEditing = false;
+    if (scope != Kdata::SampleScope::ALL) {
+        const int active = layers.activeLayerIndex;
+        const int begin = Kdata::LayerTree::subtreeBegin(layers, active);
+        for (int i = 0; i < static_cast<int>(visible.layers.size()); ++i) {
+            Kdata::Layer& layer = visible.layers[i];
+            const bool ancestor = i > active && Kdata::LayerTree::isInside(layers, layers.layers[active].id, layer.id);
+            if (ancestor || (i == active && layer.isRetouch)) {
+                // Üst grupların etkisi sonradan yeniden uygulanacağı için örneğe girmez.
+                layer.isVisible = true;
+                layer.opacity = 1.0f;
+                layer.adjustments.clear();
+                layer.pixelMask = {};
+                layer.blendMode = ancestor ? Kdata::BlendMode::PASS_THROUGH : Kdata::BlendMode::NORMAL;
+            } else if (i > active || (scope == Kdata::SampleScope::LAYER && i < begin)) {
+                layer.isVisible = false;
+            }
+            if (scope == Kdata::SampleScope::LAYER && i == active) {
+                layer.isVisible = true;
+                layer.isClipped = false;
+            }
+        }
+    }
+
+    try {
+        const std::size_t count = static_cast<std::size_t>(width) * height * 4;
+        const FloatBuffer* composite = nullptr;
+        if (scope == Kdata::SampleScope::ALL && hasRendered && width == proxyWidth && height == proxyHeight) {
+            composite = &compositeBuffer;
+        } else {
+            if (!ensureDocumentPipeline(width, height)) return false;
+            documentBackground->setLightingSource(lightingSource);
+            documentBackground->setMaterialSource(materialSource);
+            documentBackground->render(visible, layerStack);
+            composite = &documentBackground->compositeBuffer;
+        }
+        if (rgba.size() != count) rgba.resizeDiscard(count);
+        OperationWrapper::packRgba8(composite->data(), rgba.data(), width, height);
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "[AdjustmentPipeline] Ornek goruntu: " << error.what() << "\n";
+        documentBackground.reset();
+        return false;
+    }
+}
+
 const float* AdjustmentPipeline::adjustedBackgroundAt(const Kdata::LayerData& layers, int width, int height) {
     if (width == proxyWidth && height == proxyHeight) return getAdjustedRgb();
     if (width <= 0 || height <= 0 || engine == nullptr) return nullptr;
 
     try {
-        const int side = std::max(width, height);
-        if (!documentBackground || documentBackground->proxyWidth != width || documentBackground->proxyHeight != height) {
-            documentBackground = std::make_unique<AdjustmentPipeline>(true);
-            const bool loaded = !sourcePath.empty()
-                ? documentBackground->loadSource(sourcePath, side)
-                : documentBackground->loadSolidColor(originalWidth, originalHeight, solidColor, side);
-            if (!loaded || documentBackground->proxyWidth != width || documentBackground->proxyHeight != height) {
-                std::cerr << "[AdjustmentPipeline] Belge cozunurlugunde arka plan uretilemedi (" << width << "x" << height << ")\n";
-                documentBackground.reset();
-                return nullptr;
-            }
-        }
+        if (!ensureDocumentPipeline(width, height)) return nullptr;
         const Kdata::Layer* background = nullptr;
         for (const Kdata::Layer& layer : layers.layers) {
             if (layer.isBackground) { background = &layer; break; }

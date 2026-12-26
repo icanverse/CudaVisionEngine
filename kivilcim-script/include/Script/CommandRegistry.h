@@ -32,6 +32,9 @@ namespace Kscript {
         ADD_TEXT, ILLUMINATE, AMBIENT, SHADOW_STRENGTH,
         // Katman dönüşümü: yalnızca katman(…) ve ekle(…) zincirinde, yazıldığı sırayla
         TRANSFORM, WARP, WARP_POINTS,
+        // Lens; rötuş (maskenin gösterdiği yerde) ve görüntüden maske
+        PERSPECTIVE, DISTORTION, LENS_PROFILE, DENOISE,
+        CLONE, HEAL, CONTENT_FILL, SIMILAR_COLOR, COLOR_MASK,
         // Metin
         TEXT_POSITION, TEXT_SIZE, TEXT_FONT, TEXT_COLOR, TEXT_BOLD, TEXT_ITALIC, TEXT_ALIGN, TEXT_WIDTH,
         TEXT_OUTLINE, TEXT_SHADOW,
