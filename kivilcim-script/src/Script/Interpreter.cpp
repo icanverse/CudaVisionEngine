@@ -736,6 +736,15 @@ bool Interpreter::callFunction(const Expression& expression, Value& out) {
             out.light = std::move(light);
             return true;
         }
+        case CommandId::MASK_IMAGE: {
+            auto node = std::make_shared<MaskNode>();
+            node->kind = MaskNode::Kind::IMAGE;
+            node->file = values.empty() ? std::string() : values[0].text;
+            if (!resolve(node->file, false, expression.arguments.front()->range)) return false;
+            out.type = ValueType::MASK;
+            out.mask = std::move(node);
+            return true;
+        }
         case CommandId::MASK_BOX:
         case CommandId::MASK_ELLIPSE:
         case CommandId::MASK_FREEFORM: {
@@ -1180,6 +1189,8 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
     }
 
     if (command.id == CommandId::LUT && !resolveLut(arguments.strings[0], expression.arguments.front()->range)) return false;
+
+    if (command.id == CommandId::LAYER && !resolve(arguments.strings[0], false, expression.arguments.front()->range)) return false;
 
     const ImageHandle result = backend.apply(command.id, target.image->handle, arguments, error);
     if (result == NO_IMAGE) return fail(expression.nameRange, "'" + expression.text + "' başarısız: " + error);

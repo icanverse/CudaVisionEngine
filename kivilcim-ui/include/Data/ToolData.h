@@ -40,6 +40,8 @@ namespace Kdata {
         LAYER_ADD, LAYER_DOWN,
         LAYER_LOCK, LAYER_VIS,
         LAYER_UP, LAYER_DELETE, LAYER_DUPLICATE,
+        LAYER_GROUP, LAYER_UNGROUP,
+        LAYER_MASK,             // katmanlar panelinin maske düğmesi (panel içinde işlenir)
         LAYER_ADD_TEXT,         // Kdata::TextEditData::pendingX/Y konumunda metin katmanı
 
         // Pano (seçim varsa yalnızca seçili alan; Kui::ClipboardPipeline işler)
@@ -70,6 +72,8 @@ namespace Kdata {
         float radius = 15.0f;
         float hardness = 0.5f;
         float color[4] = {1.0f, 0.45f, 0.0f, 1.0f};
+        bool maskReveal = false;        // maske düzenlerken: true gösterir, false gizler (silgi tersini yapar)
+        float maskOpacity = 1.0f;       // maske düzenlerken vuruşun gücü
     };
 
     struct EraseToolContext {

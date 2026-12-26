@@ -49,7 +49,7 @@ namespace Kui {
             Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
             for (const Kdata::LayerAdjustment& adjustment : layer.adjustments) {
                 const bool sameMask = masked
-                    ? adjustment.maskShapes == state.selection.shapes && adjustment.maskFeather == feather
+                    ? !adjustment.pixelMask.exists() && adjustment.maskShapes == state.selection.shapes && adjustment.maskFeather == feather
                     : !adjustment.hasMask();
                 if (adjustment.kind == kind && sameMask) {
                     select(state, layers.activeLayerIndex, adjustment.id);
@@ -77,6 +77,7 @@ namespace Kui {
 
             layers.activeLayerIndex = layerIndex;
             layers.activeAdjustmentId = adjustmentId;
+            layers.maskEditing = false;
             state.tools.activeAdjustment.clear();
             for (const Kdata::LayerAdjustment& adjustment : layers.layers[layerIndex].adjustments) {
                 if (adjustment.id == adjustmentId) {
@@ -90,10 +91,12 @@ namespace Kui {
         static void selectLayer(Kdata::WorkspaceStateData& state, int layerIndex) {
             state.layers.activeLayerIndex = layerIndex;
             state.layers.activeAdjustmentId = -1;
+            state.layers.maskEditing = false;
             state.tools.activeAdjustment.clear();
         }
 
         static void deselect(Kdata::WorkspaceStateData& state) {
+            state.layers.maskEditing = false;
             state.layers.activeAdjustmentId = -1;
             state.tools.activeAdjustment.clear();
         }
@@ -119,6 +122,8 @@ namespace Kui {
             if (adjustment == nullptr || !state.selection.hasSelection()) return false;
             adjustment->maskShapes = state.selection.shapes;
             adjustment->maskFeather = state.tools.selectionCtx.feather;
+            adjustment->pixelMask = {};
+            state.layers.maskEditing = false;
             return true;
         }
 
@@ -128,6 +133,8 @@ namespace Kui {
             if (adjustment == nullptr || !adjustment->hasMask()) return false;
             adjustment->maskShapes.clear();
             adjustment->maskFeather = 0.0f;
+            adjustment->pixelMask = {};
+            state.layers.maskEditing = false;
             return true;
         }
 
@@ -190,7 +197,9 @@ namespace Kui {
                 const Krender::AdjustmentValues values = registryValues(a);
                 for (const float value : values.numbers) mixFloat(value);
                 for (const std::string& text : values.texts) mixText(text);
-                if (a.hasMask()) mix(Kutil::selectionSignature(a.maskShapes, a.maskFeather));
+                if (!a.maskShapes.empty()) mix(Kutil::selectionSignature(a.maskShapes, a.maskFeather));
+                // İçeriğin sürümü burada bilinmez: AdjustmentPipeline::adjustmentsKey ekler.
+                if (a.pixelMask.exists()) mix(static_cast<std::uint64_t>(a.pixelMask.id) * 2 + (a.pixelMask.enabled ? 1 : 0) + 0x5A5A0000ull);
             }
             return hash;
         }

@@ -1,6 +1,8 @@
 #include "Processing/ScriptGenerator.h"
 #include "Export/ImageExporter.h"
 
+#include "Data/LayerTree.h"
+#include "Kernels/BlendModes.cuh"
 #include "Persistence/FileDialogs.h"
 #include "Persistence/ProjectStore.h"
 #include "Processing/LayerAdjustments.h"
@@ -221,6 +223,29 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
         notes.push_back(english ? englishText : turkish);
     };
 
+    // Projenin kayıtlı içerik dosyası (katman_3.png, maske_2.png …); kaydedilmemişse boş.
+    const auto savedFile = [&](const std::string& name) {
+        std::string path;
+        try {
+            std::error_code error;
+            const int pageId = state.pages.valid(state.pages.activeIndex) ? state.pages.pages[state.pages.activeIndex].id : 0;
+            const std::filesystem::path file = ProjectStore::pageFolder(project, pageId) / name;
+            if (std::filesystem::is_regular_file(file, error)) {
+                const std::u8string text = file.u8string();
+                path.assign(text.begin(), text.end());
+                for (char& c : path) if (c == '\\') c = '/';
+            }
+        } catch (...) {
+            path.clear();
+        }
+        return path;
+    };
+    const auto pixelMaskExpression = [&](const Kdata::PixelMask& mask) {
+        if (!mask.exists() || !mask.enabled) return std::string();
+        const std::string path = savedFile("maske_" + std::to_string(mask.id) + ".png");
+        return path.empty() ? std::string() : call(CommandId::MASK_IMAGE, language, {quoteText(path)});
+    };
+
     // ---------------------------------------------------------------- arka plan ayarları
     Chain chain(language, image);
     int maskCount = 0;
@@ -231,7 +256,13 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
 
             std::string mask;
             if (adjustment.hasMask()) {
-                const std::string expression = maskExpression(adjustment.maskShapes, adjustment.maskFeather, language);
+                const bool pixelMask = adjustment.pixelMask.exists();
+                const std::string expression = pixelMask ? pixelMaskExpression(adjustment.pixelMask)
+                                                         : maskExpression(adjustment.maskShapes, adjustment.maskFeather, language);
+                if (pixelMask && adjustment.pixelMask.enabled && expression.empty()) {
+                    note("fırçayla boyanan ayar maskesi için önce projeyi kaydedin; ayar maskesiz yazıldı",
+                         "save the project first to use painted adjustment masks; the adjustment was written without its mask");
+                }
                 if (!expression.empty()) {
                     // Maske ayrı değişkendir; zincir maskeden önce yazılır ki sıra korunsun.
                     chain.write(block, indent);
@@ -297,11 +328,20 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
     // ---------------------------------------------------------------- katmanlar (alttan üste)
     std::map<int, std::string> depthVariables;   // fiziksel katman id → değişken
     int textCount = 0, lightCount = 0, depthCount = 0;
-    for (const Kdata::Layer& layer : state.layers.layers) {
+    for (int index = 0; index < static_cast<int>(state.layers.layers.size()); ++index) {
+        const Kdata::Layer& layer = state.layers.layers[index];
         if (layer.isBackground) continue;
-        if (!layer.isVisible) {
+        if (!Kdata::LayerTree::isShown(state.layers, index)) {
             note("\"" + layer.name + "\" gizli olduğu için atlandı", "\"" + layer.name + "\" is hidden and was skipped");
             continue;
+        }
+
+        if (Kdata::LayerTree::clipBase(state.layers, index) >= 0) {
+            note("\"" + layer.name + "\": kırpma maskesi betikte yok, katman kırpılmadan yazıldı",
+                 "\"" + layer.name + "\": clipping masks are not in scripts, the layer was written unclipped");
+        }
+        if (layer.pixelMask.exists() && layer.type != Kdata::LayerType::PIXEL && layer.type != Kdata::LayerType::GROUP) {
+            note("\"" + layer.name + "\": katman maskesi betikte uygulanmaz", "\"" + layer.name + "\": the layer mask is not applied in scripts");
         }
 
         switch (layer.type) {
@@ -311,19 +351,7 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                 block += "\n" + indent + "# " + layer.name + "\n";
 
                 // Kayıtlı proje: katmanın .kdepth dosyası (elle düzenlenen hatlar dahil). Kaydedilmemişse tahmin.
-                std::string depthPath;
-                try {
-                    std::error_code error;
-                    const std::filesystem::path file =
-                        ProjectStore::projectFolder(project) / ("derinlik_" + std::to_string(layer.id) + ".kdepth");
-                    if (std::filesystem::is_regular_file(file, error)) {
-                        const std::u8string text = file.u8string();
-                        depthPath.assign(text.begin(), text.end());
-                        for (char& c : depthPath) if (c == '\\') c = '/';
-                    }
-                } catch (...) {
-                    depthPath.clear();
-                }
+                const std::string depthPath = savedFile("derinlik_" + std::to_string(layer.id) + ".kdepth");
                 if (!depthPath.empty()) {
                     block += indent + declaration(ValueType::DEPTH, variable, language) +
                              call(CommandId::READ, language, {quoteText(depthPath)}) + "\n";
@@ -451,10 +479,44 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                 break;
             }
 
-            default:
-                note("\"" + layer.name + "\" (piksel katmanı) betiğe çevrilemez",
-                     "\"" + layer.name + "\" (pixel layer) cannot be scripted");
+            case Kdata::LayerType::GROUP:
+                // Geçirgen, tam opak grup görünümü değiştirmez: üyeleri olduğu gibi yazılır.
+                if (layer.blendMode != Kdata::BlendMode::PASS_THROUGH || differs(layer.opacity, 1.0f) || layer.pixelMask.exists() ||
+                    LayerAdjustments::hasVisible(layer.adjustments)) {
+                    note("\"" + layer.name + "\" grubunun karışım modu, opaklığı, maskesi ve ayarları betikte yok; üyeleri tek tek yazıldı",
+                         "blend mode, opacity, mask and adjustments of group \"" + layer.name + "\" are not in scripts; its layers were written one by one");
+                }
                 break;
+
+            case Kdata::LayerType::PIXEL: {
+                // Katmanın kayıtlı PNG'si saydamlığı, karışım modu ve maskesiyle üste konur.
+                const std::string path = savedFile("katman_" + std::to_string(layer.id) + ".png");
+                if (path.empty()) {
+                    note("\"" + layer.name + "\" piksel katmanı için önce projeyi kaydedin; atlandı",
+                         "save the project first to use pixel layer \"" + layer.name + "\"; skipped");
+                    break;
+                }
+                if (LayerAdjustments::hasVisible(layer.adjustments)) {
+                    note("\"" + layer.name + "\" katmanının kendi ayarları betikte uygulanmaz",
+                         "adjustments of layer \"" + layer.name + "\" are not applied in scripts");
+                }
+                block += "\n" + indent + "# " + layer.name + "\n";
+                std::vector<std::string> arguments = {quoteText(path)};
+                const bool blended = layer.blendMode != Kdata::BlendMode::NORMAL;
+                if (blended || differs(layer.opacity, 1.0f)) arguments.push_back(number(layer.opacity));
+                if (blended) {
+                    for (const LayerBlendInfo& info : LAYER_BLEND_LIST) {
+                        if (info.id == static_cast<int>(layer.blendMode)) arguments.push_back(quoteText(english ? info.english : info.turkish));
+                    }
+                }
+                const std::string mask = pixelMaskExpression(layer.pixelMask);
+                if (!mask.empty()) arguments.push_back(mask);
+                else if (layer.pixelMask.exists() && layer.pixelMask.enabled) {
+                    note("\"" + layer.name + "\" katmanının maskesi için projeyi kaydedin", "save the project to use the mask of \"" + layer.name + "\"");
+                }
+                block += indent + image + "." + call(CommandId::LAYER, language, arguments) + "\n";
+                break;
+            }
         }
     }
 

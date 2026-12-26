@@ -42,12 +42,29 @@ std::filesystem::path depthFile(const std::filesystem::path& folder, int layerId
     return folder / ("derinlik_" + std::to_string(layerId) + ".kdepth");
 }
 
+std::filesystem::path maskFile(const std::filesystem::path& folder, int maskId) {
+    return folder / ("maske_" + std::to_string(maskId) + ".png");
+}
+
+// Katmanların ve ayarların kullandığı piksel maskeleri.
+std::vector<int> masksInUse(const Kdata::LayerData& layers) {
+    std::vector<int> ids;
+    for (const Kdata::Layer& layer : layers.layers) {
+        if (layer.pixelMask.exists()) ids.push_back(layer.pixelMask.id);
+        for (const Kdata::LayerAdjustment& adjustment : layer.adjustments) {
+            if (adjustment.pixelMask.exists()) ids.push_back(adjustment.pixelMask.id);
+        }
+    }
+    return ids;
+}
+
 // Artık katmanı olmayan içerik dosyalarını siler.
 void removeStaleFiles(const std::filesystem::path& folder, const std::set<std::string>& keep) {
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
         const std::string name = entry.path().filename().string();
-        const bool isContent = name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0;
+        const bool isContent = name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0 ||
+                               name.rfind("maske_", 0) == 0;
         if (isContent && keep.find(name) == keep.end()) {
             std::filesystem::remove(entry.path(), error);
         }
@@ -127,6 +144,7 @@ int activePageId(const Kdata::PagesData& pages) {
 std::size_t PageSnapshot::byteSize() const {
     std::size_t total = 0;
     for (const auto& [id, image] : pixels) total += image.rgba.size();
+    for (const auto& [id, mask] : masks) total += mask.rgba.size();
     for (const auto& [id, bytes] : depth) total += bytes.size();
     return total;
 }
@@ -178,6 +196,16 @@ bool ProjectStore::capture(const Kdata::WorkspaceStateData& state, const LayerSt
             }
         }
     }
+    for (const int id : masksInUse(state.layers)) {
+        PageSnapshot::Pixels mask;
+        if (layerStack.downloadMask(id, mask.rgba)) {
+            mask.width = layerStack.getWidth();
+            mask.height = layerStack.getHeight();
+            out.masks.emplace(id, std::move(mask));
+        } else {
+            success = false;
+        }
+    }
     return success;
 }
 
@@ -215,6 +243,18 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
             } else {
                 success = false;
             }
+        }
+    }
+
+    for (const int id : masksInUse(snapshot.layers)) {
+        const auto found = snapshot.masks.find(id);
+        const std::filesystem::path path = maskFile(folder, id);
+        if (found != snapshot.masks.end() &&
+            TextureUtility::savePixelsPng(FileDialogs::toUtf8(path), found->second.rgba.data(), found->second.width,
+                                          found->second.height, 1)) {
+            keep.insert(path.filename().string());
+        } else {
+            success = false;
         }
     }
 
@@ -264,6 +304,19 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
             out.depth.emplace(saved.id, bytes.str());
         }
     }
+    for (const int id : masksInUse(out.layers)) {
+        int width = 0, height = 0, sourceWidth = 0, sourceHeight = 0;
+        unsigned char* pixels = TextureUtility::loadFittedPixels(
+            FileDialogs::toUtf8(maskFile(folder, id)), UNLIMITED_SIDE, 4, width, height, sourceWidth, sourceHeight);
+        if (pixels == nullptr) continue;
+        PageSnapshot::Pixels mask;
+        mask.rgba.resize(static_cast<std::size_t>(width) * height);
+        for (std::size_t i = 0; i < mask.rgba.size(); ++i) mask.rgba[i] = pixels[i * 4];   // gri: kırmızı kanal yeter
+        mask.width = width;
+        mask.height = height;
+        std::free(pixels);
+        out.masks.emplace(id, std::move(mask));
+    }
     return true;
 }
 
@@ -293,6 +346,7 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             background.isLocked = saved.isLocked;
             background.opacity = saved.opacity;
             background.adjustments = saved.adjustments;
+            background.pixelMask = saved.pixelMask;
             continue;
         }
         maxId = std::max(maxId, saved.id);
@@ -319,6 +373,8 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
                 continue;
             }
             layerStack.attachDepthLayer(saved.id, std::move(document));
+            layers.layers.push_back(saved);
+        } else if (saved.type == Kdata::LayerType::GROUP) {
             layers.layers.push_back(saved);
         } else if (saved.type == Kdata::LayerType::TEXT || saved.type == Kdata::LayerType::LIGHT ||
                    saved.type == Kdata::LayerType::MATERIAL) {
@@ -360,8 +416,29 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     layers.nextAdjustmentId = nextAdjustmentId;
     layers.activeAdjustmentId = -1;
 
+    // Piksel maskeleri; dosyası okunamayan maske kaldırılır.
+    int maxMaskId = 0;
+    const auto attachMask = [&](Kdata::PixelMask& mask) {
+        if (!mask.exists()) return;
+        maxMaskId = std::max(maxMaskId, mask.id);
+        const auto found = snapshot.masks.find(mask.id);
+        if (found == snapshot.masks.end() ||
+            !layerStack.attachMask(mask.id, found->second.rgba.data(), found->second.width, found->second.height)) {
+            std::cerr << "[ProjectStore] Maske yuklenemedi: " << mask.id << "\n";
+            mask = {};
+        }
+    };
+    for (Kdata::Layer& layer : layers.layers) {
+        attachMask(layer.pixelMask);
+        for (Kdata::LayerAdjustment& adjustment : layer.adjustments) attachMask(adjustment.pixelMask);
+    }
+    layers.nextMaskId = maxMaskId + 1;
+    layers.maskEditing = false;
+    layers.maskRequest = Kdata::MaskRequest::NONE;
+
     layers.nextLayerId = maxId + 1;
     layers.activeLayerIndex = static_cast<int>(layers.layers.size()) - 1;
+    Kdata::LayerTree::normalize(layers);
     layerStack.markContentChanged();
 
     std::cout << "[ProjectStore] Yuklendi: " << layers.layers.size() << " katman\n";

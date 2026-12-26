@@ -27,7 +27,7 @@ namespace Kscript {
         // Renk
         SELECT_COLOR, RECOLOR,
         // Birleştirme ve geometri
-        BLEND, CROP, RESIZE,
+        BLEND, LAYER, CROP, RESIZE,
         // Katmanlar: metin ekleme, ışıklandırma
         ADD_TEXT, ILLUMINATE, AMBIENT, SHADOW_STRENGTH,
         // Metin
@@ -37,7 +37,7 @@ namespace Kscript {
         POINT_LIGHT, PARALLEL_LIGHT, SPOT_LIGHT,
         LIGHT_COLOR, LIGHT_POWER, LIGHT_HEIGHT, LIGHT_REACH, LIGHT_CONE,
         // Maske
-        MASK_BOX, MASK_ELLIPSE, MASK_FREEFORM,
+        MASK_BOX, MASK_ELLIPSE, MASK_FREEFORM, MASK_IMAGE,
         MASK_UNION, MASK_SUBTRACT, MASK_INTERSECT, MASK_INVERT, MASK_FEATHER,
         // Fiziksel katman
         DEPTH_CONTOUR, DEPTH_REGION,

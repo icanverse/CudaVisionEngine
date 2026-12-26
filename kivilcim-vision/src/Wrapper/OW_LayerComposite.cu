@@ -10,13 +10,96 @@ void OperationWrapper::initializeCompositeFromRgb(const float* d_rgb, float* d_r
     checkKernelError("Initialize Composite");
 }
 
-void OperationWrapper::compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode) {
+void OperationWrapper::compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode,
+                                           const unsigned char* d_mask, bool keepAlpha) {
     dim3 gridSize, blockSize;
     calculateGrid(width, height, gridSize, blockSize);
 
-    ::compositeLayerRgba8<<<gridSize, blockSize>>>(d_rgba, d_layer, width, height, opacity, blendMode);
+    ::compositeLayerRgba8<<<gridSize, blockSize>>>(d_rgba, d_layer, d_mask, width, height, opacity, blendMode, keepAlpha);
 
     checkKernelError("Composite Layer");
+}
+
+void OperationWrapper::compositeLayerRgbaFloat(float* d_rgba, const float* d_layer, int width, int height, float opacity, int blendMode,
+                                               const unsigned char* d_mask, bool keepAlpha) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::compositeLayerRgbaFloat<<<gridSize, blockSize>>>(d_rgba, d_layer, d_mask, width, height, opacity, blendMode, keepAlpha);
+
+    checkKernelError("Composite Float Layer");
+}
+
+void OperationWrapper::mixRgbaByMask(float* d_after, const float* d_before, const unsigned char* d_mask, int width, int height, float opacity) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::mixRgbaByMask<<<gridSize, blockSize>>>(d_after, d_before, d_mask, width, height, opacity);
+
+    checkKernelError("Mix RGBA by mask");
+}
+
+void OperationWrapper::scaleAlphaByMaskFloat(float* d_rgba, const unsigned char* d_mask, int width, int height) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::scaleAlphaByMaskFloat<<<gridSize, blockSize>>>(d_rgba, d_mask, width, height);
+
+    checkKernelError("Scale float alpha by mask");
+}
+
+void OperationWrapper::copyRgbaToRgb(const float* d_rgba, float* d_rgb, int width, int height, int rgbChannels) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::copyRgbaToRgb<<<gridSize, blockSize>>>(d_rgba, d_rgb, width, height, rgbChannels);
+
+    checkKernelError("Copy RGBA to RGB");
+}
+
+void OperationWrapper::copyRgbToRgbaKeepAlpha(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::copyRgbToRgbaKeepAlpha<<<gridSize, blockSize>>>(d_rgb, d_rgba, width, height, rgbChannels);
+
+    checkKernelError("Copy RGB to RGBA (keep alpha)");
+}
+
+void OperationWrapper::packRgba8(const float* d_rgba, unsigned char* d_rgba8, int width, int height) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::packRgba8<<<gridSize, blockSize>>>(d_rgba, d_rgba8, width, height);
+
+    checkKernelError("Pack RGBA8");
+}
+
+void OperationWrapper::resizeMask8(const unsigned char* d_src, int srcWidth, int srcHeight, unsigned char* d_dst, int dstWidth, int dstHeight) {
+    dim3 gridSize, blockSize;
+    calculateGrid(dstWidth, dstHeight, gridSize, blockSize);
+
+    ::resizeMask8<<<gridSize, blockSize>>>(d_src, srcWidth, srcHeight, d_dst, dstWidth, dstHeight);
+
+    checkKernelError("Resize mask");
+}
+
+void OperationWrapper::invertMask8(unsigned char* d_mask, int width, int height) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::invertMask8<<<gridSize, blockSize>>>(d_mask, width, height);
+
+    checkKernelError("Invert mask");
+}
+
+void OperationWrapper::tintByMask(float* d_rgba, const unsigned char* d_mask, int width, int height, float strength) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::tintByMask<<<gridSize, blockSize>>>(d_rgba, d_mask, width, height, strength);
+
+    checkKernelError("Tint by mask");
 }
 
 void OperationWrapper::convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels) {

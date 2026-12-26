@@ -1,7 +1,12 @@
 #include "Headless/MaskRaster.h"
 
+#include "Import/ImageReader.h"
+#include "stb_image_resize.h"
+
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 namespace Kheadless {
 
@@ -119,6 +124,22 @@ std::vector<float> evaluate(const MaskNode& node, int width, int height) {
                                                       : ellipsePolygon(left, top, right, bottom, width, height);
                 rasterizePolygon(points, width, height, coverage);
             }
+            return coverage;
+        }
+        case MaskNode::Kind::IMAGE: {
+            Kio::FloatImage image;
+            std::string error;
+            if (!Kio::ImageReader::read(node.file, 3, false, image, error)) {
+                throw std::runtime_error("maske resmi okunamadı: " + node.file + " (" + error + ")");
+            }
+            std::vector<float> gray(static_cast<std::size_t>(image.width) * image.height);
+            for (std::size_t i = 0; i < gray.size(); ++i) {
+                gray[i] = std::clamp((image.pixels[i * 3] + image.pixels[i * 3 + 1] + image.pixels[i * 3 + 2]) / 3.0f, 0.0f, 1.0f);
+            }
+            if (image.width == width && image.height == height) return gray;
+            coverage.resize(size);
+            stbir_resize_float(gray.data(), image.width, image.height, 0, coverage.data(), width, height, 0, 1);
+            for (float& value : coverage) value = std::clamp(value, 0.0f, 1.0f);   // süzgeç taşması
             return coverage;
         }
         case MaskNode::Kind::INVERT:

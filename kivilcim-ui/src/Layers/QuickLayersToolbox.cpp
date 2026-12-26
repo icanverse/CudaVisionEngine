@@ -4,7 +4,11 @@
 #include "Layers/WorkspaceLayout.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+#include "Kernels/BlendModes.cuh"
 #include "Processing/LayerAdjustments.h"
+#include "Processing/LayerStack.h"
+#include "Processing/MaskOperations.h"
+#include "Layers/MaskMenu.h"
 #include "Theme/SircaTheme.h"
 #include "imgui.h"
 
@@ -21,27 +25,51 @@ constexpr float ADJUSTMENT_ROW_HEIGHT = 30.0f;
 constexpr float ADJUSTMENT_INDENT = 28.0f;
 constexpr float PROPERTIES_HEIGHT = 84.0f;
 
-const char* BLEND_MODE_NAMES[] = { "Normal", "Çarp", "Ekran", "Kaplama" };
+constexpr float GROUP_INDENT = 16.0f;       // grup düzeyi başına
+constexpr float CLIP_INDENT = 14.0f;
+constexpr float MASK_BADGE = 18.0f;
+constexpr const char* LAYER_PAYLOAD = "KVLCM_KATMAN";
+constexpr const char* PASS_THROUGH_NAME = "Geçirgen";
+
+const char* blendName(Kdata::BlendMode mode) {
+    if (mode == Kdata::BlendMode::PASS_THROUGH) return PASS_THROUGH_NAME;
+    for (const LayerBlendInfo& info : LAYER_BLEND_LIST) {
+        if (info.id == static_cast<int>(mode)) return info.name;
+    }
+    return LAYER_BLEND_LIST[0].name;
+}
+
+// Karışım modu seçici: türlerine göre ayrılmış liste. Gruplarda en üstte "Geçirgen".
+void blendCombo(Kdata::Layer& layer) {
+    if (!ImGui::BeginCombo("##LayerBlend", blendName(layer.blendMode), ImGuiComboFlags_HeightLargest)) return;
+    const auto item = [&](int id, const char* name) {
+        const bool selected = static_cast<int>(layer.blendMode) == id;
+        if (ImGui::Selectable(name, selected)) layer.blendMode = static_cast<Kdata::BlendMode>(id);
+        if (selected) ImGui::SetItemDefaultFocus();
+    };
+    int group = 0;
+    if (layer.type == Kdata::LayerType::GROUP) {
+        item(LAYER_BLEND_PASS_THROUGH, PASS_THROUGH_NAME);
+        ImGui::SetItemTooltip("Üyeler grup yokmuş gibi doğrudan alttakilerle karışır.\nGruba ayar eklenirse grup kendi içinde birleşir.");
+        group = -1;
+    }
+    for (const LayerBlendInfo& info : LAYER_BLEND_LIST) {
+        if (info.group != group) ImGui::Separator();
+        group = info.group;
+        item(info.id, info.name);
+    }
+    ImGui::EndCombo();
+}
+
+bool canClip(const Kdata::Layer& layer) {
+    return !layer.isBackground && layer.type != Kdata::LayerType::DEPTH && layer.type != Kdata::LayerType::LIGHT;
+}
 
 // Katman eylemlerinin geçerli olup olmadığı (LayerStack ile aynı kurallar).
 bool canDelete(const Kdata::LayerData& layers) {
     if (!layers.hasActiveLayer()) return false;
     const Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
     return !layer.isBackground && !layer.isLocked;
-}
-
-bool canDuplicate(const Kdata::LayerData& layers) {
-    if (!layers.hasActiveLayer()) return false;
-    const Kdata::LayerType type = layers.layers[layers.activeLayerIndex].type;
-    return type != Kdata::LayerType::DEPTH && type != Kdata::LayerType::LIGHT && type != Kdata::LayerType::MATERIAL;
-}
-
-bool canMove(const Kdata::LayerData& layers, int direction) {
-    if (!layers.hasActiveLayer()) return false;
-    const Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
-    if (layer.isBackground || layer.isLocked) return false;
-    const int target = layers.activeLayerIndex + direction;
-    return target >= 1 && target < static_cast<int>(layers.layers.size());
 }
 
 void openDepthEditor(Kdata::WorkspaceStateData* state, int layerId) {
@@ -64,6 +92,8 @@ void openLightingEditor(Kdata::WorkspaceStateData* state, int layerId) {
 QuickLayersToolbox::QuickLayersToolbox() {
     availableTools = {
         {Kdata::InstantAction::LAYER_ADD,       "KatmanEkle##Layers",  Icon::Layers_Add,      "Yeni katman"},
+        {Kdata::InstantAction::LAYER_GROUP,     "Grupla##Layers",      Icon::Group,           "Grupla (Ctrl+G)"},
+        {Kdata::InstantAction::LAYER_MASK,      "Maske##Layers",       Icon::Mask,            "Maske ekle ve fırçayla boya\nSeçim varsa maske seçimden kurulur"},
         {Kdata::InstantAction::LAYER_DUPLICATE, "Cogalt##Layers",      Icon::Layer_Duplicate, "Katmanı çoğalt"},
         {Kdata::InstantAction::LAYER_UP,        "Yukari##Layers",      Icon::Layer_Up,        "Yukarı taşı"},
         {Kdata::InstantAction::LAYER_DOWN,      "Asagi##Layers",       Icon::Layers_toDown,   "Aşağı taşı"},
@@ -143,15 +173,31 @@ void QuickLayersToolbox::renderToolbar(Kdata::WorkspaceStateData* state, float i
 
         bool enabled = true;
         switch (tool.actionId) {
-            case Kdata::InstantAction::LAYER_DUPLICATE: enabled = canDuplicate(layers); break;
+            case Kdata::InstantAction::LAYER_DUPLICATE: enabled = Kui::LayerStack::canDuplicate(layers); break;
             case Kdata::InstantAction::LAYER_DELETE:    enabled = canDelete(layers); break;
-            case Kdata::InstantAction::LAYER_UP:        enabled = canMove(layers, +1); break;
-            case Kdata::InstantAction::LAYER_DOWN:      enabled = canMove(layers, -1); break;
+            case Kdata::InstantAction::LAYER_GROUP:
+                enabled = layers.hasActiveLayer() && (layers.layers[layers.activeLayerIndex].isBackground ||
+                                                      !layers.layers[layers.activeLayerIndex].isLocked);
+                break;
+            case Kdata::InstantAction::LAYER_MASK:
+                enabled = layers.activeMask() != nullptr && !layers.layers[layers.activeLayerIndex].isLocked;
+                break;
+            case Kdata::InstantAction::LAYER_UP:        enabled = Kui::LayerStack::canMove(layers, +1); break;
+            case Kdata::InstantAction::LAYER_DOWN:      enabled = Kui::LayerStack::canMove(layers, -1); break;
             default: break;
         }
 
         ImGui::BeginDisabled(!enabled);
-        if (ToolboxUI::toolButton(tool.name.c_str(), tool.icon, iconSide, false, tool.tooltip.c_str())) {
+        if (ToolboxUI::toolButton(tool.name.c_str(), tool.icon, iconSide,
+                                  tool.actionId == Kdata::InstantAction::LAYER_MASK && Kui::MaskOperations::editing(layers),
+                                  tool.tooltip.c_str())) {
+            if (tool.actionId == Kdata::InstantAction::LAYER_MASK) {   // maske katman verisindedir: hemen açılır / kapanır
+                if (layers.maskEditing) state->layers.maskEditing = false;
+                else Kui::MaskOperations::beginEditing(*state);
+                ImGui::EndDisabled();
+                if (i + 1 < availableTools.size()) ImGui::SameLine(0.0f, spacing);
+                continue;
+            }
             // Yapısal işlem LayerStack'e bırakılır (bir sonraki karede işlenir).
             state->tools.lastFiredAction = tool.actionId;
         }
@@ -175,6 +221,7 @@ void QuickLayersToolbox::renderLayerList(Kdata::WorkspaceStateData* state, float
         // En üstteki katman listede en üstte görünür.
         // Katmanın ayarları hemen altında, girintili alt öğe olarak listelenir.
         for (int i = static_cast<int>(state->layers.layers.size()) - 1; i >= 0; --i) {
+            if (Kdata::LayerTree::isCollapsedAway(state->layers, i)) continue;   // kapalı grubun içinde
             renderLayerRow(state, i);
             if (i >= static_cast<int>(state->layers.layers.size())) continue;   // satır içinde silindiyse
             const int adjustmentCount = static_cast<int>(state->layers.layers[i].adjustments.size());
@@ -187,6 +234,87 @@ void QuickLayersToolbox::renderLayerList(Kdata::WorkspaceStateData* state, float
 
     ImGui::EndChild();
     ImGui::PopStyleVar();
+
+    if (droppedLayerId >= 0) {
+        Kdata::LayerTree::moveTo(state->layers, droppedLayerId, dropTarget);
+        droppedLayerId = -1;
+    }
+}
+
+void QuickLayersToolbox::handleRowDrag(Kdata::WorkspaceStateData* state, int layerIndex, const ImVec2& rowMin, const ImVec2& rowMax) {
+    using Place = Kdata::LayerTree::Place;
+    const Kdata::Layer& layer = state->layers.layers[layerIndex];
+    if (!layer.isBackground && !layer.isLocked && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
+        ImGui::SetDragDropPayload(LAYER_PAYLOAD, &layer.id, sizeof(layer.id));
+        ImGui::EndDragDropSource();
+    }
+    if (!ImGui::BeginDragDropTarget()) return;
+    const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(
+        LAYER_PAYLOAD, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+    if (payload != nullptr) {
+        const int movedId = *static_cast<const int*>(payload->Data);
+        // Satırın üst parçası: üstüne; alt parçası: altına. Grupta orta (açıksa alt da) grubun içidir.
+        const float ratio = (ImGui::GetIO().MousePos.y - rowMin.y) / (rowMax.y - rowMin.y);
+        const bool group = layer.type == Kdata::LayerType::GROUP;
+        Kdata::LayerTree::Target target{layer.id, ratio < 0.5f ? Place::ABOVE : Place::BELOW};
+        if (group && ratio >= 0.3f && (ratio < 0.7f || layer.isExpanded)) target.place = Place::INSIDE_TOP;
+        else if (group) target.place = ratio < 0.3f ? Place::ABOVE : Place::BELOW;
+        if (layer.isBackground) target.place = Place::ABOVE;
+
+        if (Kdata::LayerTree::canMoveTo(state->layers, movedId, target)) {
+            const ImU32 color = Kui::SircaTheme::u32(Kui::SircaTheme::palette().accent);
+            ImDrawList* drawList = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
+            if (target.place == Place::INSIDE_TOP) {
+                drawList->AddRect(rowMin, rowMax, color, 6.0f, 0, 2.0f);
+            } else {
+                const float y = target.place == Place::ABOVE ? rowMin.y - 2.0f : rowMax.y + 2.0f;
+                drawList->AddLine(ImVec2(rowMin.x, y), ImVec2(rowMax.x, y), color, 2.5f);
+            }
+            if (payload->IsDelivery()) {
+                droppedLayerId = movedId;
+                dropTarget = target;
+            }
+        }
+    }
+    ImGui::EndDragDropTarget();
+}
+
+bool QuickLayersToolbox::maskBadge(Kdata::WorkspaceStateData* state, int layerIndex, int adjustmentIndex, const ImVec2& min, float side) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    Kdata::Layer& layer = state->layers.layers[layerIndex];
+    Kdata::PixelMask& mask = adjustmentIndex >= 0 ? layer.adjustments[adjustmentIndex].pixelMask : layer.pixelMask;
+    if (!mask.exists()) return false;
+
+    const int adjustmentId = adjustmentIndex >= 0 ? layer.adjustments[adjustmentIndex].id : -1;
+    const bool edited = Kui::MaskOperations::editing(state->layers) && state->layers.activeLayerIndex == layerIndex &&
+                        state->layers.activeAdjustmentId == adjustmentId;
+    ImGui::SetCursorScreenPos(min);
+    if (ImGui::InvisibleButton("##MaskeRozeti", ImVec2(side, side))) {
+        if (ImGui::GetIO().KeyShift) {
+            mask.enabled = !mask.enabled;
+        } else if (edited) {
+            state->layers.maskEditing = false;
+        } else {
+            if (adjustmentId >= 0) Kui::LayerAdjustments::select(*state, layerIndex, adjustmentId);
+            else Kui::LayerAdjustments::selectLayer(*state, layerIndex);
+            Kui::MaskOperations::beginEditing(*state);
+        }
+    }
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered) {
+        ImGui::SetTooltip("%s\nTıkla: fırçayla düzenle  ·  Shift+tık: %s", mask.enabled ? "Maske" : "Maske (kapalı)",
+                          mask.enabled ? "kapat" : "aç");
+    }
+    const ImVec2 max(min.x + side, min.y + side);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    if (edited || hovered) {
+        drawList->AddRectFilled(min, max, Kui::SircaTheme::u32(edited ? palette.accent : palette.buttonHovered), 4.0f);
+    }
+    const float inset = side * 0.14f;
+    const ImU32 color = Kui::SircaTheme::u32(edited ? palette.onAccent : (mask.enabled ? palette.accent : palette.textFaint));
+    ToolboxUI::drawIcon(drawList, Icon::Mask, ImVec2(min.x + inset, min.y + inset), ImVec2(max.x - inset, max.y - inset), color);
+    if (!mask.enabled) drawList->AddLine(ImVec2(min.x + 2.0f, max.y - 2.0f), ImVec2(max.x - 2.0f, min.y + 2.0f), Kui::SircaTheme::u32(palette.danger), 1.5f);
+    return true;
 }
 
 void QuickLayersToolbox::beginRename(const Kdata::Layer& layer) {
@@ -206,10 +334,17 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     const bool isDepth = layer.type == Kdata::LayerType::DEPTH;
     const bool isLight = layer.type == Kdata::LayerType::LIGHT;
     const bool isMaterial = layer.type == Kdata::LayerType::MATERIAL;
+    const bool isGroup = layer.type == Kdata::LayerType::GROUP;
+    const bool isClipped = Kdata::LayerTree::clipBase(state->layers, layerIndex) >= 0;
     const bool hasSubtitle = isDepth || isLight || isMaterial;
 
-    const float rowWidth = ImGui::GetContentRegionAvail().x;
-    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+    // Grup üyeleri düzeyi kadar, kırpılmış katman bir adım daha içeriden başlar.
+    const ImVec2 lineStart = ImGui::GetCursorScreenPos();
+    const float indent = std::min(Kdata::LayerTree::depth(state->layers, layerIndex) * GROUP_INDENT, 96.0f) +
+                         (isClipped ? CLIP_INDENT : 0.0f);
+    const float rowWidth = ImGui::GetContentRegionAvail().x - indent;
+    const ImVec2 rowMin(lineStart.x + indent, lineStart.y);
+    ImGui::SetCursorScreenPos(rowMin);
     const ImVec2 rowMax(rowMin.x + rowWidth, rowMin.y + ROW_HEIGHT);
 
     // Satırın tamamı seçim alanıdır; görünürlük ve kilit butonları üstüne biner.
@@ -218,6 +353,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         Kui::LayerAdjustments::selectLayer(*state, layerIndex);
     }
     const bool hovered = ImGui::IsItemHovered();
+    handleRowDrag(state, layerIndex, rowMin, rowMax);
 
     // Çift tık: fiziksel katmanda editörü açar, diğerlerinde yeniden adlandırır.
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -243,11 +379,27 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         }
         if (isMaterial && ImGui::MenuItem("Materyal düğümlerini düzenle...")) openMaterialGraph(state, layer.id);
         if (ImGui::MenuItem("Yeniden adlandır")) beginRename(layer);
-        if (ImGui::MenuItem("Çoğalt", nullptr, false, canDuplicate(state->layers))) {
+        if (ImGui::MenuItem("Çoğalt", nullptr, false, Kui::LayerStack::canDuplicate(state->layers))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Sil", nullptr, false, canDelete(state->layers))) {
+        if (ImGui::MenuItem("Grupla", "Ctrl+G", false, layer.isBackground || !layer.isLocked)) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
+        }
+        if (isGroup && ImGui::MenuItem("Grubu çöz", "Ctrl+Shift+G", false, !layer.isLocked)) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_UNGROUP;
+        }
+        if (layer.parentId >= 0 && ImGui::MenuItem("Gruptan çıkar", nullptr, false, !layer.isLocked)) {
+            droppedLayerId = layer.id;
+            dropTarget = {layer.parentId, Kdata::LayerTree::Place::ABOVE};
+        }
+        if (ImGui::MenuItem("Alttaki katmana kırp", "Ctrl+Alt+G", layer.isClipped, canClip(layer))) layer.isClipped = !layer.isClipped;
+        if (!isDepth) {
+            ImGui::Separator();
+            Kui::MaskMenu::items(*state);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem(isGroup ? "Grubu içindekilerle sil" : "Sil", nullptr, false, canDelete(state->layers))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DELETE;
         }
         ImGui::EndPopup();
@@ -275,12 +427,33 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         layer.isVisible = !layer.isVisible;
     }
 
+    // Kırpma oku: tabanına bağlar
+    if (isClipped) {
+        const float x = rowMin.x - CLIP_INDENT * 0.5f;
+        const float top = rowMin.y + ROW_HEIGHT * 0.35f;
+        const float bottom = rowMin.y + ROW_HEIGHT * 0.7f;
+        const ImU32 color = Kui::SircaTheme::u32(palette.accent);
+        drawList->AddLine(ImVec2(rowMin.x - 1.0f, top), ImVec2(x, top), color, 1.5f);
+        drawList->AddLine(ImVec2(x, top), ImVec2(x, bottom), color, 1.5f);
+        drawList->AddTriangleFilled(ImVec2(x - 4.0f, bottom), ImVec2(x + 4.0f, bottom), ImVec2(x, bottom + 5.0f), color);
+    }
+
     // Küçük resim
     const float thumbSide = 30.0f;
     const ImVec2 thumbMin(rowMin.x + 6.0f + smallButton + 8.0f, rowMin.y + (ROW_HEIGHT - thumbSide) * 0.5f);
     const ImVec2 thumbMax(thumbMin.x + thumbSide, thumbMin.y + thumbSide);
 
-    if (isDepth) {
+    if (isGroup) {
+        // Grubun küçük resmi açma / kapama düğmesidir.
+        ImGui::SetCursorScreenPos(thumbMin);
+        if (ImGui::InvisibleButton("##GrupAc", ImVec2(thumbSide, thumbSide))) layer.isExpanded = !layer.isExpanded;
+        const bool arrowHovered = ImGui::IsItemHovered();
+        ImGui::SetItemTooltip("%s", layer.isExpanded ? "Grubu kapat" : "Grubu aç");
+        drawList->AddRectFilled(thumbMin, thumbMax, Kui::SircaTheme::u32(arrowHovered ? palette.buttonHovered : palette.thumbnailBg), 4.0f);
+        ToolboxUI::drawIcon(drawList, layer.isExpanded ? Icon::Chevron_Down : Icon::Chevron_Right,
+                            ImVec2(thumbMin.x + 6.0f, thumbMin.y + 6.0f), ImVec2(thumbMax.x - 6.0f, thumbMax.y - 6.0f),
+                            Kui::SircaTheme::u32(palette.accent));
+    } else if (isDepth) {
         drawList->AddRectFilledMultiColor(thumbMin, thumbMax,
                                           IM_COL32(41, 97, 245, 255), IM_COL32(245, 56, 41, 255),
                                           IM_COL32(245, 56, 41, 255), IM_COL32(41, 97, 245, 255));
@@ -324,7 +497,10 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
 
     // Ad (kilit butonuna taşmasın diye kırpılır) veya yeniden adlandırma alanı
     const float nameLeft = thumbMax.x + 10.0f;
-    const float nameRight = rowMax.x - smallButton - 12.0f;
+    float nameRight = rowMax.x - smallButton - 12.0f;
+    if (maskBadge(state, layerIndex, -1, ImVec2(nameRight - MASK_BADGE, rowMin.y + (ROW_HEIGHT - MASK_BADGE) * 0.5f), MASK_BADGE)) {
+        nameRight -= MASK_BADGE + 6.0f;
+    }
 
     if (renamingLayerId == layer.id) {
         ImGui::SetCursorScreenPos(ImVec2(nameLeft, rowMin.y + (ROW_HEIGHT - ImGui::GetFrameHeight()) * 0.5f));
@@ -343,7 +519,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         }
     } else {
         Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
-        const ImVec4 nameColor = layer.isVisible ? palette.text : palette.textFaint;
+        const ImVec4 nameColor = Kdata::LayerTree::isShown(state->layers, layerIndex) ? palette.text : palette.textFaint;
         const float textY = rowMin.y + (ROW_HEIGHT - ImGui::GetTextLineHeight()) * 0.5f - (hasSubtitle ? 7.0f : 0.0f);
         drawList->PushClipRect(ImVec2(nameLeft, rowMin.y), ImVec2(nameRight, rowMax.y), true);
         drawList->AddText(ImVec2(nameLeft, textY), Kui::SircaTheme::u32(nameColor), layer.name.c_str());
@@ -379,7 +555,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     ImGui::PopStyleVar(3);
 
     // Bir sonraki satır
-    ImGui::SetCursorScreenPos(ImVec2(rowMin.x, rowMax.y + 4.0f));
+    ImGui::SetCursorScreenPos(ImVec2(lineStart.x, rowMax.y + 4.0f));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
     ImGui::PopID();
 }
@@ -394,8 +570,11 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
     const bool selected = state->layers.activeLayerIndex == layerIndex &&
                           state->layers.activeAdjustmentId == adjustment.id;
 
-    const float fullWidth = ImGui::GetContentRegionAvail().x;
-    const ImVec2 lineStart = ImGui::GetCursorScreenPos();
+    const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+    const float indent = std::min(Kdata::LayerTree::depth(state->layers, layerIndex) * GROUP_INDENT, 96.0f) +
+                         (Kdata::LayerTree::clipBase(state->layers, layerIndex) >= 0 ? CLIP_INDENT : 0.0f);
+    const float fullWidth = ImGui::GetContentRegionAvail().x - indent;
+    const ImVec2 lineStart(rowStart.x + indent, rowStart.y);
     const ImVec2 rowMin(lineStart.x + ADJUSTMENT_INDENT, lineStart.y - 2.0f);
     const ImVec2 rowMax(lineStart.x + fullWidth, rowMin.y + ADJUSTMENT_ROW_HEIGHT);
 
@@ -410,6 +589,8 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
         Kui::LayerAdjustments::select(*state, layerIndex, adjustment.id);
         if (ImGui::MenuItem(adjustment.isVisible ? "Gizle" : "Göster")) adjustment.isVisible = !adjustment.isVisible;
         if (ImGui::MenuItem("Sıfırla")) Kui::LayerAdjustments::reset(adjustment);
+        ImGui::Separator();
+        Kui::MaskMenu::items(*state);
         ImGui::Separator();
         const bool remove = ImGui::MenuItem("Sil", nullptr, false, !layer.isLocked);
         ImGui::EndPopup();
@@ -470,7 +651,9 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
     float nameRight = rowMax.x - smallButton - 10.0f;
 
     // Maskeli ayar (yalnızca seçimde etkili): sil butonunun solunda maske rozeti
-    if (adjustment.hasMask()) {
+    if (maskBadge(state, layerIndex, adjustmentIndex, ImVec2(nameRight - MASK_BADGE, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - MASK_BADGE) * 0.5f), MASK_BADGE)) {
+        nameRight -= MASK_BADGE + 6.0f;
+    } else if (adjustment.hasMask()) {
         const float maskSide = 14.0f;
         const float maskLeft = nameRight - maskSide;
         const ImVec2 maskMin(maskLeft, rowMin.y + (ADJUSTMENT_ROW_HEIGHT - maskSide) * 0.5f);
@@ -497,7 +680,7 @@ void QuickLayersToolbox::renderAdjustmentRow(Kdata::WorkspaceStateData* state, i
 
     ImGui::PopStyleVar(3);
 
-    ImGui::SetCursorScreenPos(ImVec2(lineStart.x, rowMax.y + 4.0f));
+    ImGui::SetCursorScreenPos(ImVec2(rowStart.x, rowMax.y + 4.0f));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
     ImGui::PopID();
     ImGui::PopID();
@@ -537,11 +720,8 @@ void QuickLayersToolbox::renderLayerProperties(Kdata::WorkspaceStateData* state)
 
     label("Karışım");
     ImGui::BeginDisabled(layer.isBackground);
-    int blendIndex = static_cast<int>(layer.blendMode);
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::Combo("##LayerBlend", &blendIndex, BLEND_MODE_NAMES, IM_ARRAYSIZE(BLEND_MODE_NAMES))) {
-        layer.blendMode = static_cast<Kdata::BlendMode>(blendIndex);
-    }
+    blendCombo(layer);
     ImGui::EndDisabled();
 
     ImGui::EndDisabled();

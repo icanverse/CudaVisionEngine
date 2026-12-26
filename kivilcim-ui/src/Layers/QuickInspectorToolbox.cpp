@@ -7,6 +7,8 @@
 #include "Data/ToolRegistry.h"
 #include "Dialogs/DialogFrame.h"
 #include "Processing/LayerAdjustments.h"
+#include "Processing/MaskOperations.h"
+#include "Layers/MaskMenu.h"
 #include "Persistence/FileDialogs.h"
 #include "Io/MaterialFile.h"
 #include "Theme/SircaTheme.h"
@@ -235,9 +237,15 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
         activeLayer = &state->layers.layers[state->layers.activeLayerIndex];
     }
 
+    const bool paintsMask = Kui::MaskOperations::editing(state->layers) &&
+                            (state->tools.activeCanvasTool == Kdata::CanvasTool::BRUSH ||
+                             state->tools.activeCanvasTool == Kdata::CanvasTool::ERASE);
     const Kplugin::UiItem* pluginPanel = Kui::PluginUi::find(state->tools.activePluginPanel);
     if (state->tools.isAdjustmentActive()) {
         renderAdjustment(state);
+    } else if (paintsMask) {
+        toolHeading(Icon::Mask, "Maske fırçası", std::string());
+        Kui::MaskMenu::brushPanel(*state);
     } else if (pluginPanel != nullptr) {
         Kui::PluginUi::panel(*pluginPanel);
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
@@ -279,21 +287,24 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
 
     const Kdata::Layer& owner = state->layers.layers[state->layers.activeLayerIndex];
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::Text("%s · %s", owner.name.c_str(), layerAdjustment->hasMask() ? "seçim" : "tüm katman");
+    ImGui::Text("%s · %s", owner.name.c_str(), layerAdjustment->pixelMask.exists() ? "maske" : (layerAdjustment->hasMask() ? "seçim" : "tüm katman"));
     ImGui::PopStyleColor();
 
     // Maske: aktif seçimden alınır veya kaldırılır (ayar tüm katmana döner).
     const bool hasSelection = state->selection.hasSelection();
     if (!layerAdjustment->hasMask()) ImGui::SameLine(0.0f, 10.0f);   // kısa düğme aynı satıra sığar
+    if (ImGui::SmallButton("Maskeyi boya##AdjMask")) Kui::MaskOperations::beginEditing(*state);
+    ImGui::SetItemTooltip("Ayarın nerede etkili olacağını fırçayla boya");
+    ImGui::SameLine();
     ImGui::BeginDisabled(!hasSelection);
-    if (ImGui::SmallButton(layerAdjustment->hasMask() ? "Maskeyi seçimle güncelle##AdjMask" : "Seçime uygula##AdjMask")) {
+    if (ImGui::SmallButton(layerAdjustment->hasMask() ? "Seçimle güncelle##AdjMask" : "Seçime uygula##AdjMask")) {
         Kui::LayerAdjustments::setMaskFromSelection(*state);
     }
     ImGui::EndDisabled();
     if (!hasSelection) ImGui::SetItemTooltip("Önce tuvalde bir alan seçin");
     if (layerAdjustment->hasMask()) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Maskeyi kaldır##AdjMask")) {
+        if (ImGui::SmallButton("Kaldır##AdjMask")) {
             Kui::LayerAdjustments::clearMask(*state);
         }
     }

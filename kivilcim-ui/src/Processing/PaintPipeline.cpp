@@ -1,6 +1,7 @@
 #include "Processing/PaintPipeline.h"
 
 #include "Processing/LayerAdjustments.h"
+#include "Processing/MaskOperations.h"
 #include "Processing/SelectionPipeline.h"
 
 #include <algorithm>
@@ -18,6 +19,31 @@ void PaintPipeline::cancel() {
     strokeBase.reset();
     strokeTarget.reset();
     strokeLayerId = -1;
+    strokeMaskId = 0;
+}
+
+bool PaintPipeline::beginMaskStroke(Kdata::WorkspaceStateData& state, LayerStack& layerStack,
+                                    const SelectionPipeline& selection, int projectWidth) {
+    const Kdata::LayerData& layers = state.layers;
+    if (layers.layers[layers.activeLayerIndex].isLocked) return false;
+    const int maskId = layers.activeMask()->id;
+    strokeBase = layerStack.maskBuffer(maskId);
+    LayerStack::PixelBuffer* target = layerStack.beginMaskWrite(maskId);
+    strokeTarget = layerStack.maskBuffer(maskId);
+    if (!strokeBase || target == nullptr) return false;
+
+    const int width = layerStack.getWidth();
+    const float projectToProxy = projectWidth > 0 ? static_cast<float>(width) / projectWidth : 1.0f;
+    const bool erase = state.stroke.tool == Kdata::CanvasTool::ERASE;
+    const Kdata::BrushToolContext& brush = state.tools.brushCtx;
+    Kutil::BrushSettings settings;
+    settings.radius = (erase ? state.tools.eraseCtx.radius : brush.radius) * projectToProxy;
+    settings.hardness = erase ? ERASER_HARDNESS : brush.hardness;
+    settings.opacity = erase ? state.tools.eraseCtx.opacity : brush.maskOpacity;
+    settings.maskValue = brush.maskReveal != erase ? 1.0f : 0.0f;
+    stroke.beginMask(width, layerStack.getHeight(), strokeBase->data(), target->data(), selection.maskData(), settings);
+    strokeMaskId = maskId;
+    return true;
 }
 
 int PaintPipeline::resolveTarget(Kdata::WorkspaceStateData& state, LayerStack& layerStack, Kdata::CanvasTool tool) {
@@ -28,7 +54,7 @@ int PaintPipeline::resolveTarget(Kdata::WorkspaceStateData& state, LayerStack& l
         if (active.type == Kdata::LayerType::PIXEL && !active.isBackground) return active.id;
     }
 
-    // Silgi boş bir katman açmaz; fırça seçili katmanın üstüne yeni piksel katmanı açar.
+    // Silgi boş bir katman açmaz; fırça seçili (grupsa grubun içine) katmanın üstüne yeni piksel katmanı açar.
     if (tool != Kdata::CanvasTool::BRUSH) return -1;
     const int id = layerStack.addPixelLayer(layers);
     if (id >= 0) LayerAdjustments::selectLayer(state, layers.activeLayerIndex);
@@ -41,10 +67,13 @@ bool PaintPipeline::update(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     const int width = layerStack.getWidth();
     const int height = layerStack.getHeight();
     bool painted = false;
+    MaskOperations::update(state, layerStack, selection, projectWidth);
 
     if (input.began) {
         cancel();
-        const int layerId = resolveTarget(state, layerStack, input.tool);
+        const bool onMask = MaskOperations::editing(state.layers);
+        if (onMask && !beginMaskStroke(state, layerStack, selection, projectWidth)) cancel();
+        const int layerId = onMask ? -1 : resolveTarget(state, layerStack, input.tool);
         if (layerId >= 0) {
             strokeBase = layerStack.pixelBuffer(layerId);
             LayerStack::PixelBuffer* target = layerStack.beginPixelWrite(layerId);
@@ -81,7 +110,8 @@ bool PaintPipeline::update(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             stroke.addPoint({point.x * static_cast<float>(width), point.y * static_cast<float>(height)});
             painted = true;
         }
-        if (painted) layerStack.markContentChanged();
+        if (painted && strokeMaskId != 0) layerStack.markMaskChanged(strokeMaskId);
+        else if (painted) layerStack.markContentChanged();
     }
 
     if (input.ended) cancel();

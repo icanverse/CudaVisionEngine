@@ -27,6 +27,7 @@ namespace Kui {
         Kdata::AdjustmentContext legacyAdjustments;    // eski kayıtların katmansız ayarları
         std::vector<Kutil::SelectionShape> selection;
         std::unordered_map<int, Pixels> pixels;         // piksel katmanları (katman kimliği)
+        std::unordered_map<int, Pixels> masks;          // piksel maskeleri (Kdata::PixelMask::id; rgba yerine tek kanal)
         std::unordered_map<int, std::string> depth;     // fiziksel katmanlar (DepthLayerDocument::save çıktısı)
 
         [[nodiscard]] std::size_t byteSize() const;
@@ -47,6 +48,7 @@ namespace Kui {
     //   sayfalar.kvlcm         sayfa listesi (yoksa proje tek sayfadır: eski kayıtlar)
     //   proje.kvlcm            ilk sayfanın (kimlik 0) katman tanımları + ayarları (KvlcmSerializer, KVLCM_V2)
     //   katman_<id>.png        piksel katmanları (belge boyutunda RGBA)
+    //   maske_<id>.png         katman ve ayar maskeleri (belge boyutunda gri; id: Kdata::PixelMask)
     //   derinlik_<id>.kdepth   fiziksel katmanlar (Kdepth::DepthLayerDocument::save)
     //   onizleme.png           sayfa şeridinin küçük resmi
     //   sayfa_<id>/            diğer sayfalar, aynı dosyalarla

@@ -453,6 +453,11 @@ namespace Kivilcim {
                 meta << "L_LOCKED: " << layer.isLocked << "\n";
                 meta << "L_BACKGROUND: " << layer.isBackground << "\n";
                 meta << "L_OPACITY: " << layer.opacity << "\n";
+                // Grup üyeliği, kırpma ve piksel maskesi (içerik maske_<id>.png); eski sürümler bu satırları atlar.
+                if (layer.parentId >= 0) meta << "L_PARENT: " << layer.parentId << "\n";
+                if (layer.type == Kdata::LayerType::GROUP) meta << "L_EXPANDED: " << layer.isExpanded << "\n";
+                if (layer.isClipped) meta << "L_CLIPPED: 1\n";
+                if (layer.pixelMask.exists()) meta << "L_MASK: " << layer.pixelMask.id << " " << layer.pixelMask.enabled << "\n";
                 for (const auto& adjustment : layer.adjustments) {
                     if (adjustment.kind.empty() || adjustment.kind.find_first_of(" \t\r\n") != std::string::npos) continue;
                     meta << std::setprecision(7) << "L_ADJUST_V2: " << adjustment.id << " " << adjustment.isVisible << " "
@@ -464,7 +469,11 @@ namespace Kivilcim {
                         else meta << '~' << encodeToken(param.text);   // metin değeri (eğri, renk, LUT)
                     }
                     meta << "\n" << std::setprecision(6);
-                    if (adjustment.hasMask()) {
+                    if (adjustment.pixelMask.exists()) {
+                        meta << "L_ADJUST_PIXEL_MASK: " << adjustment.id << " " << adjustment.pixelMask.id << " "
+                             << adjustment.pixelMask.enabled << "\n";
+                    }
+                    if (!adjustment.maskShapes.empty()) {
                         meta << std::setprecision(7) << "L_ADJUSTMENT_MASK: " << adjustment.id << " "
                              << adjustment.maskFeather << " " << adjustment.maskShapes.size();
                         for (const Kutil::SelectionShape& shape : adjustment.maskShapes) {
@@ -638,7 +647,24 @@ namespace Kivilcim {
                     else if (line.find("L_NAME: ") == 0) tempLayer.name = line.substr(8);
                     else if (line.find("L_OPACITY: ") == 0) tempLayer.opacity = std::stof(line.substr(11));
                     else if (line.find("L_TYPE: ") == 0) tempLayer.type = static_cast<Kdata::LayerType>(std::stoi(line.substr(8)));
-                    else if (line.find("L_BLEND: ") == 0) tempLayer.blendMode = static_cast<Kdata::BlendMode>(std::stoi(line.substr(9)));
+                    else if (line.find("L_BLEND: ") == 0) tempLayer.blendMode = static_cast<Kdata::BlendMode>(std::clamp(std::stoi(line.substr(9)), 0, Kdata::BLEND_MODE_COUNT - 1));
+                    else if (line.find("L_PARENT: ") == 0) tempLayer.parentId = std::stoi(line.substr(10));
+                    else if (line.find("L_EXPANDED: ") == 0) tempLayer.isExpanded = (line.substr(12) == "1");
+                    else if (line.find("L_CLIPPED: ") == 0) tempLayer.isClipped = (line.substr(11) == "1");
+                    else if (line.find("L_MASK: ") == 0) {
+                        std::istringstream values(line.substr(8));
+                        int enabled = 1;
+                        values >> tempLayer.pixelMask.id >> enabled;
+                        tempLayer.pixelMask.enabled = enabled != 0;
+                    }
+                    else if (line.find("L_ADJUST_PIXEL_MASK: ") == 0) {
+                        std::istringstream values(line.substr(21));
+                        int adjustmentId = 0, maskId = 0, enabled = 1;
+                        values >> adjustmentId >> maskId >> enabled;
+                        for (Kdata::LayerAdjustment& adjustment : tempLayer.adjustments) {
+                            if (adjustment.id == adjustmentId) adjustment.pixelMask = {maskId, enabled != 0};
+                        }
+                    }
                     else if (line.find("L_VISIBLE: ") == 0) tempLayer.isVisible = (line.substr(11) == "1");
                     else if (line.find("L_LOCKED: ") == 0) tempLayer.isLocked = (line.substr(10) == "1");
                     else if (line.find("L_BACKGROUND: ") == 0) tempLayer.isBackground = (line.substr(14) == "1");

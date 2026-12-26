@@ -545,8 +545,27 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   piksel katmanı çoğaltılırsa ayarları yeni kimliklerle kopyalanır.
 - Fiziksel (DEPTH) katmanlar birleştirmeye girmez ve tuvalde görünmez.
 - İçerikler `shared_ptr` ile tutulur; silinen katmanın içeriği geçmiş adımı onu
-  tuttuğu sürece bellekte kalır. Piksel içeriği bugün değişmez (fırça yok);
-  fırça eklendiğinde yazma öncesi kopyalama (copy-on-write) gerekir.
+  tuttuğu sürece bellekte kalır; piksel ve maske tamponları yazmadan önce kopyalanır.
+
+### Gruplar, kırpma, piksel maskesi, karışım modları
+
+- Karışım formülleri tek yerdedir: `Kernels/BlendModes.cuh` (27 mod + yalnızca gruplarda `PASS_THROUGH`).
+  Numaralar proje dosyasına yazılır; değiştirilmez, yenisi sona eklenir. Betik adları da bu listededir.
+- Grup düz listede bir katmandır (`LayerType::GROUP`), üyeleri hemen altında bitişik durur ve
+  `Layer::parentId` ile bağlanır. Sıra ve ebeveyn yalnızca `Kdata::LayerTree` ile değiştirilir
+  (`moveTo`, `step`, `normalize`); listeye elle ekleme / taşıma yapılmaz.
+- Yeni grup geçirgendir: üyeler doğrudan alttaki görüntüye bindirilir; opaklık ve maske, sonucu
+  grup öncesi görüntüyle karıştırır. Başka mod, görünür grup ayarı ya da kırpma tabanı olmak grubu
+  ayrı tampona alır (`AdjustmentPipeline::drawGroup`). Ayrı tampondaki ışık ve materyal yalnızca grubu görür.
+- Kırpma (`isClipped`): taban, aynı düzeyde alttaki ilk kırpılmamış katmandır (`LayerTree::clipBase`);
+  gizli taban kırpılanları da gizler. Fiziksel ve ışık katmanı taban olamaz.
+- Piksel maskesi (`Kdata::PixelMask`): belge boyutunda 8 bit, katmanda, grupta ve ayarda.
+  255 gösterir, 0 gizler. Tamponlar `LayerStack`'te kimlikle tutulur, `maskRevision` önbelleği düşürür;
+  önizleme ölçeğine `pixelMask()` indirir. Kayıtta `maske_<id>.png`.
+- Maske işlemleri `LayerData::maskRequest` ile istenir, `Kui::MaskOperations::update` uygular.
+  `maskEditing` açıkken fırça ve silgi maskeye boyar. Kırmızı örtü yalnızca ekran kopyasındadır, dışa aktarılmaz.
+- Şekil maskeli ayar boyanmaya başlanınca şekil piksele çevrilir; şekil maskeleri kaldırılmadı.
+- Kısayollar: Ctrl+G grupla, Ctrl+Shift+G çöz, Ctrl+Alt+G kırp, rozete Shift+tık maskeyi kapat / aç.
 
 ### Geri al / yinele
 
@@ -570,7 +589,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 
 - `Kui::ProjectStore`, `<proje klasörü>/kivilcim_<id>/` altına yazar:
   `proje.kvlcm` (KVLCM_V2: katman tanımları ve her katmanın `L_ADJUSTMENT:`
-  satırları, maskeli ayarların `L_ADJUSTMENT_MASK:` satırı, kırpma için `CROP:`;
+  satırları, maskeli ayarların `L_ADJUSTMENT_MASK:` satırı, `L_PARENT` / `L_EXPANDED` / `L_CLIPPED` /
+  `L_MASK` / `L_ADJUST_PIXEL_MASK`, kırpma için `CROP:`;
   eski kayıtlardaki genel `ADJUSTMENTS` satırı açılışta arka planın alt
   öğelerine taşınır), `katman_<id>.png`
   (piksel katmanları, proxy boyutunda) ve `derinlik_<id>.kdepth`
@@ -781,6 +801,10 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   bırakılır; metin / ışık / fiziksel tanımları (`ScriptValues.h`) yerinde değişir, maske ağacı
   değişmezdir. Türü çalışırken belli olan hedefte (işlem parametresi) yöntem gerçek türe göre seçilir.
   `kaydet(hedef)` hedef uzantısızsa klasördür, dosya kaynağın adıyla yazılır.
+- Birleştirme: `harmanla(resim, oran, "kip")` ve saydamlığı koruyan
+  `katman("dosya.png", opaklik, "kip", maske)`; `maskeResmi("dosya.png")` gri resmi maske yapar.
+  Kip adları `BlendModes.cuh` listesindedir. Grupların opaklığı, modu, maskesi ve ayarları ile kırpma betikte
+  yoktur; `ScriptGenerator` bunları not olarak yazar.
 - Renk komutları: `seviye`, `otoSeviye`, `egri`, `tonEgri`, `renkAralik`, `lut`, `lutResim`, `lutKaydet`. `ayar`
   ayrıca `"anahtar=değer"` metinleri alır (eğri, renk, LUT yalnızca böyle).
 - `Kheadless::CudaImageBackend` ayarları çalışma alanıyla aynı anlamda uygular (`AdjustmentPipeline::applyAdjustment` ile birebir: RGB / HSV seçimi, gama tersi, beyaz dengesi ölçeği). İkisinden biri değişirse diğeri de güncellenmelidir. Kırpma, ölçek ve harmanlama CPU'dadır; kayıt `Kio::ImageExporter` ile.

@@ -16,15 +16,42 @@ namespace Kdata {
         ADJUSTMENT = 2, // Ayar katmanı (Parlaklık, Kontrast vb.)
         DEPTH = 3,      // Fiziksel katman: derinlik verisi, tuvalde çizilmez (Kdepth)
         LIGHT = 4,      // Işık katmanı: fiziksel katmanın derinliğiyle altındakileri aydınlatır (Klight)
-        MATERIAL = 5    // Materyal katmanı: materyal grafiğini (Knode) maskesi kadar altındakilere uygular
+        MATERIAL = 5,   // Materyal katmanı: materyal grafiğini (Knode) maskesi kadar altındakilere uygular
+        GROUP = 6       // Katman grubu: içeriği yoktur, üyeleri Layer::parentId ile bağlanır (Kdata::LayerTree)
     };
 
-    // Karışım Modları (Blend Modes)
+    // Karışım modları. Numaralar kayda yazılır ve Kernels/BlendModes.cuh ile aynıdır (adlar ve menü sırası orada):
+    // değiştirilmez, yenisi sona eklenir.
     enum class BlendMode {
-        NORMAL = 0,
-        MULTIPLY,
-        SCREEN,
-        OVERLAY
+        NORMAL = 0, MULTIPLY, SCREEN, OVERLAY,
+        DISSOLVE, DARKEN, COLOR_BURN, LINEAR_BURN, DARKER_COLOR,
+        LIGHTEN, COLOR_DODGE, LINEAR_DODGE, LIGHTER_COLOR,
+        SOFT_LIGHT, HARD_LIGHT, VIVID_LIGHT, LINEAR_LIGHT, PIN_LIGHT, HARD_MIX,
+        DIFFERENCE_BLEND /* DIFFERENCE wingdi.h makrosu */, EXCLUSION, SUBTRACT, DIVIDE,
+        HUE, SATURATION, COLOR, LUMINOSITY,
+        PASS_THROUGH            // yalnızca grup: üyeler doğrudan alttakilerle karışır
+    };
+    inline constexpr int BLEND_MODE_COUNT = 28;
+
+    // Fırçayla boyanan piksel maskesi (katman ya da ayar). İçerik LayerStack'tedir: belge çözünürlüğünde 8 bit,
+    // 255 görünür / etkili, 0 gizli. id 0: maske yok.
+    struct PixelMask {
+        int id = 0;
+        bool enabled = true;            // kapalıyken maske yok sayılır (silinmez)
+        [[nodiscard]] bool exists() const { return id != 0; }
+        bool operator==(const PixelMask&) const = default;
+    };
+
+    // Maske düğmelerinin isteği; Kui::MaskOperations seçim maskesiyle birlikte uygular. Hedef: seçili ayar,
+    // ayar seçili değilse katman.
+    enum class MaskRequest {
+        NONE,
+        ADD,                    // seçim varsa seçileni gösterir, yoksa hepsini
+        ADD_HIDDEN,             // seçim varsa seçileni gizler, yoksa hepsini
+        INVERT,
+        REMOVE,
+        APPLY,                  // piksel katmanı: maske alfaya işlenir ve kalkar
+        FROM_SELECTION          // var olan maske seçimden yeniden kurulur
     };
 
     // Transform (Konum, Ölçek, Döndürme)
@@ -91,7 +118,10 @@ namespace Kdata {
         std::vector<Kutil::SelectionShape> maskShapes;
         float maskFeather = 0.0f;
 
-        bool hasMask() const { return !maskShapes.empty(); }
+        // Fırçayla boyanan maske; varsa şekil maskesinin yerine geçer (boyamaya başlayınca şekil piksele çevrilir).
+        PixelMask pixelMask;
+
+        bool hasMask() const { return !maskShapes.empty() || pixelMask.exists(); }
     };
 
     // Metin katmanının içeriği (düzenlenebilir; piksel hali Kui::TextPipeline'da üretilir).
@@ -168,6 +198,11 @@ namespace Kdata {
         unsigned int thumbnailTextureID = 0;  // sahibi katman değilse (ör. kütüphane küçük resmi) silinmez
         MaskData layerMask;
 
+        int parentId = -1;             // içinde olduğu grubun kimliği (-1: kök)
+        bool isExpanded = true;        // GROUP: listede açık mı
+        bool isClipped = false;        // kırpma maskesi: yalnızca altındaki katmanın kapladığı yerde görünür
+        PixelMask pixelMask;           // fırçayla boyanan katman maskesi
+
         // Arka plan: projenin görseli. Her zaman en alttadır, silinemez.
         bool isBackground = false;
 
@@ -193,6 +228,11 @@ namespace Kdata {
         int activeAdjustmentId = -1;    // aktif katmanın seçili ayarı (-1: katmanın kendisi seçili)
         int nextAdjustmentId = 1;
 
+        int nextMaskId = 1;
+        bool maskEditing = false;       // fırça / silgi seçili katmanın ya da ayarın maskesine boyar
+        bool maskOverlay = true;        // düzenlerken gizlenen yer kırmızıyla gösterilir
+        MaskRequest maskRequest = MaskRequest::NONE;
+
         // Projenin açıldığında kayıtlı olduğu eklentiler (kimlik, sürüm). Kaydederken, kurulu olmayan
         // bir eklentinin kaydı korunur (eklenti bulunamadı: ayarları etkisiz ama silinmez).
         std::vector<std::pair<std::string, std::string>> usedPlugins;
@@ -200,5 +240,16 @@ namespace Kdata {
         bool hasActiveLayer() const {
             return activeLayerIndex >= 0 && activeLayerIndex < layers.size();
         }
+
+        // Fırçanın boyadığı maske: seçili ayarınki, ayar seçili değilse katmanınki. Seçim yoksa nullptr.
+        PixelMask* activeMask() {
+            if (!hasActiveLayer()) return nullptr;
+            Layer& layer = layers[activeLayerIndex];
+            for (LayerAdjustment& adjustment : layer.adjustments) {
+                if (adjustment.id == activeAdjustmentId) return &adjustment.pixelMask;
+            }
+            return layer.type == LayerType::DEPTH ? nullptr : &layer.pixelMask;
+        }
+        const PixelMask* activeMask() const { return const_cast<LayerData*>(this)->activeMask(); }
     };
 }

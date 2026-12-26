@@ -13,6 +13,7 @@ namespace Kutil {
         float opacity = 1.0f;       // vuruşun en fazla örtücülüğü
         float color[3] = {1.0f, 1.0f, 1.0f};
         bool erase = false;         // silgi: renk yerine saydamlık açar
+        float maskValue = 1.0f;     // maske vuruşunda yazılan değer (1 gösterir, 0 gizler)
     };
 
     // Tek bir fırça / silgi vuruşu (GPU).
@@ -34,6 +35,9 @@ namespace Kutil {
         // mask: seçim maskesi (aynı boyut ve satır düzeni) ya da nullptr.
         void begin(int width, int height, const unsigned char* base, unsigned char* target,
                    const unsigned char* mask, const BrushSettings& settings);
+        // Aynı vuruş tek kanallı 8 bit maskeye: hedef, settings.maskValue değerine yaklaşır.
+        void beginMask(int width, int height, const unsigned char* base, unsigned char* target,
+                       const unsigned char* selection, const BrushSettings& settings);
         void addPoint(const RoiPoint& imagePoint);
         void end();
         void release();
@@ -44,6 +48,7 @@ namespace Kutil {
 
     private:
         bool active = false;
+        bool singleChannel = false;
         bool hasLastPoint = false;
         int width = 0;
         int height = 0;

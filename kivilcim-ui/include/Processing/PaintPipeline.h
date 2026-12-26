@@ -11,7 +11,8 @@ namespace Kui {
 
     class SelectionPipeline;
 
-    // Tuvalin fırça / silgi girdisini (Kdata::CanvasStroke) piksel katmanına işler.
+    // Tuvalin fırça / silgi girdisini (Kdata::CanvasStroke) piksel katmanına ya da düzenlenen maskeye işler;
+    // maske isteklerini (Kdata::MaskRequest) de burası uygular (Kui::MaskOperations).
     //
     // Hedef: seçili piksel katmanı. Arka plan, fiziksel veya metin katmanı
     // seçiliyse fırça üstüne yeni piksel katmanı açar; silgi yalnızca piksel
@@ -31,6 +32,10 @@ namespace Kui {
         std::shared_ptr<const LayerStack::PixelBuffer> strokeBase;     // vuruş öncesi içerik
         std::shared_ptr<const LayerStack::PixelBuffer> strokeTarget;   // yazılan kopya (vuruş boyunca canlı tutulur)
         int strokeLayerId = -1;
+        int strokeMaskId = 0;                                          // maskeye boyanıyorsa
+
+        // Maske düzenleme modunda vuruş seçili maskeye gider (piksel katmanı açılmaz).
+        bool beginMaskStroke(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection, int projectWidth);
 
         static int resolveTarget(Kdata::WorkspaceStateData& state, LayerStack& layerStack, Kdata::CanvasTool tool);
     };

@@ -995,6 +995,15 @@ void MainUI::processWorkspaceInput() {
         appState.tools.lastFiredAction = Kdata::InstantAction::CUT_TO_LAYER;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_J)) {
         appState.tools.lastFiredAction = Kdata::InstantAction::COPY_TO_LAYER;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::LAYER_UNGROUP;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_G)) {
+        if (appState.layers.hasActiveLayer()) {
+            Kdata::Layer& layer = appState.layers.layers[appState.layers.activeLayerIndex];
+            if (!layer.isBackground) layer.isClipped = !layer.isClipped;
+        }
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_G)) {
+        appState.tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
     } else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && appState.selection.hasSelection()) {
         appState.tools.lastFiredAction = Kdata::InstantAction::ACTION_DELETE;
     }

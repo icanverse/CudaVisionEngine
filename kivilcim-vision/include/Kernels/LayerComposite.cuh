@@ -2,17 +2,37 @@
 #define KIVILCIM_VISION_KERNELS_LAYERCOMPOSITE_CUH
 
 // Katman birleştirme. Çıktı tamponu düz (premultiplied olmayan) RGBA float'tır;
-// katmanlar RGBA8 olarak saklanır. Karışım modu sırası Kdata::BlendMode ile aynıdır.
-constexpr int LAYER_BLEND_NORMAL = 0;
-constexpr int LAYER_BLEND_MULTIPLY = 1;
-constexpr int LAYER_BLEND_SCREEN = 2;
-constexpr int LAYER_BLEND_OVERLAY = 3;
+// katmanlar RGBA8 olarak saklanır. Karışım modları: BlendModes.cuh (sıra Kdata::BlendMode ile aynı).
+#include "BlendModes.cuh"
 
 // RGB görüntüden (rgbChannels kanallı) birleştirme tamponunu başlatır; alfa sabit verilir.
 __global__ void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha);
 
 // RGBA8 katmanı tamponun üstüne opaklık ve karışım moduyla bindirir (W3C birleştirme formülü).
-__global__ void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode);
+// d_mask: katman maskesi (8 bit, 255 görünür) ya da nullptr. keepAlpha: kırpma maskesi (alttakinin alfası korunur).
+__global__ void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, const unsigned char* d_mask, int width, int height,
+                                    float opacity, int blendMode, bool keepAlpha);
+// Aynısı, float RGBA kaynakla (grup ve kırpma tabanı tamponları).
+__global__ void compositeLayerRgbaFloat(float* d_rgba, const float* d_layer, const unsigned char* d_mask, int width, int height,
+                                        float opacity, int blendMode, bool keepAlpha);
+
+// d_after = önce ile sonra arasında (opaklık · maske) kadar karışım; alfa ağırlıklı. Geçirgen grup ve
+// maskeli ışık katmanı kullanır.
+__global__ void mixRgbaByMask(float* d_after, const float* d_before, const unsigned char* d_mask, int width, int height, float opacity);
+// Float RGBA'nın alfasını maskeyle çarpar.
+__global__ void scaleAlphaByMaskFloat(float* d_rgba, const unsigned char* d_mask, int width, int height);
+// Grup ayarları: float RGBA → RGB ve alfa korunarak geri.
+__global__ void copyRgbaToRgb(const float* d_rgba, float* d_rgb, int width, int height, int rgbChannels);
+__global__ void copyRgbToRgbaKeepAlpha(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels);
+
+// Float RGBA → RGBA8.
+__global__ void packRgba8(const float* d_rgba, unsigned char* d_rgba8, int width, int height);
+
+// Tek kanallı maske işlemleri (satır düzeni görüntüyle aynı).
+__global__ void resizeMask8(const unsigned char* d_src, int srcWidth, int srcHeight, unsigned char* d_dst, int dstWidth, int dstHeight);
+__global__ void invertMask8(unsigned char* d_mask, int width, int height);
+// Maske görünümü: maskenin gizlediği yer kırmızıyla örtülür (düzenlerken).
+__global__ void tintByMask(float* d_rgba, const unsigned char* d_mask, int width, int height, float strength);
 
 // Float RGB görüntüyü opak RGBA8 katman verisine çevirir (katman çoğaltma için).
 __global__ void convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels);

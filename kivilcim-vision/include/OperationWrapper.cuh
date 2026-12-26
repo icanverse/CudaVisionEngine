@@ -69,7 +69,18 @@ public:
 
     // Katman birleştirme (Kernels/LayerComposite.cu)
     static void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha);
-    static void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode);
+    static void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode,
+                                    const unsigned char* d_mask = nullptr, bool keepAlpha = false);
+    static void compositeLayerRgbaFloat(float* d_rgba, const float* d_layer, int width, int height, float opacity, int blendMode,
+                                        const unsigned char* d_mask = nullptr, bool keepAlpha = false);
+    static void mixRgbaByMask(float* d_after, const float* d_before, const unsigned char* d_mask, int width, int height, float opacity);
+    static void scaleAlphaByMaskFloat(float* d_rgba, const unsigned char* d_mask, int width, int height);
+    static void copyRgbaToRgb(const float* d_rgba, float* d_rgb, int width, int height, int rgbChannels);
+    static void copyRgbToRgbaKeepAlpha(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels);
+    static void packRgba8(const float* d_rgba, unsigned char* d_rgba8, int width, int height);
+    static void resizeMask8(const unsigned char* d_src, int srcWidth, int srcHeight, unsigned char* d_dst, int dstWidth, int dstHeight);
+    static void invertMask8(unsigned char* d_mask, int width, int height);
+    static void tintByMask(float* d_rgba, const unsigned char* d_mask, int width, int height, float strength);
     static void convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels);
     static void convertRgba8ToRgb(const unsigned char* d_rgba8, float* d_rgb, int width, int height, int rgbChannels);
     static void convertRgbToRgba8KeepAlpha(const float* d_rgb, const unsigned char* d_alphaSource,

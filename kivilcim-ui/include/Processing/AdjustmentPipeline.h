@@ -50,6 +50,11 @@ namespace Kui {
     // Materyal katmanı o ana kadarki birleşimden RGBA8 bir katman üretir (MaterialPipeline)
     // ve piksel katmanı gibi opaklık / karışım moduyla birleştirilir.
     //
+    // Ağaç: gruplar (Kdata::LayerTree) iç içe birleştirilir. Geçirgen grubun üyeleri doğrudan alttakilerle
+    // karışır (opaklık / maske varsa grup öncesi görüntüyle karıştırılır); ayarı ya da başka bir karışım modu
+    // olan grup saydam bir ara tamponda birleşip tek katman gibi bindirilir. Kırpılmış katmanlar tabanlarıyla
+    // birlikte ara tamponda, tabanın alfası korunarak birleşir. Ara tamponlar bu hattın boyutunda float RGBA'dır.
+    //
     // Belge çözünürlüğü: kaynağın kendi boyutu (uzun kenar en çok MAX_DOCUMENT_SIDE). Piksel / metin
     // katmanları ve seçim maskesi bu boyutta saklanır (LayerStack); önizleme proxy boyutunda üretilir,
     // katmanlar GPU'da proxy'ye küçültülür (OperationWrapper::resizeRgba8).
@@ -142,6 +147,10 @@ namespace Kui {
             int blendMode;
             int type;
             std::uint64_t adjustments;
+            int parentId;
+            bool clipped;
+            Kdata::PixelMask mask;
+            unsigned long long maskRevision;
             bool operator==(const LayerSignature&) const = default;
         };
 
@@ -149,6 +158,11 @@ namespace Kui {
             Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // bu hattın boyutunda RGBA8
             unsigned long long revision = ~0ULL;
             const unsigned char* source = nullptr;   // ölçeklendiği katman tamponu (kopyala-yaz sonrası değişir)
+        };
+
+        struct ScaledMask {
+            Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // bu hattın boyutunda 8 bit
+            unsigned long long revision = 0;
         };
 
         struct AdjustedLayer {
@@ -165,6 +179,7 @@ namespace Kui {
         [[nodiscard]] std::uint64_t pendingCapture(const std::vector<Kdata::LayerAdjustment>& adjustments, std::uint64_t contentKey) const;
         void applyAdjustment(const Kdata::LayerAdjustment& adjustment);
         // Maskeli ayarın proxy boyutlu maskesi (yalnızca şekil / yumuşatma değişince yeniden üretilir).
+        // Piksel maskesi varsa o kullanılır. nullptr: ayar her yerde etkili.
         const unsigned char* adjustmentMask(const Kdata::LayerAdjustment& adjustment);
         // Artık var olmayan maskeli ayarların maskelerini bırakır.
         void pruneAdjustmentMasks(const Kdata::LayerData& layers);
@@ -172,6 +187,39 @@ namespace Kui {
         const unsigned char* processPixelLayer(const Kdata::Layer& layer, const unsigned char* pixels,
                                                unsigned long long contentRevision);
         void composite(const Kdata::LayerData& layers, const LayerStack& layerStack);
+
+        using FloatBuffer = Kivilcim::Core::Cuda::CudaBuffer<float>;
+        // Ara tampon: kapsamdan çıkınca havuza döner (iç içe her grup düzeyi ayrı tampon alır).
+        class ScratchImage {
+        public:
+            explicit ScratchImage(AdjustmentPipeline& pipeline);
+            ~ScratchImage();
+            ScratchImage(const ScratchImage&) = delete;
+            ScratchImage& operator=(const ScratchImage&) = delete;
+            [[nodiscard]] FloatBuffer& buffer() const { return *image; }
+        private:
+            AdjustmentPipeline& owner;
+            std::unique_ptr<FloatBuffer> image;
+        };
+        // Katmanın hedefe nasıl bineceği (kırpma tabanı ara tampona opaklıksız ve normal çizilir).
+        struct DrawStyle {
+            float opacity = 1.0f;
+            int blendMode = 0;
+            bool keepAlpha = false;
+        };
+        // [begin, end) aralığındaki, ebeveyni parentId olan katmanları alttan üste hedefe birleştirir.
+        void compositeRange(const Kdata::LayerData& layers, const LayerStack& layerStack, int parentId, int begin, int end, float* target);
+        // Tek katmanı (grupsa alt ağacını) hedefe bindirir. backdrop: materyalin gördüğü görüntü.
+        void drawLayer(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, float* backdrop,
+                       const DrawStyle& style);
+        void drawGroup(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, const DrawStyle& style);
+        // Maskenin bu hattın boyutundaki hali; maske yoksa ya da kapalıysa nullptr.
+        const unsigned char* pixelMask(const Kdata::PixelMask& mask, const LayerStack& layerStack);
+        // Ayar listesinin imzası, piksel maskelerinin sürümüyle.
+        [[nodiscard]] std::uint64_t adjustmentsKey(const std::vector<Kdata::LayerAdjustment>& adjustments) const;
+        // Katmanın ayarlarının gördüğü içeriğin anahtarı (grupta üyelerin durumu).
+        [[nodiscard]] std::uint64_t contentKeyOf(const Kdata::LayerData& layers, int index, const LayerStack& layerStack) const;
+        bool presentDisplay(const LayerStack& layerStack);
         // Katmanın bu hattın boyutundaki pikselleri (LayerStack proxy boyutundan farklıysa: metin yeniden
         // çizilir, diğerleri büyütülür).
         const unsigned char* layerPixels(const Kdata::Layer& layer, const LayerStack& layerStack);
@@ -194,6 +242,14 @@ namespace Kui {
         std::unordered_map<int, AdjustedLayer> adjustedLayers;          // ayarlı piksel katmanları
         std::unordered_map<int, std::unique_ptr<Kutil::SelectionMask>> adjustmentMasks;   // ayar id → maske
         Kivilcim::Core::Cuda::CudaBuffer<float> maskScratch;            // maskeli ayar öncesi görüntü
+
+        const LayerStack* maskSource = nullptr;                         // ayar maskelerinin içeriği (render ayarlar)
+        std::unordered_map<int, ScaledMask> scaledMasks;                // maske id → bu hattın boyutu
+        std::vector<std::unique_ptr<FloatBuffer>> scratchImages;        // boştaki ara tamponlar
+        Kivilcim::Core::Cuda::CudaBuffer<unsigned char> coverageBytes;  // grup ayarı yakalanırken alfa
+        int overlayMask = 0;       // düzenlenen maske: gizlediği yer önizlemede kırmızı örtülür (dışa aktarmada yok)
+        int shownOverlay = 0;
+        std::uint64_t attemptedCapture = 0;                             // çizilmeyen katman her karede denenmez
 
         static constexpr int INPUT_SIDE = 512;
         int watchedAdjustment = -1;

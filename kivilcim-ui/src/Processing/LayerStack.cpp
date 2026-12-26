@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <exception>
 #include <iostream>
+#include <unordered_map>
 #include <utility>
 
 namespace Kui {
@@ -20,6 +21,7 @@ constexpr const char* TEXT_LAYER_NAME = "Metin";
 constexpr const char* LIGHT_LAYER_NAME = "Işık";
 constexpr const char* MATERIAL_LAYER_NAME = "Materyal";
 constexpr const char* DEPTH_LAYER_NAME = "Fiziksel Katman";
+constexpr const char* GROUP_LAYER_NAME = "Grup";
 
 bool isActiveLocked(const Kdata::LayerData& layers) {
     return layers.hasActiveLayer() && layers.layers[layers.activeLayerIndex].isLocked;
@@ -52,13 +54,15 @@ void LayerStack::initialize(Kdata::LayerData& layers, int newWidth, int newHeigh
 void LayerStack::release() {
     pixelBuffers.clear();
     depthDocuments.clear();
+    maskBuffers.clear();
+    maskRevisions.clear();
     width = 0;
     height = 0;
     ++contentRevision;
     ++structureRevision;
 }
 
-bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline) {
+bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeline& pipeline) {
     Kdata::LayerData& layers = state.layers;
 
     switch (state.tools.lastFiredAction) {
@@ -95,6 +99,12 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, const Adjustment
         case Kdata::InstantAction::LAYER_DOWN:
             moveActiveLayer(layers, -1);
             break;
+        case Kdata::InstantAction::LAYER_GROUP:
+            groupActiveLayer(layers);
+            break;
+        case Kdata::InstantAction::LAYER_UNGROUP:
+            ungroupActiveLayer(layers);
+            break;
         default:
             // Görünürlük ve kilit katman verisinde doğrudan değişir; diğer eylemler başkalarına ait.
             return false;
@@ -110,9 +120,20 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, const Adjustment
 int LayerStack::insertLayer(Kdata::LayerData& layers, Kdata::Layer layer) {
     layer.id = layers.nextLayerId++;
 
-    // Aktif katmanın hemen üstüne eklenir ve aktif olur.
-    const int insertIndex = layers.hasActiveLayer() ? layers.activeLayerIndex + 1
-                                                    : static_cast<int>(layers.layers.size());
+    // Aktif katmanın hemen üstüne eklenir ve aktif olur; açık bir grup seçiliyse grubun içine, en üste.
+    int insertIndex = static_cast<int>(layers.layers.size());
+    layer.parentId = -1;
+    if (layers.hasActiveLayer()) {
+        const Kdata::Layer& active = layers.layers[layers.activeLayerIndex];
+        const bool enter = active.type == Kdata::LayerType::GROUP && active.isExpanded && !active.isLocked;
+        insertIndex = layers.activeLayerIndex + (enter ? 0 : 1);
+        layer.parentId = enter ? active.id : active.parentId;
+        // Kırpılmış katmanların arasına giren katman da kırpılır; üsttekilerin tabanı değişmez.
+        if (!enter && insertIndex < static_cast<int>(layers.layers.size())) {
+            const int above = Kdata::LayerTree::ancestorUnder(layers, insertIndex, layer.parentId);
+            if (above >= 0 && layers.layers[above].isClipped) layer.isClipped = true;
+        }
+    }
     layers.layers.insert(layers.layers.begin() + insertIndex, layer);
     layers.activeLayerIndex = insertIndex;
     ++contentRevision;
@@ -228,71 +249,116 @@ bool LayerStack::canDelete(const Kdata::LayerData& layers) {
 bool LayerStack::canDuplicate(const Kdata::LayerData& layers) {
     // Fiziksel katman kopyası henüz desteklenmiyor (derinlik belgesinin derin kopyası gerekir).
     if (!layers.hasActiveLayer()) return false;
-    const Kdata::LayerType type = layers.layers[layers.activeLayerIndex].type;
-    return type != Kdata::LayerType::DEPTH && type != Kdata::LayerType::LIGHT && type != Kdata::LayerType::MATERIAL;
+    const auto supported = [](Kdata::LayerType type) {
+        return type != Kdata::LayerType::DEPTH && type != Kdata::LayerType::LIGHT && type != Kdata::LayerType::MATERIAL;
+    };
+    const int index = layers.activeLayerIndex;
+    for (int i = Kdata::LayerTree::subtreeBegin(layers, index); i <= index; ++i) {
+        if (!supported(layers.layers[i].type)) return false;
+    }
+    return true;
 }
 
 bool LayerStack::canMove(const Kdata::LayerData& layers, int direction) {
-    if (!layers.hasActiveLayer() || isActiveLocked(layers)) return false;
-    const int index = layers.activeLayerIndex;
-    if (layers.layers[index].isBackground) return false;
-
-    const int target = index + direction;
-    // Arka planın altına inilemez.
-    return target >= 1 && target < static_cast<int>(layers.layers.size());
+    if (!layers.hasActiveLayer()) return false;
+    return Kdata::LayerTree::step(layers, layers.activeLayerIndex, direction).valid();
 }
 
 bool LayerStack::deleteActiveLayer(Kdata::LayerData& layers) {
     if (!canDelete(layers)) return false;
 
+    // Grup, üyeleriyle birlikte silinir.
     const int index = layers.activeLayerIndex;
-    const int id = layers.layers[index].id;
+    const int begin = Kdata::LayerTree::subtreeBegin(layers, index);
 
     // İçerik paylaşımlıdır: geçmiş adımları tutuyorsa bellekte kalır, geri alınabilir.
-    pixelBuffers.erase(id);
-    depthDocuments.erase(id);
-    layers.layers.erase(layers.layers.begin() + index);
-    layers.activeLayerIndex = std::max(0, index - 1);   // silinenin altındaki seçilir
+    for (int i = begin; i <= index; ++i) {
+        pixelBuffers.erase(layers.layers[i].id);
+        depthDocuments.erase(layers.layers[i].id);
+    }
+    layers.layers.erase(layers.layers.begin() + begin, layers.layers.begin() + index + 1);
+    layers.activeLayerIndex = std::max(0, begin - 1);   // silinenin altındaki seçilir
+    pruneMasks(layers);
     ++contentRevision;
     ++structureRevision;
     return true;
 }
 
-int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, const AdjustmentPipeline& pipeline) {
+int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipeline& pipeline) {
     if (!canDuplicate(layers) || width <= 0 || height <= 0) return -1;
 
-    const Kdata::Layer source = layers.layers[layers.activeLayerIndex];
+    const int index = layers.activeLayerIndex;
+    const Kdata::Layer source = layers.layers[index];
+
+    // Tamponlar yazmadan önce kopyalandığı için kopya katman aynı tamponu paylaşabilir.
+    const auto copyMask = [&](Kdata::PixelMask& mask) {
+        const auto it = maskBuffers.find(mask.id);
+        if (!mask.exists() || it == maskBuffers.end()) {
+            mask = {};
+            return;
+        }
+        const std::shared_ptr<PixelBuffer> buffer = it->second;
+        mask.id = layers.nextMaskId++;
+        maskBuffers[mask.id] = buffer;
+        markMaskChanged(mask.id);
+    };
 
     try {
-        auto pixels = std::make_shared<PixelBuffer>(static_cast<std::size_t>(width) * height * 4);
-
         if (source.isBackground) {
-            // Arka planın ayarlanmış hali opak bir piksel katmanına dönüştürülür.
-            const float* adjusted = pipeline.getAdjustedRgb();
+            // Arka planın ayarlanmış hali (belge çözünürlüğünde) opak bir piksel katmanına dönüştürülür;
+            // ayarlar kopyaya ikinci kez uygulanmaz.
+            const float* adjusted = pipeline.adjustedBackgroundAt(layers, width, height);
             if (adjusted == nullptr) return -1;
+            auto pixels = std::make_shared<PixelBuffer>(static_cast<std::size_t>(width) * height * 4);
             OperationWrapper::convertRgbToRgba8(adjusted, pixels->data(), width, height, 3);
-        } else {
-            const auto it = pixelBuffers.find(source.id);
-            if (it == pixelBuffers.end() || !it->second) return -1;
-            pixels->copyFromDevice(it->second->data(), it->second->size());
-        }
 
-        Kdata::Layer copy = source;
-        copy.isBackground = false;
-        copy.isLocked = false;
-        copy.type = source.type == Kdata::LayerType::TEXT ? Kdata::LayerType::TEXT : Kdata::LayerType::PIXEL;
-        copy.thumbnailTextureID = 0;
-        copy.name = makeUniqueName(layers, source.name + " kopya");
-
-        if (source.isBackground) {
-            // Kopya arka planın ayarlanmış halidir; ayarlar ikinci kez uygulanmasın.
+            Kdata::Layer copy = source;
+            copy.isBackground = false;
+            copy.isLocked = false;
+            copy.type = Kdata::LayerType::PIXEL;
+            copy.thumbnailTextureID = 0;
+            copy.name = makeUniqueName(layers, source.name + " kopya");
             copy.adjustments.clear();
-        } else {
-            for (Kdata::LayerAdjustment& adjustment : copy.adjustments) adjustment.id = layers.nextAdjustmentId++;
+            copyMask(copy.pixelMask);
+            const int id = insertLayer(layers, copy);
+            pixelBuffers[id] = std::move(pixels);
+            return id;
         }
 
-        const int id = insertLayer(layers, copy);
-        pixelBuffers[id] = std::move(pixels);
+        // Katman ya da grup: alt ağacın tamamı yeni kimliklerle hemen üstüne eklenir.
+        const int begin = Kdata::LayerTree::subtreeBegin(layers, index);
+        std::vector<Kdata::Layer> block(layers.layers.begin() + begin, layers.layers.begin() + index + 1);
+        std::unordered_map<int, int> newIds;
+        for (const Kdata::Layer& layer : block) {
+            const bool needsPixels = layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT;
+            if (needsPixels && getPixels(layer.id) == nullptr) return -1;
+        }
+        for (Kdata::Layer& copy : block) {
+            const int oldId = copy.id;
+            copy.id = layers.nextLayerId++;
+            newIds[oldId] = copy.id;
+            if (const auto it = pixelBuffers.find(oldId); it != pixelBuffers.end()) {
+                const std::shared_ptr<PixelBuffer> buffer = it->second;
+                pixelBuffers[copy.id] = buffer;
+            }
+            copy.isLocked = false;
+            copy.thumbnailTextureID = 0;
+            copyMask(copy.pixelMask);
+            for (Kdata::LayerAdjustment& adjustment : copy.adjustments) {
+                adjustment.id = layers.nextAdjustmentId++;
+                copyMask(adjustment.pixelMask);
+            }
+        }
+        for (Kdata::Layer& copy : block) {
+            if (const auto it = newIds.find(copy.parentId); it != newIds.end()) copy.parentId = it->second;
+        }
+        block.back().name = makeUniqueName(layers, source.name + " kopya");
+        const int id = block.back().id;
+        const int count = static_cast<int>(block.size());
+        layers.layers.insert(layers.layers.begin() + index + 1, block.begin(), block.end());
+        layers.activeLayerIndex = index + count;
+        ++contentRevision;
+        ++structureRevision;
         return id;
     } catch (const std::exception& error) {
         std::cerr << "[LayerStack] Katman cogaltilamadi: " << error.what() << "\n";
@@ -300,15 +366,154 @@ int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, const AdjustmentP
     }
 }
 
-bool LayerStack::moveActiveLayer(Kdata::LayerData& layers, int direction) {
-    if (!canMove(layers, direction)) return false;
-
-    const int index = layers.activeLayerIndex;
-    std::swap(layers.layers[index], layers.layers[index + direction]);
-    layers.activeLayerIndex = index + direction;
+bool LayerStack::moveLayer(Kdata::LayerData& layers, int layerId, const Kdata::LayerTree::Target& target) {
+    if (!Kdata::LayerTree::moveTo(layers, layerId, target)) return false;
     ++contentRevision;
     ++structureRevision;
     return true;
+}
+
+bool LayerStack::moveActiveLayer(Kdata::LayerData& layers, int direction) {
+    if (!layers.hasActiveLayer()) return false;
+    const int id = layers.layers[layers.activeLayerIndex].id;
+    return moveLayer(layers, id, Kdata::LayerTree::step(layers, layers.activeLayerIndex, direction));
+}
+
+int LayerStack::groupActiveLayer(Kdata::LayerData& layers) {
+    if (!layers.hasActiveLayer()) return -1;
+    const Kdata::Layer active = layers.layers[layers.activeLayerIndex];
+    if (active.isLocked && !active.isBackground) return -1;
+
+    Kdata::Layer group;
+    group.type = Kdata::LayerType::GROUP;
+    group.name = makeUniqueName(layers, GROUP_LAYER_NAME);
+    group.blendMode = Kdata::BlendMode::PASS_THROUGH;
+    group.id = layers.nextLayerId++;
+    group.parentId = active.isBackground ? -1 : active.parentId;
+    // Kırpılmış katman gruplanınca kırpma gruba geçer: görünüm değişmez.
+    group.isClipped = active.isClipped;
+
+    const int index = layers.activeLayerIndex;
+    if (!active.isBackground) {
+        layers.layers[index].parentId = group.id;
+        layers.layers[index].isClipped = false;
+    }
+    layers.layers.insert(layers.layers.begin() + index + 1, group);
+    layers.activeLayerIndex = index + 1;
+    ++contentRevision;
+    ++structureRevision;
+    return group.id;
+}
+
+bool LayerStack::ungroupActiveLayer(Kdata::LayerData& layers) {
+    if (!layers.hasActiveLayer()) return false;
+    const int index = layers.activeLayerIndex;
+    const Kdata::Layer group = layers.layers[index];
+    if (group.type != Kdata::LayerType::GROUP || group.isLocked) return false;
+
+    const int begin = Kdata::LayerTree::subtreeBegin(layers, index);
+    for (int i = begin; i < index; ++i) {
+        if (layers.layers[i].parentId == group.id) layers.layers[i].parentId = group.parentId;
+    }
+    layers.layers.erase(layers.layers.begin() + index);
+    layers.activeLayerIndex = std::max(0, index - 1);
+    pruneMasks(layers);
+    ++contentRevision;
+    ++structureRevision;
+    return true;
+}
+
+int LayerStack::createMask(Kdata::LayerData& layers, const unsigned char* source, unsigned char fill) {
+    if (width <= 0 || height <= 0) return 0;
+    try {
+        const std::size_t count = static_cast<std::size_t>(width) * height;
+        auto buffer = std::make_shared<PixelBuffer>(count);
+        const cudaError_t status = source != nullptr ? cudaMemcpy(buffer->data(), source, count, cudaMemcpyDeviceToDevice)
+                                                     : cudaMemset(buffer->data(), fill, count);
+        if (status != cudaSuccess) {
+            std::cerr << "[LayerStack] Maske doldurulamadi: " << cudaGetErrorString(status) << "\n";
+            return 0;
+        }
+        const int id = layers.nextMaskId++;
+        maskBuffers[id] = std::move(buffer);
+        markMaskChanged(id);
+        return id;
+    } catch (const std::exception& error) {
+        std::cerr << "[LayerStack] Maske eklenemedi: " << error.what() << "\n";
+        return 0;
+    }
+}
+
+bool LayerStack::attachMask(int maskId, const unsigned char* host, int sourceWidth, int sourceHeight) {
+    if (maskId == 0 || host == nullptr || width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return false;
+    try {
+        const std::size_t count = static_cast<std::size_t>(width) * height;
+        std::vector<unsigned char> resized;
+        if (sourceWidth != width || sourceHeight != height) {
+            resized.resize(count);
+            stbir_resize_uint8(host, sourceWidth, sourceHeight, 0, resized.data(), width, height, 0, 1);
+            host = resized.data();
+        }
+        auto buffer = std::make_shared<PixelBuffer>(count);
+        buffer->copyFromHost(host, count);
+        maskBuffers[maskId] = std::move(buffer);
+        markMaskChanged(maskId);
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "[LayerStack] Maske yuklenemedi: " << error.what() << "\n";
+        return false;
+    }
+}
+
+bool LayerStack::downloadMask(int maskId, std::vector<unsigned char>& out) const {
+    const auto it = maskBuffers.find(maskId);
+    if (it == maskBuffers.end() || !it->second) return false;
+    out.resize(it->second->size());
+    it->second->copyToHost(out.data(), out.size());
+    return true;
+}
+
+std::shared_ptr<const LayerStack::PixelBuffer> LayerStack::maskBuffer(int maskId) const {
+    const auto it = maskBuffers.find(maskId);
+    return it != maskBuffers.end() ? it->second : nullptr;
+}
+
+LayerStack::PixelBuffer* LayerStack::beginMaskWrite(int maskId) {
+    const auto it = maskBuffers.find(maskId);
+    if (it == maskBuffers.end() || !it->second) return nullptr;
+    try {
+        auto copy = std::make_shared<PixelBuffer>(it->second->size());
+        copy->copyFromDevice(*it->second);
+        it->second = copy;
+        markMaskChanged(maskId);
+        return copy.get();
+    } catch (const std::exception& error) {
+        std::cerr << "[LayerStack] Maske yazmaya acilamadi: " << error.what() << "\n";
+        return nullptr;
+    }
+}
+
+unsigned long long LayerStack::maskRevision(int maskId) const {
+    const auto it = maskRevisions.find(maskId);
+    return it != maskRevisions.end() ? it->second : 0;
+}
+
+void LayerStack::pruneMasks(const Kdata::LayerData& layers) {
+    const auto used = [&](int id) {
+        return std::any_of(layers.layers.begin(), layers.layers.end(), [&](const Kdata::Layer& layer) {
+            return layer.pixelMask.id == id ||
+                   std::any_of(layer.adjustments.begin(), layer.adjustments.end(),
+                               [&](const Kdata::LayerAdjustment& adjustment) { return adjustment.pixelMask.id == id; });
+        });
+    };
+    for (auto it = maskBuffers.begin(); it != maskBuffers.end();) {
+        if (used(it->first)) {
+            ++it;
+        } else {
+            maskRevisions.erase(it->first);
+            it = maskBuffers.erase(it);
+        }
+    }
 }
 
 const unsigned char* LayerStack::getPixels(int layerId) const {
@@ -338,6 +543,7 @@ const Kdepth::DepthLayerDocument* LayerStack::getDepthDocument(int layerId) cons
 LayerStack::ContentSnapshot LayerStack::captureContent() const {
     ContentSnapshot snapshot;
     snapshot.pixels = pixelBuffers;
+    snapshot.masks = maskBuffers;
     for (const auto& [id, document] : depthDocuments) {
         if (document) snapshot.depth[id] = {document, document->captureState()};
     }
@@ -346,6 +552,9 @@ LayerStack::ContentSnapshot LayerStack::captureContent() const {
 
 void LayerStack::restoreContent(const ContentSnapshot& snapshot) {
     pixelBuffers = snapshot.pixels;
+    maskBuffers = snapshot.masks;
+    maskRevisions.clear();
+    for (const auto& [id, buffer] : maskBuffers) markMaskChanged(id);
 
     depthDocuments.clear();
     for (const auto& [id, entry] : snapshot.depth) {
@@ -405,6 +614,12 @@ std::uint64_t LayerStack::contentSignature() const {
         std::uint64_t value = reinterpret_cast<std::uintptr_t>(pixels.get()) ^ (static_cast<std::uint64_t>(id) << 40);
         value ^= value >> 29;
         value *= 0xBF58476D1CE4E5B9ull;
+        signature ^= value;
+    }
+    for (const auto& [id, mask] : maskBuffers) {
+        std::uint64_t value = reinterpret_cast<std::uintptr_t>(mask.get()) ^ (static_cast<std::uint64_t>(id) << 44);
+        value ^= value >> 31;
+        value *= 0x94D049BB133111EBull;
         signature ^= value;
     }
     for (const auto& [id, document] : depthDocuments) {

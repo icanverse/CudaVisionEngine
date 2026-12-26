@@ -9,6 +9,7 @@
 #include "EngineFactory/EngineFactory.cuh"
 #include "Export/ImageExporter.h"
 #include "Import/ImageReader.h"
+#include "Kernels/BlendModes.cuh"
 #include "Lighting/LightingRenderer.h"
 #include "OperationWrapper.cuh"
 #include "Render/AdjustmentRegistry.h"
@@ -502,6 +503,43 @@ bool CudaImageBackend::runOnGpu(CommandId command, Image& image, const Kscript::
     return true;
 }
 
+namespace {
+
+// Betikteki karışım modu adı (iki dilde, büyük / küçük harf ayırmaz) → numara. Boş: normal; bilinmeyen: -1.
+int blendMode(const std::string& name) {
+    const auto same = [&](const char* other) {
+        return std::equal(name.begin(), name.end(), other, other + std::char_traits<char>::length(other), [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+        });
+    };
+    if (name.empty()) return LAYER_BLEND_NORMAL;
+    for (const LayerBlendInfo& info : LAYER_BLEND_LIST) {
+        if (same(info.turkish) || same(info.english)) return info.id;
+    }
+    return -1;
+}
+
+// Katmanı (3 ya da 4 kanal, üst satır önce) opak resmin üstüne çalışma alanıyla aynı formülle bindirir.
+template<typename Picture>
+void blendOver(Picture& target, const float* layer, int layerChannels, float opacity, int mode) {
+    for (int y = 0; y < target.height; ++y) {
+        for (int x = 0; x < target.width; ++x) {
+            const std::size_t index = static_cast<std::size_t>(y) * target.width + x;
+            const float* in = layer + index * layerChannels;
+            const float source[3] = {BlendMath::clamp01(in[0]), BlendMath::clamp01(in[1]), BlendMath::clamp01(in[2])};
+            float alpha = (layerChannels == 4 ? BlendMath::clamp01(in[3]) : 1.0f) * opacity;
+            // Çözülme deseni çalışma alanındaki satır düzenine (satır 0 alt kenar) göredir.
+            if (mode == LAYER_BLEND_DISSOLVE) alpha = BlendMath::grain(x, target.height - 1 - y) < alpha ? 1.0f : 0.0f;
+            float* out = &target.rgb[index * 3];
+            float pixel[4] = {out[0], out[1], out[2], 1.0f};
+            BlendMath::over(pixel, source, alpha, mode, false);
+            for (int c = 0; c < 3; ++c) out[c] = pixel[c];
+        }
+    }
+}
+
+} // namespace
+
 ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const Kscript::CallArguments& arguments,
                                     std::string& error) {
     if (!arguments.mask) return applyUnmasked(command, handle, arguments, error);
@@ -512,7 +550,15 @@ ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const
         error = "geçersiz resim";
         return NO_IMAGE;
     }
+    std::vector<float> coverage;
+    try {
+        coverage = MaskRaster::rasterize(*arguments.mask, source->width, source->height);
+    } catch (const std::exception& exception) {   // maske resmi okunamadı
+        error = exception.what();
+        return NO_IMAGE;
+    }
     const ImageHandle working = store(*source);
+    source = find(handle);
     const ImageHandle result = applyUnmasked(command, working, arguments, error);
     if (result == NO_IMAGE) {
         release(working);
@@ -524,7 +570,6 @@ ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const
         error = "maske bu komutla kullanılamaz";
         return NO_IMAGE;
     }
-    const std::vector<float> coverage = MaskRaster::rasterize(*arguments.mask, source->width, source->height);
     for (std::size_t i = 0; i < coverage.size(); ++i) {
         const float amount = coverage[i];
         if (amount <= 0.0f) continue;
@@ -604,9 +649,38 @@ ImageHandle CudaImageBackend::applyUnmasked(CommandId command, ImageHandle handl
                 other = matched.data();
             }
             const float amount = std::clamp(static_cast<float>(arguments.numbers.size() > 1 ? arguments.numbers[1] : 0.5), 0.0f, 1.0f);
+            const int mode = blendMode(arguments.strings.size() > 2 ? arguments.strings[2] : std::string());
+            if (mode < 0) {
+                error = "bilinmeyen karışım modu: " + arguments.strings[2];
+                return NO_IMAGE;
+            }
+            if (mode != LAYER_BLEND_NORMAL) {
+                blendOver(*source, other, CHANNELS, amount, mode);
+                return handle;
+            }
             for (std::size_t i = 0; i < source->rgb.size(); ++i) {
                 source->rgb[i] = source->rgb[i] * (1.0f - amount) + other[i] * amount;
             }
+            return handle;
+        }
+
+        if (command == CommandId::LAYER) {
+            const int mode = blendMode(arguments.strings[2]);
+            if (mode < 0) {
+                error = "bilinmeyen karışım modu: " + arguments.strings[2];
+                return NO_IMAGE;
+            }
+            Kio::FloatImage layer;
+            if (!Kio::ImageReader::read(arguments.strings[0], 4, false, layer, error)) return NO_IMAGE;
+            if (layer.width != source->width || layer.height != source->height) {
+                std::vector<float> scaled(static_cast<std::size_t>(source->width) * source->height * 4);
+                // Alfa ağırlıklı ölçekleme: saydam piksellerin rengi kenara sızmaz.
+                stbir_resize_float_generic(layer.pixels.data(), layer.width, layer.height, 0, scaled.data(), source->width,
+                                           source->height, 0, 4, 3, 0, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT,
+                                           STBIR_COLORSPACE_LINEAR, nullptr);
+                layer.pixels = std::move(scaled);
+            }
+            blendOver(*source, layer.pixels.data(), 4, std::clamp(static_cast<float>(arguments.numbers[1]), 0.0f, 1.0f), mode);
             return handle;
         }
 

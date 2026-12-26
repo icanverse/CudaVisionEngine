@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_PROCESSING_LAYERSTACK_H
 
 #include "Cuda/CudaBuffer.cuh"
+#include "Data/LayerTree.h"
 #include "Data/WorkspaceStateData.h"
 #include "Depth/DepthLayerDocument.h"
 
@@ -21,6 +22,8 @@ namespace Kui {
     // tutar; bu sınıf her katmanın içeriğine sahiptir:
     //   - PIXEL  : belge çözünürlüğünde RGBA8 tampon (AdjustmentPipeline::getDocumentWidth; önizleme bunu proxy'ye küçültür)
     //   - DEPTH  : Kdepth::DepthLayerDocument (derinlik haritası, hatlar, alanlar)
+    //   - Maskeler: belge çözünürlüğünde tek kanal 8 bit (katman ve ayar maskeleri; anahtar Kdata::PixelMask::id)
+    //   - GROUP : içerik yoktur; üyeler Kdata::LayerTree kuralıyla listede grubun altındadır.
     //   - Arka plan içeriği AdjustmentPipeline'daki görüntüdür.
     // İçerikler shared_ptr ile tutulur: geçmiş adımları silinen bir katmanın
     // içeriğini kopyalamadan saklar ve geri getirir.
@@ -35,6 +38,7 @@ namespace Kui {
                 Kdepth::DepthDocumentState state;
             };
             std::unordered_map<int, std::shared_ptr<PixelBuffer>> pixels;
+            std::unordered_map<int, std::shared_ptr<PixelBuffer>> masks;
             std::unordered_map<int, DepthEntry> depth;
         };
 
@@ -49,7 +53,7 @@ namespace Kui {
         void release();
 
         // Bekleyen LAYER_* eylemini işler ve eylemi NONE'a çeker. İşlendiyse true.
-        bool handleAction(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline);
+        bool handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeline& pipeline);
 
         int addPixelLayer(Kdata::LayerData& layers);
         // Metin katmanı: boş (saydam) tamponla eklenir; piksel hali TextPipeline'da üretilir.
@@ -60,7 +64,12 @@ namespace Kui {
         int addMaterialLayer(Kdata::LayerData& layers, const Kdata::MaterialLayerSettings& settings, const std::string& name = {});
         int addDepthLayer(Kdata::LayerData& layers, std::unique_ptr<Kdepth::DepthLayerDocument> document);
         bool deleteActiveLayer(Kdata::LayerData& layers);
-        int duplicateActiveLayer(Kdata::LayerData& layers, const AdjustmentPipeline& pipeline);
+        int duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipeline& pipeline);
+        // Seçili katmanı yeni bir gruba alır (arka plan seçiliyse boş grup). Grubun kimliği.
+        int groupActiveLayer(Kdata::LayerData& layers);
+        bool ungroupActiveLayer(Kdata::LayerData& layers);              // üyeler grubun yerine çıkar
+        // Panelden sürükleyip bırakma ve taşıma düğmeleri. Taşındıysa true.
+        bool moveLayer(Kdata::LayerData& layers, int layerId, const Kdata::LayerTree::Target& target);
         bool moveActiveLayer(Kdata::LayerData& layers, int direction);   // +1 yukarı, -1 aşağı
 
         // Kayıttan yükleme: tanımı hazır katmanın içeriğini bağlar.
@@ -81,6 +90,18 @@ namespace Kui {
         [[nodiscard]] bool downloadPixels(int layerId, std::vector<unsigned char>& outRgba) const;
         [[nodiscard]] Kdepth::DepthLayerDocument* getDepthDocument(int layerId);
         [[nodiscard]] const Kdepth::DepthLayerDocument* getDepthDocument(int layerId) const;
+
+        // --- Piksel maskeleri ---
+        // Yeni maske; içeriği source'tan (belge boyutu, GPU) kopyalanır, source nullptr ise fill ile dolar. 0: hata.
+        int createMask(Kdata::LayerData& layers, const unsigned char* source, unsigned char fill = 255);
+        bool attachMask(int maskId, const unsigned char* host, int sourceWidth, int sourceHeight);
+        [[nodiscard]] bool downloadMask(int maskId, std::vector<unsigned char>& out) const;
+        [[nodiscard]] std::shared_ptr<const PixelBuffer> maskBuffer(int maskId) const;
+        PixelBuffer* beginMaskWrite(int maskId);          // beginPixelWrite gibi: yazmadan önce kopyalar
+        void markMaskChanged(int maskId) { maskRevisions[maskId] = ++maskCounter; }
+        [[nodiscard]] unsigned long long maskRevision(int maskId) const;
+        // Hiçbir katman ya da ayarın kullanmadığı maskeleri bırakır (geçmiş adımları kendi kopyasını tutar).
+        void pruneMasks(const Kdata::LayerData& layers);
 
         // İçerik değiştikçe artar; birleştirme bu sayıya bakarak yeniden çalışır.
         [[nodiscard]] unsigned long long getContentRevision() const { return contentRevision; }
@@ -105,6 +126,9 @@ namespace Kui {
 
         std::unordered_map<int, std::shared_ptr<PixelBuffer>> pixelBuffers;
         std::unordered_map<int, std::shared_ptr<Kdepth::DepthLayerDocument>> depthDocuments;
+        std::unordered_map<int, std::shared_ptr<PixelBuffer>> maskBuffers;
+        std::unordered_map<int, unsigned long long> maskRevisions;
+        unsigned long long maskCounter = 0;
 
         int width = 0;
         int height = 0;

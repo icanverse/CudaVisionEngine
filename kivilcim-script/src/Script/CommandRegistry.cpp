@@ -169,9 +169,21 @@ std::vector<Command> buildCommands() {
 
         // ---------------------------------------------------------------- birleştirme ve geometri
         adjustment(CommandId::BLEND, C::COMPOSE, "harmanla", "blend",
-                   {{"harita", "map", T::IMAGE, false, 0.0}, number("oran", "amount", 0.5)},
-                   "Başka bir resmi / haritayı (fiziksel katman dahil) orana göre karıştırır.",
-                   "Mixes another image / map (including a depth layer) by amount."),
+                   {{"harita", "map", T::IMAGE, false, 0.0}, number("oran", "amount", 0.5), text("kip", "mode", true)},
+                   "Başka bir resmi / haritayı (fiziksel katman dahil) orana göre karıştırır. Kip (karışım modu): normal, cozulme, "
+                   "koyulastir, carp, renkYakma, dogrusalYakma, koyuRenk, aciklastir, ekran, renkSoldurma, ekleme, acikRenk, kaplama, "
+                   "yumusakIsik, sertIsik, canliIsik, dogrusalIsik, noktaIsik, sertKarisim, fark, dislama, cikar, bol, ton, doygunluk, "
+                   "renk, parlaklik.",
+                   "Mixes another image / map (including a depth layer) by amount. Mode (blend mode): normal, dissolve, darken, multiply, "
+                   "colorBurn, linearBurn, darkerColor, lighten, screen, colorDodge, linearDodge, lighterColor, overlay, softLight, "
+                   "hardLight, vividLight, linearLight, pinLight, hardMix, difference, exclusion, subtract, divide, hue, saturation, "
+                   "color, luminosity."),
+        adjustment(CommandId::LAYER, C::COMPOSE, "katman", "layer",
+                   {text("dosya", "file"), number("opaklik", "opacity", 1.0), text("kip", "mode", true)},
+                   "Resim dosyasını saydamlığıyla birlikte katman olarak üste koyar (resmin boyutuna uydurulur). Kipler harmanla ile "
+                   "aynıdır. Ör. foto.katman(\"logo.png\", 0.8, \"carp\").",
+                   "Puts an image file on top as a layer, keeping its transparency (fitted to the image size). Modes are the same as "
+                   "blend. E.g. photo.layer(\"logo.png\", 0.8, \"multiply\")."),
         method(CommandId::CROP, C::COMPOSE, T::IMAGE, "kes", "crop",
                {number("sol", "left", 0.0, false), number("ust", "top", 0.0, false), number("sag", "right", 1.0, false), number("alt", "bottom", 1.0, false)},
                T::IMAGE, true, "Kırpar; kenarlar 0-1 aralığında (sol üst köşe orijin).", "Crops; edges in 0-1 (top-left origin)."),
@@ -245,6 +257,9 @@ std::vector<Command> buildCommands() {
                  T::MASK, "Elips maske (çevreleyen kutu, 0-1).", "Ellipse mask (bounding box, 0-1)."),
         function(CommandId::MASK_FREEFORM, C::MASK, "serbest", "freeform", {points()}, T::MASK,
                  "Serbest (çokgen) maske: x1, y1, x2, y2, … (en az 3 nokta).", "Freeform (polygon) mask: x1, y1, x2, y2, … (at least 3 points)."),
+        function(CommandId::MASK_IMAGE, C::MASK, "maskeResmi", "maskImage", {text("dosya", "file")}, T::MASK,
+                 "Resim dosyasından maske: beyaz etkili, siyah etkisiz (resmin boyutuna uydurulur).",
+                 "Mask from an image file: white is affected, black is not (fitted to the image size)."),
         method(CommandId::MASK_UNION, C::MASK, T::MASK, "topla", "union", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,
                "Birleşim.", "Union."),
         method(CommandId::MASK_SUBTRACT, C::MASK, T::MASK, "eksilt", "subtract", {{"maske", "mask", T::MASK, false, 0.0}}, T::MASK, false,

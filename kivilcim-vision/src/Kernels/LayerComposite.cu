@@ -1,25 +1,5 @@
 #include "../../include/Kernels/LayerComposite.cuh"
 
-namespace {
-
-__device__ __forceinline__ float blendChannel(float backdrop, float source, int blendMode) {
-    switch (blendMode) {
-        case LAYER_BLEND_MULTIPLY:
-            return backdrop * source;
-        case LAYER_BLEND_SCREEN:
-            return backdrop + source - backdrop * source;
-        case LAYER_BLEND_OVERLAY:
-            return backdrop <= 0.5f
-                ? 2.0f * backdrop * source
-                : 1.0f - 2.0f * (1.0f - backdrop) * (1.0f - source);
-        case LAYER_BLEND_NORMAL:
-        default:
-            return source;
-    }
-}
-
-} // namespace
-
 __global__ void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels, float alpha) {
     unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
     unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
@@ -36,31 +16,156 @@ __global__ void initializeCompositeFromRgb(const float* d_rgb, float* d_rgba, in
     }
 }
 
-__global__ void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, int width, int height, float opacity, int blendMode) {
-    unsigned int dx = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned int dy = blockIdx.y * blockDim.y + threadIdx.y;
+namespace {
 
-    if (dx < width && dy < height) {
-        unsigned int index = (dx + dy * width) * 4;
+__device__ __forceinline__ void compositePixel(float* backdrop, const float* source, float sourceAlpha, const unsigned char* d_mask,
+                                               size_t pixel, int x, int y, float opacity, int blendMode, bool keepAlpha) {
+    float amount = sourceAlpha * opacity;
+    if (d_mask != nullptr) amount *= d_mask[pixel] * (1.0f / 255.0f);
+    if (blendMode == LAYER_BLEND_DISSOLVE) amount = BlendMath::grain(x, y) < amount ? 1.0f : 0.0f;
+    BlendMath::over(backdrop, source, amount, blendMode, keepAlpha);
+}
 
-        float sourceAlpha = (d_layer[index + 3] / 255.0f) * opacity;
-        if (sourceAlpha <= 0.0f) return;
+} // namespace
 
-        float backdropAlpha = d_rgba[index + 3];
-        float outputAlpha = sourceAlpha + backdropAlpha * (1.0f - sourceAlpha);
+__global__ void compositeLayerRgba8(float* d_rgba, const unsigned char* d_layer, const unsigned char* d_mask, int width, int height,
+                                    float opacity, int blendMode, bool keepAlpha) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
 
-        for (int c = 0; c < 3; ++c) {
-            float backdrop = d_rgba[index + c];
-            float source = d_layer[index + c] / 255.0f;
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    const unsigned char* layer = d_layer + pixel * 4;
+    if (layer[3] == 0) return;
+    const float source[3] = {layer[0] / 255.0f, layer[1] / 255.0f, layer[2] / 255.0f};
+    compositePixel(d_rgba + pixel * 4, source, layer[3] / 255.0f, d_mask, pixel, x, y, opacity, blendMode, keepAlpha);
+}
 
-            // Altta görüntü yoksa karışım modu uygulanmaz, katman olduğu gibi görünür.
-            float mixed = (1.0f - backdropAlpha) * source + backdropAlpha * blendChannel(backdrop, source, blendMode);
-            float color = (sourceAlpha * mixed + backdropAlpha * (1.0f - sourceAlpha) * backdrop) / outputAlpha;
+__global__ void compositeLayerRgbaFloat(float* d_rgba, const float* d_layer, const unsigned char* d_mask, int width, int height,
+                                        float opacity, int blendMode, bool keepAlpha) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
 
-            d_rgba[index + c] = fminf(1.0f, fmaxf(0.0f, color));
-        }
-        d_rgba[index + 3] = outputAlpha;
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    const float* layer = d_layer + pixel * 4;
+    compositePixel(d_rgba + pixel * 4, layer, layer[3], d_mask, pixel, x, y, opacity, blendMode, keepAlpha);
+}
+
+__global__ void mixRgbaByMask(float* d_after, const float* d_before, const unsigned char* d_mask, int width, int height, float opacity) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    const float amount = d_mask != nullptr ? opacity * d_mask[pixel] * (1.0f / 255.0f) : opacity;
+    if (amount >= 1.0f) return;
+    float* after = d_after + pixel * 4;
+    const float* before = d_before + pixel * 4;
+    const float afterWeight = after[3] * amount;
+    const float beforeWeight = before[3] * (1.0f - amount);
+    const float alpha = afterWeight + beforeWeight;
+    for (int c = 0; c < 3; ++c) {
+        after[c] = alpha > 0.0f ? (after[c] * afterWeight + before[c] * beforeWeight) / alpha : before[c];
     }
+    after[3] = alpha;
+}
+
+__global__ void scaleAlphaByMaskFloat(float* d_rgba, const unsigned char* d_mask, int width, int height) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    d_rgba[pixel * 4 + 3] *= d_mask[pixel] * (1.0f / 255.0f);
+}
+
+__global__ void copyRgbaToRgb(const float* d_rgba, float* d_rgb, int width, int height, int rgbChannels) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    for (int c = 0; c < 3; ++c) d_rgb[pixel * rgbChannels + c] = d_rgba[pixel * 4 + c];
+}
+
+__global__ void copyRgbToRgbaKeepAlpha(const float* d_rgb, float* d_rgba, int width, int height, int rgbChannels) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    for (int c = 0; c < 3; ++c) d_rgba[pixel * 4 + c] = fminf(1.0f, fmaxf(0.0f, d_rgb[pixel * rgbChannels + c]));
+}
+
+__global__ void packRgba8(const float* d_rgba, unsigned char* d_rgba8, int width, int height) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    const size_t index = (static_cast<size_t>(y) * width + x) * 4;
+    for (int c = 0; c < 4; ++c) {
+        d_rgba8[index + c] = static_cast<unsigned char>(fminf(1.0f, fmaxf(0.0f, d_rgba[index + c])) * 255.0f + 0.5f);
+    }
+}
+
+__global__ void resizeMask8(const unsigned char* d_src, int srcWidth, int srcHeight, unsigned char* d_dst, int dstWidth, int dstHeight) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= dstWidth || y >= dstHeight) return;
+
+    const float scaleX = static_cast<float>(srcWidth) / dstWidth;
+    const float scaleY = static_cast<float>(srcHeight) / dstHeight;
+    float sum = 0.0f;
+    float weightSum = 0.0f;
+    const auto accumulate = [&](int sx, int sy, float weight) {
+        sum += d_src[static_cast<size_t>(sy) * srcWidth + sx] * weight;
+        weightSum += weight;
+    };
+    if (scaleX > 1.0f || scaleY > 1.0f) {   // resizeRgba8 ile aynı: alan ortalaması
+        const float x0 = x * scaleX, x1 = (x + 1) * scaleX;
+        const float y0 = y * scaleY, y1 = (y + 1) * scaleY;
+        const int ix1 = min(static_cast<int>(ceilf(x1)), srcWidth);
+        const int iy1 = min(static_cast<int>(ceilf(y1)), srcHeight);
+        for (int sy = static_cast<int>(floorf(y0)); sy < iy1; ++sy) {
+            const float wy = fminf(y1, sy + 1.0f) - fmaxf(y0, static_cast<float>(sy));
+            for (int sx = static_cast<int>(floorf(x0)); sx < ix1; ++sx) {
+                const float wx = fminf(x1, sx + 1.0f) - fmaxf(x0, static_cast<float>(sx));
+                if (wx > 0.0f && wy > 0.0f) accumulate(sx, sy, wx * wy);
+            }
+        }
+    } else {
+        const float fx = fminf(fmaxf((x + 0.5f) * scaleX - 0.5f, 0.0f), srcWidth - 1.0f);
+        const float fy = fminf(fmaxf((y + 0.5f) * scaleY - 0.5f, 0.0f), srcHeight - 1.0f);
+        const int sx0 = static_cast<int>(fx), sy0 = static_cast<int>(fy);
+        const int sx1 = min(sx0 + 1, srcWidth - 1), sy1 = min(sy0 + 1, srcHeight - 1);
+        const float tx = fx - sx0, ty = fy - sy0;
+        accumulate(sx0, sy0, (1.0f - tx) * (1.0f - ty));
+        accumulate(sx1, sy0, tx * (1.0f - ty));
+        accumulate(sx0, sy1, (1.0f - tx) * ty);
+        accumulate(sx1, sy1, tx * ty);
+    }
+    d_dst[static_cast<size_t>(y) * dstWidth + x] =
+        weightSum > 0.0f ? static_cast<unsigned char>(fminf(sum / weightSum, 255.0f) + 0.5f) : 0;
+}
+
+__global__ void invertMask8(unsigned char* d_mask, int width, int height) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    unsigned char& value = d_mask[static_cast<size_t>(y) * width + x];
+    value = 255 - value;
+}
+
+__global__ void tintByMask(float* d_rgba, const unsigned char* d_mask, int width, int height, float strength) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    const size_t pixel = static_cast<size_t>(y) * width + x;
+    const float amount = (1.0f - d_mask[pixel] * (1.0f / 255.0f)) * strength;
+    if (amount <= 0.0f) return;
+    float* out = d_rgba + pixel * 4;
+    const float alpha = out[3];
+    const float total = amount + alpha * (1.0f - amount);
+    const float red[3] = {0.95f, 0.12f, 0.15f};
+    for (int c = 0; c < 3; ++c) out[c] = (red[c] * amount + out[c] * alpha * (1.0f - amount)) / total;
+    out[3] = total;
 }
 
 __global__ void convertRgbToRgba8(const float* d_rgb, unsigned char* d_rgba8, int width, int height, int rgbChannels) {

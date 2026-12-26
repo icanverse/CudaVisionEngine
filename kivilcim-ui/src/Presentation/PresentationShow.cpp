@@ -63,6 +63,7 @@ bool pressed(ImGuiKey key) {
 } // namespace
 
 void PresentationShow::start(Kdata::WorkspaceStateData& state, GLFWwindow* workspaceWindow, int fromIndex) {
+    state.layers.maskEditing = false;   // maske örtüsü gösterimde görünmez
     Kdata::PagesData& pages = state.pages;
     if (pages.pages.empty() || workspaceWindow == nullptr) return;
     running = true;

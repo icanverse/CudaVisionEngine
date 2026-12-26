@@ -57,6 +57,23 @@ __global__ void compositeStrokeKernel(const unsigned char* base, unsigned char* 
     }
 }
 
+// Maske vuruşu: tek kanal, hedef değere kapsama · opaklık kadar yaklaşır.
+__global__ void compositeMaskStrokeKernel(const unsigned char* base, unsigned char* target,
+                                          const unsigned char* coverage, const unsigned char* mask,
+                                          int width, int height,
+                                          int regionLeft, int regionTop, int regionWidth, int regionHeight,
+                                          float value, float opacity) {
+    const int localX = blockIdx.x * blockDim.x + threadIdx.x;
+    const int localY = blockIdx.y * blockDim.y + threadIdx.y;
+    if (localX >= regionWidth || localY >= regionHeight) return;
+
+    const size_t index = (regionLeft + localX) + static_cast<size_t>(height - 1 - (regionTop + localY)) * width;
+    float amount = coverage[index] * (1.0f / 255.0f) * opacity;
+    if (mask != nullptr) amount *= mask[index] * (1.0f / 255.0f);
+    if (amount <= 0.0f) return;
+    target[index] = static_cast<unsigned char>(base[index] + (value * 255.0f - base[index]) * amount + 0.5f);
+}
+
 dim3 grid2D(int width, int height, const dim3& block) {
     return dim3((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
 }
@@ -89,7 +106,15 @@ void BrushStroke::begin(int newWidth, int newHeight, const unsigned char* baseRg
 
     dirty = {};
     hasLastPoint = false;
+    singleChannel = false;
     active = width > 0 && height > 0 && base != nullptr && target != nullptr;
+}
+
+void BrushStroke::beginMask(int newWidth, int newHeight, const unsigned char* baseMask, unsigned char* targetMask,
+                            const unsigned char* selectionMask, const BrushSettings& brushSettings) {
+    begin(newWidth, newHeight, baseMask, targetMask, selectionMask, brushSettings);
+    settings.maskValue = std::clamp(settings.maskValue, 0.0f, 1.0f);
+    singleChannel = true;
 }
 
 void BrushStroke::addPoint(const RoiPoint& point) {
@@ -128,10 +153,16 @@ void BrushStroke::stampSegment(const RoiPoint& from, const RoiPoint& to) {
     stampSegmentKernel<<<grid, block>>>(coverage.data(), width, height,
                                         region.x, region.y, region.width, region.height,
                                         from.x, from.y, to.x, to.y, settings.radius, settings.hardness);
-    compositeStrokeKernel<<<grid, block>>>(base, target, coverage.data(), mask, width, height,
-                                           region.x, region.y, region.width, region.height,
-                                           settings.color[0], settings.color[1], settings.color[2],
-                                           settings.opacity, settings.erase);
+    if (singleChannel) {
+        compositeMaskStrokeKernel<<<grid, block>>>(base, target, coverage.data(), mask, width, height,
+                                                   region.x, region.y, region.width, region.height,
+                                                   settings.maskValue, settings.opacity);
+    } else {
+        compositeStrokeKernel<<<grid, block>>>(base, target, coverage.data(), mask, width, height,
+                                               region.x, region.y, region.width, region.height,
+                                               settings.color[0], settings.color[1], settings.color[2],
+                                               settings.opacity, settings.erase);
+    }
     cudaGetLastError();
 
     dirty = unite(dirty, region);

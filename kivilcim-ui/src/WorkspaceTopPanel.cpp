@@ -1,3 +1,5 @@
+#include "Layers/MaskMenu.h"
+#include "Processing/LayerStack.h"
 #include "WorkspaceTopPanel.h"
 #include "Plugins/PluginUi.h"
 #include "imgui.h"
@@ -335,8 +337,7 @@ bool WorkspaceTopPanel::render(
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD;
         }
         if (ImGui::MenuItem("Katmanı çoğalt", nullptr, false,
-                            active != nullptr && active->type != Kdata::LayerType::DEPTH &&
-                            active->type != Kdata::LayerType::MATERIAL)) {
+                            Kui::LayerStack::canDuplicate(layerData))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
         }
         if (ImGui::MenuItem("Katmanı sil", nullptr, false, activeMovable)) {
@@ -344,11 +345,23 @@ bool WorkspaceTopPanel::render(
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Yukarı taşı", nullptr, false,
-                            activeMovable && layerData.activeLayerIndex + 1 < static_cast<int>(layerData.layers.size()))) {
+                            Kui::LayerStack::canMove(layerData, +1))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_UP;
         }
-        if (ImGui::MenuItem("Aşağı taşı", nullptr, false, activeMovable && layerData.activeLayerIndex > 1)) {
+        if (ImGui::MenuItem("Aşağı taşı", nullptr, false, Kui::LayerStack::canMove(layerData, -1))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DOWN;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Grupla", "Ctrl+G", false, active != nullptr && (active->isBackground || !active->isLocked))) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
+        }
+        if (ImGui::MenuItem("Grubu çöz", "Ctrl+Shift+G", false,
+                            active != nullptr && active->type == Kdata::LayerType::GROUP && !active->isLocked)) {
+            state->tools.lastFiredAction = Kdata::InstantAction::LAYER_UNGROUP;
+        }
+        if (ImGui::BeginMenu("Maske", state->layers.activeMask() != nullptr)) {
+            Kui::MaskMenu::items(*state);
+            ImGui::EndMenu();
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Fiziksel katman oluştur...")) {

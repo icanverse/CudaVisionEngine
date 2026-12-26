@@ -1,0 +1,125 @@
+#include "Layers/MaskMenu.h"
+
+#include "Layers/ToolboxIconButton.h"
+#include "Processing/LayerAdjustments.h"
+#include "Processing/MaskOperations.h"
+#include "Theme/SircaTheme.h"
+#include "Theme/SircaWidgets.h"
+#include "imgui.h"
+
+namespace Kui {
+
+namespace {
+
+bool canApply(const Kdata::LayerData& layers, bool onAdjustment) {
+    const Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
+    return !onAdjustment && layer.type == Kdata::LayerType::PIXEL && !layer.isBackground && !layer.isLocked;
+}
+
+} // namespace
+
+void MaskMenu::items(Kdata::WorkspaceStateData& state) {
+    Kdata::LayerData& layers = state.layers;
+    Kdata::PixelMask* mask = layers.activeMask();
+    if (mask == nullptr) return;
+    const bool onAdjustment = LayerAdjustments::findActive(layers) != nullptr;
+    const bool editable = !layers.layers[layers.activeLayerIndex].isLocked;
+    const bool selected = state.selection.hasSelection();
+    const auto request = [&](const char* label, Kdata::MaskRequest value, bool enabled) {
+        if (!ImGui::MenuItem(label, nullptr, false, enabled)) return;
+        if (!mask->exists()) MaskOperations::beginEditing(state);   // eklenen maske hemen boyanabilir
+        layers.maskRequest = value;
+    };
+
+    if (!mask->exists()) {
+        const bool shapes = onAdjustment && LayerAdjustments::findActive(layers)->hasMask();
+        if (shapes) {
+            request("Seçim maskesini boyanabilir yap", Kdata::MaskRequest::ADD, editable);
+            return;
+        }
+        request(selected ? "Maske ekle (seçileni göster)" : "Maske ekle (hepsini göster)", Kdata::MaskRequest::ADD, editable);
+        request(selected ? "Maske ekle (seçileni gizle)" : "Maske ekle (hepsini gizle)", Kdata::MaskRequest::ADD_HIDDEN, editable);
+        return;
+    }
+    if (ImGui::MenuItem("Maskeyi fırçayla düzenle", nullptr, MaskOperations::editing(layers), editable)) {
+        if (layers.maskEditing) layers.maskEditing = false;
+        else MaskOperations::beginEditing(state);
+    }
+    if (ImGui::MenuItem("Maske açık", nullptr, mask->enabled)) mask->enabled = !mask->enabled;
+    request("Maskeyi ters çevir", Kdata::MaskRequest::INVERT, editable);
+    request("Maskeyi seçimden kur", Kdata::MaskRequest::FROM_SELECTION, editable && selected);
+    if (canApply(layers, onAdjustment)) request("Maskeyi piksellere uygula", Kdata::MaskRequest::APPLY, true);
+    request("Maskeyi sil", Kdata::MaskRequest::REMOVE, editable);
+}
+
+void MaskMenu::brushPanel(Kdata::WorkspaceStateData& state) {
+    const ThemePalette& palette = SircaTheme::palette();
+    Kdata::LayerData& layers = state.layers;
+    Kdata::PixelMask* mask = layers.activeMask();
+    if (mask == nullptr) return;
+    Kdata::ToolData& tools = state.tools;
+    const bool erasing = tools.activeCanvasTool == Kdata::CanvasTool::ERASE;
+    Kdata::BrushToolContext& brush = tools.brushCtx;
+
+    const Kdata::LayerAdjustment* adjustment = LayerAdjustments::findActive(layers);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
+    ImGui::TextWrapped("%s · %s", layers.layers[layers.activeLayerIndex].name.c_str(),
+                       adjustment != nullptr ? "ayarın maskesi" : "katman maskesi");
+    ImGui::PopStyleColor();
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+
+    // Fırçanın yönü; silgi hep tersini yapar.
+    const bool reveal = brush.maskReveal != erasing;
+    if (ToolboxUI::toolButton("Gizle##Maske", Icon::Hidden, 22.0f, !reveal, "Gizle: boyanan yer görünmez / ayar etkisiz")) {
+        brush.maskReveal = erasing;
+    }
+    ImGui::SameLine();
+    if (ToolboxUI::toolButton("Goster##Maske", Icon::Visible, 22.0f, reveal, "Göster: boyanan yer görünür / ayar etkili")) {
+        brush.maskReveal = !erasing;
+    }
+    ImGui::SameLine(0.0f, 14.0f);
+    if (ToolboxUI::toolButton("Firca##Maske", Icon::Brush, 22.0f, !erasing, "Fırça")) tools.activeCanvasTool = Kdata::CanvasTool::BRUSH;
+    ImGui::SameLine();
+    if (ToolboxUI::toolButton("Silgi##Maske", Icon::Erase, 22.0f, erasing, "Silgi: fırçanın tersini yapar")) {
+        tools.activeCanvasTool = Kdata::CanvasTool::ERASE;
+    }
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+
+    SircaWidgets::SliderOptions size;
+    size.logarithmic = true;
+    size.resetValue = 15.0f;
+    SircaWidgets::propertySlider("Boyut", "##MaskeBoyut", erasing ? &tools.eraseCtx.radius : &brush.radius, 1.0f, 300.0f, "%.0f px", size);
+    SircaWidgets::SliderOptions half;
+    half.resetValue = 50.0f;
+    SircaWidgets::SliderOptions full;
+    full.resetValue = 100.0f;
+    if (!erasing) {
+        float hardness = brush.hardness * 100.0f;
+        if (SircaWidgets::propertySlider("Sertlik", "##MaskeSertlik", &hardness, 0.0f, 100.0f, "%.0f%%", half)) brush.hardness = hardness / 100.0f;
+    }
+    float& strength = erasing ? tools.eraseCtx.opacity : brush.maskOpacity;
+    float percent = strength * 100.0f;
+    if (SircaWidgets::propertySlider("Güç", "##MaskeGuc", &percent, 0.0f, 100.0f, "%.0f%%", full)) strength = percent / 100.0f;
+
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    ImGui::Checkbox("Gizlenen yeri kırmızı göster", &layers.maskOverlay);
+    ImGui::Checkbox("Maske açık", &mask->enabled);
+
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    if (ImGui::Button("Ters çevir##Maske")) layers.maskRequest = Kdata::MaskRequest::INVERT;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!state.selection.hasSelection());
+    if (ImGui::Button("Seçimden kur##Maske")) layers.maskRequest = Kdata::MaskRequest::FROM_SELECTION;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
+    if (ImGui::Button("Maskeyi sil##Maske")) layers.maskRequest = Kdata::MaskRequest::REMOVE;
+    ImGui::PopStyleColor();
+    if (canApply(layers, adjustment != nullptr)) {
+        if (ImGui::Button("Piksellere uygula##Maske")) layers.maskRequest = Kdata::MaskRequest::APPLY;
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Düzenlemeyi bitir##Maske")) layers.maskEditing = false;
+}
+
+} // namespace Kui

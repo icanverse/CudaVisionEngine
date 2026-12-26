@@ -1,5 +1,7 @@
 #include "Processing/WorkspaceHistory.h"
 
+#include "Data/LayerTree.h"
+
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -29,14 +31,15 @@ bool sameLayers(const Kdata::LayerData& a, const Kdata::LayerData& b) {
             x.isVisible != y.isVisible || x.isLocked != y.isLocked || x.opacity != y.opacity ||
             x.isBackground != y.isBackground || x.adjustments.size() != y.adjustments.size() ||
             !x.text.sameContent(y.text) || x.lighting != y.lighting || x.lightDepthLayerId != y.lightDepthLayerId ||
-            !(x.material == y.material)) {
+            !(x.material == y.material) || x.parentId != y.parentId || x.isClipped != y.isClipped ||
+            !(x.pixelMask == y.pixelMask)) {
             return false;
         }
         for (std::size_t k = 0; k < x.adjustments.size(); ++k) {
             const Kdata::LayerAdjustment& p = x.adjustments[k];
             const Kdata::LayerAdjustment& q = y.adjustments[k];
             if (p.id != q.id || p.kind != q.kind || p.isVisible != q.isVisible || p.params != q.params ||
-                p.maskFeather != q.maskFeather || p.maskShapes != q.maskShapes) {
+                p.maskFeather != q.maskFeather || p.maskShapes != q.maskShapes || !(p.pixelMask == q.pixelMask)) {
                 return false;
             }
         }
@@ -103,16 +106,25 @@ void WorkspaceHistory::captureIfChanged(Kdata::WorkspaceStateData& state, const 
 
 void WorkspaceHistory::apply(const Step& step, Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
     const int previousActive = state.layers.activeLayerIndex;
+    const int previousId = state.layers.hasActiveLayer() ? state.layers.layers[previousActive].id : -1;
     const int previousAdjustment = state.layers.activeAdjustmentId;
 
     state.tools.adjustmentCtx = step.adjustments;
+    const bool maskEditing = state.layers.maskEditing;
+    const bool maskOverlay = state.layers.maskOverlay;
     state.layers = step.layers;
+    state.layers.maskEditing = maskEditing;      // araç durumu geri alınmaz
+    state.layers.maskOverlay = maskOverlay;
+    state.layers.maskRequest = Kdata::MaskRequest::NONE;
     state.selection.shapes = step.selection;
     state.crop = step.crop;
     layerStack.restoreContent(step.content);
 
-    // Seçim mümkünse korunur.
-    if (previousActive >= 0 && previousActive < static_cast<int>(state.layers.layers.size())) {
+    // Seçim mümkünse korunur: önce aynı katman (taşınmış olabilir), yoksa aynı sıra.
+    const int sameLayer = Kdata::LayerTree::indexOf(state.layers, previousId);
+    if (sameLayer >= 0) {
+        state.layers.activeLayerIndex = sameLayer;
+    } else if (previousActive >= 0 && previousActive < static_cast<int>(state.layers.layers.size())) {
         state.layers.activeLayerIndex = previousActive;
     } else {
         state.layers.activeLayerIndex = std::max(0, static_cast<int>(state.layers.layers.size()) - 1);
@@ -125,7 +137,8 @@ void WorkspaceHistory::apply(const Step& step, Kdata::WorkspaceStateData& state,
         for (const Kdata::LayerAdjustment& adjustment : state.layers.layers[state.layers.activeLayerIndex].adjustments) {
             if (adjustment.id == previousAdjustment) {
                 state.layers.activeAdjustmentId = adjustment.id;
-                state.tools.activeAdjustment = adjustment.kind;
+                // Maskesi boyanmaya devam ediyorsa Özellikler maske fırçasında kalır.
+                if (!maskEditing || !adjustment.pixelMask.exists()) state.tools.activeAdjustment = adjustment.kind;
             }
         }
     }
@@ -187,14 +200,19 @@ std::size_t WorkspaceHistory::memoryBudget() {
 void WorkspaceHistory::enforceMemoryBudget(const LayerStack& layerStack) {
     // Katmanın şu anki tamponları zaten bellekte; geçmişin ek yükü yalnızca başka tamponlardır.
     std::unordered_set<const void*> live;
-    for (const auto& [id, buffer] : layerStack.captureContent().pixels) live.insert(buffer.get());
+    const LayerStack::ContentSnapshot content = layerStack.captureContent();
+    for (const auto* buffers : {&content.pixels, &content.masks}) {
+        for (const auto& [id, buffer] : *buffers) live.insert(buffer.get());
+    }
 
     const auto historyBytes = [&] {
         std::unordered_set<const void*> seen;
         std::size_t bytes = 0;
         for (const Step& step : steps) {
-            for (const auto& [id, buffer] : step.content.pixels) {
-                if (buffer && !live.count(buffer.get()) && seen.insert(buffer.get()).second) bytes += buffer->size();
+            for (const auto* buffers : {&step.content.pixels, &step.content.masks}) {
+                for (const auto& [id, buffer] : *buffers) {
+                    if (buffer && !live.count(buffer.get()) && seen.insert(buffer.get()).second) bytes += buffer->size();
+                }
             }
         }
         return bytes;
