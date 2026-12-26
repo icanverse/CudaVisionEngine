@@ -1,7 +1,9 @@
 #ifndef KIVILCIM_UTILITY_TEXT_TEXTSTYLE_H
 #define KIVILCIM_UTILITY_TEXT_TEXTSTYLE_H
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace Kutil {
 
@@ -35,12 +37,22 @@ namespace Kutil {
         bool operator==(const TextStyle&) const = default;
     };
 
+    // Yerleşmiş satır. İmleç yerleri satırın her harfinin önü ve son harfin ardıdır (en az bir tane); sarılan satırın
+    // sonunda çizilmeyen boşluklar da yer tutar, böylece metindeki her harf sınırının bir yeri olur.
+    struct TextLine {
+        float top = 0.0f;
+        float height = 0.0f;                // satırın doğal yüksekliği (satır aralığı çarpanı girmez)
+        std::vector<float> carets;          // yatay konum (tampon pikseli)
+        std::vector<std::size_t> offsets;   // aynı yerlerin UTF-8 metindeki bayt konumu
+    };
+
     // Metnin tampondaki yerleşimi (tampon pikseli, sol üst köşe, y aşağı).
     struct TextLayout {
         float left = 0.0f;
         float top = 0.0f;
         float width = 0.0f;
         float height = 0.0f;
+        std::vector<TextLine> lines;
     };
 
 } // namespace Kutil

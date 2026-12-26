@@ -18,6 +18,7 @@
 #include "Workspace.h"
 #include "PreferencesPanel.h"
 #include "Processing/AdjustmentPipeline.h"
+#include "Processing/DetailPreview.h"
 #include "Processing/LayerStack.h"
 #include "Processing/SelectionPipeline.h"
 #include "Processing/PaintPipeline.h"
@@ -115,6 +116,7 @@ private:
     void releasePageContent();
     void loadActivePage(const Kui::PageSnapshot* snapshot);
     void leaveActivePage();
+    void dropUnwrittenText();    // düzenlenen metin boşsa ya da hâlâ örnekse katmanı kaldırır
     void switchPage(int index);
     void handlePageRequest();
     void handleDocumentRequest();   // üst bardaki belge sekmeleri ve aktarma
@@ -152,9 +154,11 @@ private:
     // Calisma alanindaki gorselin proxy'si ve tahribatsiz ayar hatti.
     // Proje acilinca yuklenir, calisma alani kapaninca serbest birakilir.
     Kui::AdjustmentPipeline adjustmentPipeline;
+    Kui::DetailPreview detailPreview;              // yakınlaşınca keskin görünüm
     // Önizlemenin çevrildiği ekran profili: çalışma alanı penceresinin bulunduğu monitörünki.
     std::uintptr_t displayMonitor = 0;
     void updateDisplayProfile();
+    void applyDisplayProfile(const Krender::ColorProfile* profile);
 
     // Katmanların GPU içeriği ve yapısal işlemleri; Fiziksel Katman editörü.
     Kui::LayerStack layerStack;

@@ -162,13 +162,13 @@ CudaVisionEngine/
 │   │   │   w_NotchPanel.h                   # Başlangıç ekranı panelleri ve çentik (w_ = window)
 │   │   ├── Workspace.h, WorkspaceTopPanel.h, CanvasPanel.h   # Düzenleme (çalışma alanı) modu
 │   │   ├── PreferencesPanel.h
-│   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h
+│   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h, FontPreviews.h (font listesi önizlemesi)
 │   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman), LightingEditor.h, NodeGraphEditor.h (Materyal grafiği);
 │   │   │                       # tuval araçları: SelectionTool, CropTool,
-│   │   │                       # TextTool, MagneticLassoTool, TransformTool (tutamaklar), TransformEdit (ortak düzenleme işlemleri)
+│   │   │                       # TextTool, TextCursor (imleç / seçim, çizimsiz), MagneticLassoTool, TransformTool (tutamaklar), TransformEdit (ortak düzenleme işlemleri)
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
 │   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, LibraryLoader.h (arka planda kütüphane), ProjectStore.h (çalışma alanı kaydı)
-│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h, WorkspaceHistory.h,
+│   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), DetailPreview.h (yakınlaşınca keskin görünüm), LayerStack.h, WorkspaceHistory.h,
 │   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
 │   │   │                       # TransformPipeline.h (içerik kutusu, piksellere işleme),
 │   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h (metin katmanı; çizici Kutil'de),
@@ -517,8 +517,14 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   piksellerde kararsız S/H değerlerini renkli gürültüye çevirir; HSV yalnızca
   ton ve doygunluk gibi renk işlemleri için kullanılır.
 - Tuval `ProjectData::proxyID` dokusunu, yoksa kütüphane dokusunu gösterir.
-  Tam çözünürlük ekrana yüklenmez; dışa aktarma ve "uygula" adımı aynı zinciri
-  tam çözünürlükte çalıştıracaktır.
+  Dışa aktarma aynı zinciri tam çözünürlükte çalıştırır.
+- **Yakınlaşınca keskin görünüm** (`Kui::DetailPreview`): proxy ekranda 1,2 kattan çok
+  büyütülüyorsa ve 0,35 sn bir şey değişmediyse belge ikinci bir `AdjustmentPipeline` ile
+  uzun kenarı ≤ 4096 px üretilir (görsel arka planda okunur) ve tuvalde onun dokusu çizilir
+  (`ViewportData::detailTexture`). Değişiklikte proxy geri gelir; uzaklaşınca 20 sn sonra
+  boşaltılır; VRAM yetmezse proxy ile sürülür. Araçlar her zaman proxy'yi okur.
+- Tuval ve sayfa geçişi dokuları (`CudaDynamicTexture`, `minified`) her güncellemede mipmap
+  üretir: küçültülen görüntüde yazı ve ince çizgi kenarı kırılmaz.
 
 ### Renk araçları (seviyeler, eğriler, HSL, LUT)
 
@@ -741,8 +747,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   katmana bütün olarak kopyalanır. Piksel hali `Kui::TextPipeline` tarafından
   içerik değişince CPU'da rasterleştirilir (`Kutil::TextRasterizer`; utility'de
   olduğu için betik ve başsız motor da kullanır; stb_truetype'ın modüle ait kopyası): dolgu kapsaması → kontur (Öklid uzaklık dönüşümüyle
-  genişletme) → gölge (kaydırma + üç kutu bulanıklığı), alttan üste birleştirilir.
-  Ailenin kalın / italik yüzü yoksa kalınlaştırma / eğme ile üretilir. Sonuç
+  genişletme, alt piksel kenar) → gölge (kaydırma + üç kutu bulanıklığı), alttan üste birleştirilir.
+  Ailenin kalın / italik yüzü yoksa kalınlaştırma ile, italik harfin dış hattı eğilerek üretilir. Sonuç
   `LayerStack::replacePixels` ile yeni tampona yüklenir.
 - `Kutil::FontCatalog` fontları ilk kullanımda tarar (gömülü Inter başta; Windows'ta
   %WINDIR%\Fonts ve kullanıcı fontları, diğerlerinde /usr/share/fonts vb.).
@@ -758,15 +764,22 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 - Nokta ve kutu metni: `TextContent::boxWidth` 0 ise nokta metnidir (x hizalamaya
   göre çapa); > 0 ise kutu metnidir (x sol kenar, satırlar sözcük sözcük sarılır,
   sığmayan sözcük harften bölünür, hizalama kutu içindedir). Kayıt: `L_TEXT_BOX`.
-- Metin aracı: boş yerde imleçte yazının boyunda önizleme çizgisi görünür;
-  tıklama nokta metni, sürükleme kutu metni açar (`LAYER_ADD_TEXT`,
-  `TextEditData::pendingBoxWidth`). Metne tıklama düzenler, sürükleme taşır.
-  Düzenlenen metnin tutamakları: sol / sağ kenar kutu genişliği (nokta metni
-  kutuya dönüşür), köşeler yazı boyutunu karşı köşe sabit kalacak şekilde
-  orantılı ölçekler. Esc / "Bitti" bitirir; düzenlerken boş yere tıklama bitirip
-  orada yeni metin açar; boş metin katmanı silinir. Metin Bar ve Özellikler
-  düzenlenen katmana uygulanır. Kayıt: `L_TEXT`, `L_TEXT_STYLE`, `L_TEXT_FONT`
-  ve `L_TEXT_CONTENT` (kaçışlı).
+- Metin aracı: metin tuvalde, yerinde yazılır. Tıklama nokta metni, sürükleme kutu metni açar
+  (`LAYER_ADD_TEXT`, `TextEditData::pendingBoxWidth`); "Metin yazın" örneği seçili gelir, ilk
+  harf yerine geçer. Yeni yazının boyutu kısa kenarın 1/14'üdür. Metnin içi imleç ve seçim, dış
+  kenarı taşımadır. Tutamaklar: sol / sağ kenar kutu genişliği, köşeler yazı boyutu (karşı köşe
+  sabit). Esc, Ctrl+Enter ya da boş yere tıklama yalnızca bitirir. Gezinme araçlarıyla
+  metne çift tıklama da düzenlemeyi açar; bitince o araca dönülür.
+- İmleç ve seçim `Kui::TextCursor`'dadır (bayt konumu, UTF-8 sınırları); satır ve harf yerleri
+  `Kutil::TextLayout::lines`'tan gelir, ekrana dönüşüm zinciriyle taşınır. Yazarken
+  `PlatformImeData.WantTextInput` ile kısayollar kapanır. Aralıksız yazma (0,7 sn) tek geri alma
+  adımıdır (`TextEditData::historyHoldFrame`).
+- Yazılmamış örnek (`TextEditData::isSample`) ve boş metin katmanı bitince silinir; kaydetme, dışa
+  aktarma, sayfa değiştirme ve gösterimden önce `MainUI::dropUnwrittenText` kaldırır.
+- Metnin yanındaki küçük çubuk (`QuickTextToolbox::renderCompact`) font, boyut, renk, kalın /
+  italik ve hizalamayı taşır; aralık, dış çizgi ve gölge Metin Bar'dadır. Font listesinde aile adları
+  kendi yazı tipiyle çizilir (`Kui::FontPreviews`: görünen satırlar, karede en çok ~6 ms).
+  Kayıt: `L_TEXT`, `L_TEXT_STYLE`, `L_TEXT_FONT` ve `L_TEXT_CONTENT` (kaçışlı).
 
 ### Pano ve taşıma
 

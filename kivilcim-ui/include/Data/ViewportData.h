@@ -12,6 +12,10 @@ namespace Kdata {
         bool mirrorHorizontal = false;
         bool mirrorVertical = false;
         
+        // Her karede yeniden hesaplanır, kaydedilmez.
+        float screenScale = 1.0f;       // bir proje pikselinin ekrandaki boyutu (gerçek piksel)
+        unsigned int detailTexture = 0; // yakınlaşınca önizlemenin yerine çizilen keskin doku (0: yok)
+
         bool showGrid = false;          // Izgara görünürlüğü
         bool showRulers = true;         // Cetvel görünürlüğü
         bool showGuideLines = false;    // Kılavuz çizgileri

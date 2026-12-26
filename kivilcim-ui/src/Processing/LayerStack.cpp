@@ -77,7 +77,9 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeli
             content.x = state.textEdit.pendingX;
             content.y = state.textEdit.pendingY;
             content.boxWidth = state.textEdit.pendingBoxWidth;
+            content.text = std::move(state.textEdit.pendingText);
             state.textEdit.pendingBoxWidth = 0.0f;
+            state.textEdit.pendingText.clear();
             content.style = context.style;
             const int id = addTextLayer(layers, content);
             if (id >= 0) {
@@ -88,7 +90,7 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeli
                 layers.layers[index].text.x = anchor.x;
                 layers.layers[index].text.y = anchor.y;
                 state.textEdit.layerId = id;
-                state.textEdit.focusRequested = true;
+                state.textEdit.created = true;
                 state.layers.activeAdjustmentId = -1;
                 state.tools.activeAdjustment.clear();
             }

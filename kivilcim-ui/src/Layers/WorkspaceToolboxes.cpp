@@ -28,7 +28,7 @@ void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayW
     const float bottomInset = margin + (pagesHeight > 0.0f ? pagesHeight + margin : 0.0f);
 
     // Tuval en önce çizilir; araç kutuları üstünde kalır.
-    canvasPanel.render(state, compositeTexture, displayWidth, displayHeight, leftInset, rightInset, topInset, bottomInset);
+    canvasPanel.render(state, state->viewport.detailTexture != 0 ? state->viewport.detailTexture : compositeTexture, displayWidth, displayHeight, leftInset, rightInset, topInset, bottomInset);
     if (pagesHeight > 0.0f) {
         pageStrip.renderGrid(state, ImVec2(leftInset, topInset), ImVec2(displayWidth - rightInset, displayHeight - bottomInset));
         pageStrip.render(state, leftInset, displayWidth - rightInset, displayHeight - margin);

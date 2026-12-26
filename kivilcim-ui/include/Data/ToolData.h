@@ -71,6 +71,7 @@ namespace Kdata {
 
     struct TextToolContext {
         TextStyle style;
+        int suggestedSide = 0;          // yazı boyutunun önerildiği belgenin kısa kenarı (belge değişince yeniden önerilir)
     };
 
     struct BrushToolContext {

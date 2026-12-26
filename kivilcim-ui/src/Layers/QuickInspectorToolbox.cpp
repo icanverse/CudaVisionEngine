@@ -408,7 +408,7 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             StageColumns columns(2);
             colorStage("##InsTextColor", text.color, false);
             columns.stageDone();
-            if (scaleSlider("Boyut", "##InsTextSize", &size, 6.0f, 400.0f, columns.next(), "%.0f pt", true, 24.0f)) {
+            if (scaleSlider("Boyut", "##InsTextSize", &size, 6.0f, 2000.0f, columns.next(), "%.0f pt", true, 24.0f)) {
                 text.fontSize = static_cast<int>(std::lround(size));
             }
             float letter = text.letterSpacing * 100.0f;

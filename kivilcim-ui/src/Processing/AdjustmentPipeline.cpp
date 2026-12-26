@@ -48,13 +48,10 @@ namespace {
 // görsele dönmek diskten yeniden çözmeyi (büyük JPEG'de ~0,4 sn) gerektirmesin. Yalnızca önizleme boyutu
 // tutulur (tam çözünürlük dışa aktarmada her seferinde okunur); dosya değişirse (zaman / boyut) geçersizdir.
 struct DecodedSource {
-    std::string path;
     int maxSide = 0;
     std::filesystem::file_time_type time;
     std::uintmax_t size = 0;
-    Kio::FloatImage image;
-    int sourceWidth = 0;
-    int sourceHeight = 0;
+    AdjustmentPipeline::DecodedImage decoded;
 };
 constexpr std::size_t DECODED_CACHE_ENTRIES = 8;   // 2048 px önizlemede tanesi ~33 MB
 std::vector<DecodedSource> decodedCache;   // en yeni sonda
@@ -70,48 +67,57 @@ bool fileStamp(const std::string& path, std::filesystem::file_time_type& time, s
 
 } // namespace
 
+bool AdjustmentPipeline::decode(const std::string& imagePath, int maxProxySide, DecodedImage& decoded) {
+    // Float okuma: 16 bit PNG / TIFF hassasiyet kaybı olmadan gelir (satır 0 alt kenar).
+    std::string error;
+    Kio::FloatImage& image = decoded.image;
+    if (!Kio::ImageReader::readFitted(imagePath, maxProxySide, CHANNELS, true, image, decoded.sourceWidth, decoded.sourceHeight, error)) {
+        std::cerr << "[AdjustmentPipeline] Gorsel okunamadi: " << imagePath << " (" << error << ")\n";
+        return false;
+    }
+    // Renk yönetimi: gömülü profil varsa çalışma uzayına (sRGB) çevrilir.
+    std::string colorNote;
+    Krender::ColorManagement::toWorkingSpace(image.pixels.data(), static_cast<std::size_t>(image.width) * image.height,
+                                             CHANNELS, image.iccProfile, colorNote);
+    if (!colorNote.empty()) std::cout << "[AdjustmentPipeline] Renk: " << colorNote << "\n";
+    decoded.path = imagePath;
+    return true;
+}
+
+bool AdjustmentPipeline::loadDecoded(const DecodedImage& decoded) {
+    release();
+    const Kio::FloatImage& image = decoded.image;
+    if (!uploadSource(image.pixels.data(), image.width, image.height, decoded.sourceWidth, decoded.sourceHeight)) return false;
+    sourcePath = decoded.path;
+    sourceBits = image.sourceBits;
+    sourceIcc = image.iccProfile;
+    return true;
+}
+
 bool AdjustmentPipeline::loadSource(const std::string& imagePath, int maxProxySide) {
     release();
 
-    // Float okuma: 16 bit PNG / TIFF hassasiyet kaybı olmadan gelir (satır 0 alt kenar).
-    Kio::FloatImage image;
-    int sourceWidth = 0;
-    int sourceHeight = 0;
-    const bool cacheable = maxProxySide < FULL_RESOLUTION;
+    const bool cacheable = maxProxySide <= DEFAULT_PROXY_SIDE;   // büyük boyutlar yüzlerce MB tutardı
     std::filesystem::file_time_type time;
     std::uintmax_t size = 0;
     const bool stamped = cacheable && fileStamp(imagePath, time, size);
     const auto cached = std::find_if(decodedCache.begin(), decodedCache.end(), [&](const DecodedSource& entry) {
-        return stamped && entry.path == imagePath && entry.maxSide == maxProxySide && entry.time == time && entry.size == size;
+        return stamped && entry.decoded.path == imagePath && entry.maxSide == maxProxySide && entry.time == time && entry.size == size;
     });
     if (cached != decodedCache.end()) {
-        image = cached->image;
-        sourceWidth = cached->sourceWidth;
-        sourceHeight = cached->sourceHeight;
         std::rotate(cached, cached + 1, decodedCache.end());   // en yeni sona
-    } else {
-        std::string error;
-        if (!Kio::ImageReader::readFitted(imagePath, maxProxySide, CHANNELS, true, image, sourceWidth, sourceHeight, error)) {
-            std::cerr << "[AdjustmentPipeline] Gorsel okunamadi: " << imagePath << " (" << error << ")\n";
-            return false;
-        }
-        // Renk yönetimi: gömülü profil varsa çalışma uzayına (sRGB) çevrilir.
-        std::string colorNote;
-        Krender::ColorManagement::toWorkingSpace(image.pixels.data(), static_cast<std::size_t>(image.width) * image.height,
-                                                 CHANNELS, image.iccProfile, colorNote);
-        if (!colorNote.empty()) std::cout << "[AdjustmentPipeline] Renk: " << colorNote << "\n";
-        if (stamped) {
-            decodedCache.erase(std::remove_if(decodedCache.begin(), decodedCache.end(),
-                                              [&](const DecodedSource& entry) { return entry.path == imagePath && entry.maxSide == maxProxySide; }),
-                               decodedCache.end());
-            if (decodedCache.size() >= DECODED_CACHE_ENTRIES) decodedCache.erase(decodedCache.begin());
-            decodedCache.push_back(DecodedSource{imagePath, maxProxySide, time, size, image, sourceWidth, sourceHeight});
-        }
+        return loadDecoded(decodedCache.back().decoded);
     }
-    if (!uploadSource(image.pixels.data(), image.width, image.height, sourceWidth, sourceHeight)) return false;
-    sourcePath = imagePath;
-    sourceBits = image.sourceBits;
-    sourceIcc = std::move(image.iccProfile);
+
+    DecodedImage decoded;
+    if (!decode(imagePath, maxProxySide, decoded) || !loadDecoded(decoded)) return false;
+    if (stamped) {
+        decodedCache.erase(std::remove_if(decodedCache.begin(), decodedCache.end(),
+                                          [&](const DecodedSource& entry) { return entry.decoded.path == imagePath && entry.maxSide == maxProxySide; }),
+                           decodedCache.end());
+        if (decodedCache.size() >= DECODED_CACHE_ENTRIES) decodedCache.erase(decodedCache.begin());
+        decodedCache.push_back(DecodedSource{maxProxySide, time, size, std::move(decoded)});
+    }
     return true;
 }
 
@@ -153,7 +159,7 @@ bool AdjustmentPipeline::uploadSource(const float* pixels, int width, int height
         backgroundRgb.resizeDiscard(static_cast<std::size_t>(width) * height * CHANNELS);
 
         engine = std::make_unique<EngineFactory>(width, height, CHANNELS);
-        if (!offscreen) displayTexture = std::make_unique<CudaDynamicTexture>(width, height);
+        if (!offscreen) displayTexture = std::make_unique<CudaDynamicTexture>(width, height, true);
     } catch (const std::exception& error) {
         std::cerr << "[AdjustmentPipeline] Kaynak yuklenemedi: " << error.what() << "\n";
         release();

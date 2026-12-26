@@ -447,6 +447,11 @@ void MainUI::beginWorkspaceClose() {
 
 // Çalışma alanı penceresinin (yoksa ana pencerenin) ortasındaki monitörün profili. Pencere başka
 // monitöre geçince yeniden okunur; monitör kimliği her karede ucuzca sorulur.
+void MainUI::applyDisplayProfile(const Krender::ColorProfile* profile) {
+    adjustmentPipeline.setDisplayProfile(profile);
+    detailPreview.setDisplayProfile(profile);
+}
+
 void MainUI::updateDisplayProfile() {
     GLFWwindow* window = currentMode == AppMode::WORKSPACE ? workspaceWindow() : nullptr;
     if (window == nullptr) window = windowHandle;
@@ -465,16 +470,16 @@ void MainUI::updateDisplayProfile() {
     Krender::ColorProfile displayProfile;
     std::string profileError;
     if (displayIcc.empty()) {
-        adjustmentPipeline.setDisplayProfile(nullptr);
+        applyDisplayProfile(nullptr);
         std::cout << "[Renk] Ekran profili yok, sRGB kabul edildi\n";
     } else if (!Krender::ColorProfile::parse(displayIcc, displayProfile, profileError)) {
-        adjustmentPipeline.setDisplayProfile(nullptr);
+        applyDisplayProfile(nullptr);
         std::cout << "[Renk] Ekran profili kullanılamadı (" << profileError << "): " << profilePath << "\n";
     } else if (displayProfile.isSrgbEquivalent()) {
-        adjustmentPipeline.setDisplayProfile(nullptr);
+        applyDisplayProfile(nullptr);
         std::cout << "[Renk] Ekran profili sRGB: " << profilePath << "\n";
     } else {
-        adjustmentPipeline.setDisplayProfile(&displayProfile);
+        applyDisplayProfile(&displayProfile);
         std::cout << "[Renk] Önizleme ekran profiline çevriliyor: " << displayProfile.name << " (" << profilePath << ")\n";
     }
 }
@@ -690,6 +695,7 @@ bool MainUI::writeExport(std::string& message) {
         message = "Belge hazır değil.";
         return false;
     }
+    dropUnwrittenText();
     const Kdata::ExportContext& context = appState.editors.exportCtx;
     const Kdata::PagesData& pages = appState.pages;
     const bool allPages = Kui::ExportDialog::exportsAllPages(appState);
@@ -1135,7 +1141,12 @@ void MainUI::renderPanels() {
         handleDocumentRequest();
         // Gösterim: kısayollar, sayfa geçişi, sesler. Gösterimdeyken düzenleme kısayolları kapalı.
         presentationShow.update(appState, workspaceWindow());
-        if (!presentationShow.active()) processWorkspaceInput();
+        if (!presentationShow.active()) {
+            processWorkspaceInput();
+        } else if (appState.textEdit.layerId >= 0) {
+            dropUnwrittenText();
+            appState.textEdit = Kdata::TextEditData{};
+        }
         workspaceHistory.handleAction(appState, layerStack);
         layerStack.handleAction(appState, adjustmentPipeline);
         clipboardPipeline.handleAction(appState, layerStack, adjustmentPipeline, selectionPipeline);
@@ -1156,7 +1167,12 @@ void MainUI::renderPanels() {
         const bool inspectorVisible = appState.editors.toolbars.properties && !appState.editors.script.open && !presentationShow.active();
         const bool watching = inspectorVisible && Kui::LayerAdjustments::findActive(appState.layers) != nullptr;
         adjustmentPipeline.watchAdjustment(watching ? appState.layers.activeAdjustmentId : -1);
-        adjustmentPipeline.render(appState.layers, layerStack);
+        const bool rendered = adjustmentPipeline.render(appState.layers, layerStack);
+        // Yakınlaşınca, kullanıcı durunca daha yüksek çözünürlüklü görünüm (yazarken önizleme yeter).
+        const bool busy = ImGui::IsAnyMouseDown() || presentationShow.active() ||
+                          appState.textEdit.historyHoldFrame + 1 >= ImGui::GetFrameCount();
+        appState.viewport.detailTexture = detailPreview.update(appState, adjustmentPipeline, layerStack, &lightingPipeline, &materialPipeline,
+                                                               rendered, busy, appState.viewport.screenScale, ImGui::GetTime());
         appState.colorTools.composite = inspectorVisible ? adjustmentPipeline.compositeHistogram() : nullptr;
         appState.colorTools.input = adjustmentPipeline.getAdjustmentInput();
         presentationShow.renderTransition(appState);
@@ -1206,7 +1222,9 @@ void MainUI::renderPanels() {
                                       appState.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH ||
                                       appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
                                       appState.colorTools.galleryOpen);
-        workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive());
+        // Art arda yazılan harfler tek geri alma adımıdır (metin aracı bekletir).
+        workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive() ||
+                                          appState.textEdit.historyHoldFrame == ImGui::GetFrameCount());
 
         if (appState.themeToggleRequested) {
             appState.themeToggleRequested = false;

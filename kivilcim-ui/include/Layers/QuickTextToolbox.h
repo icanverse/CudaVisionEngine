@@ -2,6 +2,7 @@
 #define KIVILCIM_UI_LAYERS_QUICKTEXTTOOLBOX_H
 
 #include "Data/WorkspaceStateData.h"
+#include "Layers/FontPreviews.h"
 #include "imgui.h"
 
 // Üst Araç Paneli - Metin Bar: font, boyut, renk, hizalama, kalın / italik /
@@ -14,8 +15,14 @@ public:
 
     void render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide);
 
+    // Tuvalde yazılan metnin yanındaki küçük çubuk: font, boyut, renk, kalın / italik, hizalama. İmlecin (ImGui)
+    // bulunduğu yere çizilir; boyutunu döndürür.
+    ImVec2 renderCompact(Kdata::TextStyle& style);
+
 private:
-    void renderFontCombo(Kdata::TextStyle& style);
+    void renderFontCombo(Kdata::TextStyle& style, float width);
+    static void renderSize(Kdata::TextStyle& style);
+    static void renderAlignment(Kdata::TextStyle& style, float iconSide);
 
     char fontFilter[64] = {};
 };

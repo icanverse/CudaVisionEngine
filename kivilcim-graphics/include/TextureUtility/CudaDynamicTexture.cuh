@@ -9,7 +9,9 @@
 
 class CudaDynamicTexture {
 public:
-    CudaDynamicTexture(int width, int height);
+    // minified: ekranda küçültülerek gösterilecek doku; her yazımdan (unmap) sonra mipmap üretilir.
+    // Yuvalı atlas dokusunda kullanılmaz: yuvalar birbirine karışır.
+    CudaDynamicTexture(int width, int height, bool minified = false);
     ~CudaDynamicTexture();
 
     // CUDA Kernel'inin içine piksel yazabilmesi için yüzeyi (Surface) açar
@@ -38,6 +40,7 @@ public:
 private:
     int width, height;
     GLuint textureID;
+    bool mipmapped = false;
 
     // CUDA-GL Etkileşim (Interop) Kaynakları
     cudaGraphicsResource_t cudaResource;

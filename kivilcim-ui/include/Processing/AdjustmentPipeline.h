@@ -5,6 +5,7 @@
 #include "Data/ColorToolData.h"
 #include "Data/LayerData.h"
 #include "Data/ToolData.h"
+#include "Import/ImageReader.h"
 #include "Mask/SelectionMask.h"
 #include "Transform/LayerResampler.h"
 
@@ -80,6 +81,17 @@ namespace Kui {
 
         AdjustmentPipeline(const AdjustmentPipeline&) = delete;
         AdjustmentPipeline& operator=(const AdjustmentPipeline&) = delete;
+
+        // Okunmuş, çalışma uzayına (sRGB) çevrilmiş ve sığdırılmış görsel.
+        struct DecodedImage {
+            std::string path;
+            Kio::FloatImage image;
+            int sourceWidth = 0;
+            int sourceHeight = 0;
+        };
+        // Yalnızca CPU'da çalışır; başka iş parçacığından çağrılabilir.
+        static bool decode(const std::string& imagePath, int maxProxySide, DecodedImage& decoded);
+        bool loadDecoded(const DecodedImage& decoded);
 
         // Görseli okuyup proxy'yi VRAM'e yükler. Önceki kaynak serbest bırakılır.
         bool loadSource(const std::string& imagePath, int maxProxySide = DEFAULT_PROXY_SIDE);

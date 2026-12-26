@@ -315,12 +315,18 @@ namespace Kivilcim {
                     if (userPrefs.enableHardwareAcceleration) {
                         ImGui::Indent(24.0f);
                         if (Kui::SircaWidgets::toggle("NVIDIA CUDA motoru", &userPrefs.enableHardwareCuda)) isChanged = true;
+                        ImGui::SameLine(0.0f, 12.0f);
+                        ImGui::AlignTextToFramePadding();
+                        hintText("Kapatma henüz mevcut değil, motor hep CUDA ile çalışır.");
                         if (Kui::SircaWidgets::toggle("OpenCL motoru", &userPrefs.enableHardwareOpenCL)) isChanged = true;
+                        ImGui::SameLine(0.0f, 12.0f);
+                        ImGui::AlignTextToFramePadding();
+                        hintText("Henüz mevcut değil.");
                         ImGui::Unindent(24.0f);
                     } else {
                         userPrefs.enableHardwareCPU = true;
                         ImGui::Indent(24.0f);
-                        hintText("Yalnızca CPU modu aktif (yavaş işlem).");
+                        hintText("CPU modu henüz mevcut değil, motor CUDA ile çalışmayı sürdürür.");
                         ImGui::Unindent(24.0f);
                     }
 

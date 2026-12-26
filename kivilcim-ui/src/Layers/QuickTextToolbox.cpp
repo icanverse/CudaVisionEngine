@@ -3,6 +3,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Text/FontCatalog.h"
 
+#include <algorithm>
 #include <cctype>
 #include <string>
 #include <vector>
@@ -11,6 +12,15 @@ namespace {
 
 constexpr float FONT_COMBO_WIDTH = 150.0f;
 constexpr float POPUP_FIELD_WIDTH = 220.0f;
+constexpr float COMPACT_ICON_SIDE = 17.0f;
+constexpr int MIN_FONT_SIZE = 4;
+constexpr int MAX_FONT_SIZE = 2000;
+
+// Bütün Metin Bar'lar aynı önizlemeleri kullanır.
+Kui::FontPreviews& fontPreviews() {
+    static Kui::FontPreviews previews;
+    return previews;
+}
 
 bool containsIgnoreCase(const std::string& text, const char* filter) {
     if (filter[0] == '\0') return true;
@@ -44,9 +54,9 @@ void popupLabel(const char* text) {
 
 } // namespace
 
-void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style) {
-    ImGui::SetNextItemWidth(FONT_COMBO_WIDTH);
-    if (!ImGui::BeginCombo("##TextFont", Kutil::FontCatalog::displayName(style.fontFamily), ImGuiComboFlags_HeightLarge)) {
+void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style, float width) {
+    ImGui::SetNextItemWidth(width);
+    if (!ImGui::BeginCombo("##TextFont", Kutil::FontCatalog::displayName(style.fontFamily), ImGuiComboFlags_HeightLargest)) {
         ImGui::SetItemTooltip("Font ailesi");
         return;
     }
@@ -56,6 +66,7 @@ void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style) {
         fontFilter[0] = '\0';
         ImGui::SetKeyboardFocusHere();
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();   // klavye gezintisi kapalı: ImGui kendisi kapatmaz
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##FontFilter", "Font ara...", fontFilter, sizeof(fontFilter));
 
@@ -68,16 +79,22 @@ void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style) {
     }
 
     const std::string& current = Kutil::FontCatalog::find(style.fontFamily).name;
-    ImGui::BeginChild("##FontList", ImVec2(260.0f, 320.0f));
+    ImGui::BeginChild("##FontList", ImVec2(300.0f, 360.0f));
+    Kui::FontPreviews& previews = fontPreviews();
+    previews.beginFrame();
+    const float rowHeight = ImGui::GetFontSize() * 1.9f;
     ImGuiListClipper clipper;
-    clipper.Begin(static_cast<int>(visible.size()));
+    clipper.Begin(static_cast<int>(visible.size()), rowHeight + ImGui::GetStyle().ItemSpacing.y);
     while (clipper.Step()) {
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
             const int index = visible[row];
             const Kutil::FontFamily& family = families[index];
             const bool selected = family.name == current;
             ImGui::PushID(index);
-            if (ImGui::Selectable(family.name.c_str(), selected)) {
+            const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+            const bool chosen = ImGui::Selectable("##Font", selected, ImGuiSelectableFlags_None, ImVec2(0.0f, rowHeight));
+            previews.draw(ImGui::GetWindowDrawList(), family, rowMin.x + 4.0f, rowMin.y + rowHeight * 0.5f, ImGui::GetColorU32(ImGuiCol_Text));
+            if (chosen) {
                 style.fontFamily = index == 0 ? std::string() : family.name;   // 0: varsayılan Inter
                 ImGui::CloseCurrentPopup();
             }
@@ -90,41 +107,14 @@ void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style) {
     ImGui::EndCombo();
 }
 
-void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide) {
-    if (!state) return;
-
-    Kdata::TextStyle& style = state->tools.textCtx.style;
-
-    ToolboxUI::beginBar("Metin Bar", position, iconSide);
-
-    // Font
-    ToolboxUI::barIcon(Icon::Text_Font, iconSide);
-    ToolboxUI::pushInlineFieldStyle(iconSide);
-    renderFontCombo(style);
-    ToolboxUI::popInlineFieldStyle();
-
-    ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
-
-    // Boyut
-    ToolboxUI::barIcon(Icon::Text_Size, iconSide);
-    ToolboxUI::pushInlineFieldStyle(iconSide);
+void QuickTextToolbox::renderSize(Kdata::TextStyle& style) {
     ImGui::SetNextItemWidth(72.0f);
-    ImGui::DragInt("##TextSize", &style.fontSize, 0.5f, 6, 400, "%d pt", ImGuiSliderFlags_AlwaysClamp);
-    ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Yazı boyutu");
+    // Büyük yazıda adım da büyür.
+    ImGui::DragInt("##TextSize", &style.fontSize, std::max(0.5f, style.fontSize * 0.01f), MIN_FONT_SIZE, MAX_FONT_SIZE, "%d pt",
+                   ImGuiSliderFlags_AlwaysClamp);
+}
 
-    ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
-
-    // Renk
-    ToolboxUI::barIcon(Icon::Text_Color, iconSide);
-    ToolboxUI::pushInlineFieldStyle(iconSide);
-    ToolboxUI::colorSwatch("##TextColor", style.color);
-    ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Yazı rengi");
-
-    ToolboxUI::barSeparator(iconSide);
-
-    // Hizalama
+void QuickTextToolbox::renderAlignment(Kdata::TextStyle& style, float iconSide) {
     struct AlignOption {
         Kdata::TextAlignment alignment;
         const char* id;
@@ -143,6 +133,76 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
             style.alignment = option.alignment;
         }
     }
+}
+
+ImVec2 QuickTextToolbox::renderCompact(Kdata::TextStyle& style) {
+    constexpr float side = COMPACT_ICON_SIDE;
+    ToolboxUI::pushFloatingPanelStyle();
+    ImGui::BeginChild("Metin Çubuğu", ImVec2(0.0f, ToolboxUI::barHeight(side)), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX,
+                      ToolboxUI::floatingPanelFlags());
+
+    ToolboxUI::pushInlineFieldStyle(side);
+    renderFontCombo(style, 130.0f);
+    ToolboxUI::popInlineFieldStyle();
+    ToolboxUI::barNext();
+    ToolboxUI::pushInlineFieldStyle(side);
+    renderSize(style);
+    ImGui::SetItemTooltip("Yazı boyutu");
+    ToolboxUI::popInlineFieldStyle();
+    ToolboxUI::barNext();
+    ToolboxUI::pushInlineFieldStyle(side);
+    ToolboxUI::colorSwatch("##TextColor", style.color);
+    ToolboxUI::popInlineFieldStyle();
+    ImGui::SetItemTooltip("Yazı rengi");
+
+    ToolboxUI::barSeparator(side);
+    if (ToolboxUI::toolButton("Kalin##Compact", Icon::Bold, side, style.isBold, "Kalın (Ctrl+B)")) style.isBold = !style.isBold;
+    ToolboxUI::barNext();
+    if (ToolboxUI::toolButton("Italik##Compact", Icon::Italic, side, style.isItalic, "İtalik (Ctrl+I)")) style.isItalic = !style.isItalic;
+    ToolboxUI::barSeparator(side);
+    renderAlignment(style, side);
+
+    const ImVec2 size = ImGui::GetWindowSize();
+    ImGui::EndChild();
+    ToolboxUI::popFloatingPanelStyle();
+    return size;
+}
+
+void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide) {
+    if (!state) return;
+
+    Kdata::TextStyle& style = state->tools.textCtx.style;
+
+    ToolboxUI::beginBar("Metin Bar", position, iconSide);
+
+    // Font
+    ToolboxUI::barIcon(Icon::Text_Font, iconSide);
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    renderFontCombo(style, FONT_COMBO_WIDTH);
+    ToolboxUI::popInlineFieldStyle();
+
+    ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
+
+    // Boyut
+    ToolboxUI::barIcon(Icon::Text_Size, iconSide);
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    renderSize(style);
+    ToolboxUI::popInlineFieldStyle();
+    ImGui::SetItemTooltip("Yazı boyutu");
+
+    ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
+
+    // Renk
+    ToolboxUI::barIcon(Icon::Text_Color, iconSide);
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    ToolboxUI::colorSwatch("##TextColor", style.color);
+    ToolboxUI::popInlineFieldStyle();
+    ImGui::SetItemTooltip("Yazı rengi");
+
+    ToolboxUI::barSeparator(iconSide);
+
+    // Hizalama
+    renderAlignment(style, iconSide);
 
     ToolboxUI::barSeparator(iconSide);
 

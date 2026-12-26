@@ -11,6 +11,7 @@
 #include "Persistence/FileDialogs.h"
 #include "Persistence/ProjectStore.h"
 #include "Presentation/PresentationTemplate.h"
+#include "Processing/LayerAdjustments.h"
 #include "TextureUtility/TextureUtility.h"
 #include "imgui.h"
 
@@ -215,6 +216,8 @@ void MainUI::applyPageToProject() {
 void MainUI::releasePageContent() {
     depthLayerEditor.close();
     layerStack.release();
+    detailPreview.release();
+    appState.viewport.detailTexture = 0;
     adjustmentPipeline.release();
     selectionPipeline.release();
     paintPipeline.cancel();
@@ -286,6 +289,19 @@ void MainUI::loadActivePage(const Kui::PageSnapshot* snapshot) {
     workspaceHistory.reset(appState, layerStack);
 }
 
+// Kaydetme, dışa aktarma ve sayfa değiştirme metin düzenlenirken de istenebilir; örnek metin belgeye girmesin.
+void MainUI::dropUnwrittenText() {
+    auto& layers = appState.layers.layers;
+    const auto edited = std::find_if(layers.begin(), layers.end(), [&](const Kdata::Layer& layer) { return layer.id == appState.textEdit.layerId; });
+    if (edited == layers.end() || edited->type != Kdata::LayerType::TEXT || !(appState.textEdit.isSample || edited->text.text.empty())) return;
+    Kui::LayerAdjustments::selectLayer(appState, static_cast<int>(edited - layers.begin()));
+    appState.textEdit = Kdata::TextEditData{};
+    const Kdata::InstantAction action = appState.tools.lastFiredAction;
+    appState.tools.lastFiredAction = Kdata::InstantAction::LAYER_DELETE;
+    layerStack.handleAction(appState, adjustmentPipeline);
+    appState.tools.lastFiredAction = action;
+}
+
 // Etkin sayfadan çıkılırken: kaydedilmemiş değişiklik RAM'e iner, küçük resim yenilenir.
 void MainUI::leaveActivePage() {
     Kdata::PagesData& pages = appState.pages;
@@ -293,6 +309,7 @@ void MainUI::leaveActivePage() {
     Kdata::PageData& page = pages.pages[pages.activeIndex];
     page.viewport = appState.viewport;
     if (!adjustmentPipeline.isReady()) return;
+    dropUnwrittenText();
 
     if (workspaceHistory.isDirty()) {
         auto snapshot = std::make_shared<Kui::PageSnapshot>();
@@ -504,6 +521,7 @@ void MainUI::duplicatePage(int index) {
 
     auto snapshot = std::make_shared<Kui::PageSnapshot>();
     if (index == pages.activeIndex) {
+        dropUnwrittenText();
         Kui::ProjectStore::capture(appState, layerStack, *snapshot);
     } else if (const auto memory = pageMemory.find(source.id); memory != pageMemory.end()) {
         *snapshot = *memory->second;
@@ -605,6 +623,7 @@ bool MainUI::workspaceDirty() const {
 bool MainUI::savePages(const Kdata::ProjectData& target, bool everything) {
     Kdata::PagesData& pages = appState.pages;
     bool success = true;
+    dropUnwrittenText();
 
     // Etkin sayfa GPU'dan.
     Kdata::WorkspaceStateData& state = appState;

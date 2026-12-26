@@ -45,7 +45,7 @@ const char* toolHint(Kdata::CanvasTool tool) {
     if (isPaintTool(tool)) return "Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır";
     if (tool == Kdata::CanvasTool::MOVE) return "Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır";
     if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return "Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç";
-    if (tool == Kdata::CanvasTool::TEXT) return "Tıkla: yeni metin  ·  Metne tıkla: düzenle  ·  Sürükle: taşı";
+    if (tool == Kdata::CanvasTool::TEXT) return "Tıkla: yeni metin  ·  Sürükle: kutu  ·  Metne tıkla: düzenle  ·  Kenarından tut: taşı  ·  Esc: bitir";
     return "Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla";
 }
 
@@ -191,7 +191,9 @@ void CanvasPanel::render(
             state->viewport.cameraPosX += io.MouseDelta.x;
             state->viewport.cameraPosY += io.MouseDelta.y;
         }
-        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        // Çift tık: metnin üstündeyse onu düzenler, değilse görünümü sıfırlar.
+        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+            !textTool.openAtMouse(*state, makeTransform(state, fitMin, fitSize, false))) {
             state->viewport.zoomLevel = 1.0f;
             state->viewport.cameraPosX = 0.0f;
             state->viewport.cameraPosY = 0.0f;
@@ -223,6 +225,8 @@ void CanvasPanel::render(
         magneticTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::SELECT_MAGNETIC && activated);
     }
 
+    state->viewport.screenScale = makeTransform(state, fitMin, fitSize, false).pixelScale() * ImGui::GetWindowViewport()->FramebufferScale.x;
+
     // ------------------------------------------------ çizim
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(contentMin, contentMax, true);
@@ -253,9 +257,9 @@ void CanvasPanel::render(
     // Bilgi (boyut, araç ipucu) alttaki sayfa panelinin barında (PageStrip).
     drawList->PopClipRect();
 
-    // Metin yazı alanı bir ImGui öğesidir; tuvalin üstünde, düzenlenen metnin yanında açılır.
+    // Düzenlenen metnin küçük araç çubuğu ImGui öğeleridir; tuvalin üstünde, serbest alanın içinde durur.
     if (hasImage) {
-        textTool.drawEditor(*state, makeTransform(state, fitMin, fitSize, false), contentMin, contentMax);
+        textTool.drawToolbar(*state, makeTransform(state, fitMin, fitSize, false), fitMin, fitMax);
     }
 }
 

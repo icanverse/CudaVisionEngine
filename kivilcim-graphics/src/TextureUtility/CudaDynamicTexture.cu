@@ -43,9 +43,32 @@ __global__ void copyInterleavedFloatToSurface(
     surf2Dwrite(pixel, surface, x * static_cast<int>(sizeof(float4)), y);
 }
 
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+#ifndef GL_TEXTURE_LOD_BIAS
+#define GL_TEXTURE_LOD_BIAS 0x8501
+#endif
+
+// gl.h 1.1 seviyesindedir; işlev sürücüden alınır (yoksa doku ara boyutsuz kalır).
+void generateMipmap() {
+#ifdef _WIN32
+    using GenerateMipmap = void(__stdcall*)(GLenum);
+#else
+    using GenerateMipmap = void (*)(GLenum);
+#endif
+    static const auto function = reinterpret_cast<GenerateMipmap>(glfwGetProcAddress("glGenerateMipmap"));
+    if (function != nullptr) function(GL_TEXTURE_2D);
+}
+
+bool canGenerateMipmap() {
+    static const bool available = glfwGetCurrentContext() != nullptr && glfwGetProcAddress("glGenerateMipmap") != nullptr;
+    return available;
+}
+
 } // namespace
 
-CudaDynamicTexture::CudaDynamicTexture(int w, int h)
+CudaDynamicTexture::CudaDynamicTexture(int w, int h, bool minified)
     : width(w),
       height(h),
       textureID(0),
@@ -56,11 +79,20 @@ CudaDynamicTexture::CudaDynamicTexture(int w, int h)
     glBindTexture(GL_TEXTURE_2D, textureID);
 
     // Dokunun filtreleme ayarları (Lineer = Pürüzsüz)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    // Küçültülürken ara boyutlar kullanılır: yoksa iki kattan çok küçülen ince çizgi ve yazı kenarları kırılır.
+    // Eksi sapma ara boyutların yumuşatmasını dengeler.
+    mipmapped = minified && canGenerateMipmap();
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (mipmapped) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);   // küçük boyutlarda karşı kenar karışmasın
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -0.5f);
+    }
 
     // CUDA'nın üzerine yazabilmesi için boş VRAM ayır (RGBA32F kullanıyoruz ki renk hesaplamaları hassas olsun)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+    if (mipmapped) generateMipmap();   // boyutlar CUDA'ya kaydedilmeden ayrılır
     glBindTexture(GL_TEXTURE_2D, 0);
 
     // 2. Bu OpenGL dokusunu CUDA'ya "Yazılabilir Kaynak" olarak kaydet
@@ -135,6 +167,11 @@ void CudaDynamicTexture::unmap() {
     // İşimiz bitti, ImGui'nin okuması için kaynağı serbest bırak
     if (cudaResource != nullptr) {
         cudaGraphicsUnmapResources(1, &cudaResource, 0);
+    }
+    if (mipmapped) {
+        glBindTexture(GL_TEXTURE_2D, textureID);
+        generateMipmap();
+        glBindTexture(GL_TEXTURE_2D, 0);
     }
 }
 

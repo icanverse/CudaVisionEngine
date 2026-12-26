@@ -34,6 +34,13 @@ namespace Kutil {
                     int width, int height, float projectToBuffer,
                     std::vector<unsigned char>& rgba, TextLayout& layout);
 
+        // Yalnızca yerleşim (çizim yok): kutu, satırlar ve imleç yerleri. Font yüklenemezse false.
+        bool measure(const std::string& text, float x, float y, float boxWidth, const TextStyle& style,
+                     int width, int height, float projectToBuffer, TextLayout& layout);
+
+        // Biçimin yüzü metnin bütün harflerini içeriyor mu (boşluk sayılmaz)?
+        bool covers(const std::string& text, const TextStyle& style);
+
     private:
         struct Impl;
         std::unique_ptr<Impl> impl;

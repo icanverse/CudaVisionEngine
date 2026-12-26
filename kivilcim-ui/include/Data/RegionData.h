@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "Mask/SelectionShape.h"
@@ -102,7 +103,10 @@ namespace Kdata {
         float pendingX = 0.0f;
         float pendingY = 0.0f;
         float pendingBoxWidth = 0.0f;   // > 0: sürüklenerek çizilen kutu metni
-        bool focusRequested = false;    // düzenleyici açılırken klavye odağı
+        std::string pendingText;        // yeni katmanın örnek metni
+        bool created = false;           // katman bu istekle eklendi: metin aracı onu düzenlemeye alır
+        bool isSample = false;          // düzenlenen katmanda hâlâ örnek metin var: kaydedilmez, dışa aktarılmaz
+        int historyHoldFrame = -1;      // bu karede geri alma adımı alınmaz (yazma sürüyor)
     };
 
     // Tahribatsız kırpma: görüntünün görünen ve dışa aktarılacak bölgesi

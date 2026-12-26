@@ -3,10 +3,13 @@
 #include "Data/LayerTree.h"
 #include "Processing/LayerAdjustments.h"
 #include "Theme/SircaTheme.h"
+#include "imgui_internal.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <initializer_list>
 
 namespace Kui {
 
@@ -14,8 +17,42 @@ namespace {
 
 constexpr float DRAG_THRESHOLD_PIXELS = 3.0f;
 constexpr float HANDLE_HIT_RADIUS = 9.0f;
-constexpr float EDITOR_WIDTH = 300.0f;
-constexpr float EDITOR_HEIGHT = 96.0f;
+constexpr float HANDLE_INNER_RADIUS = 5.0f;     // yazının üstünde: satır başına ve sonuna da tıklanabilsin
+constexpr float BORDER_GRAB = 11.0f;            // kutunun dışında, taşımak için tutulan şerit
+constexpr float TOOLBAR_GAP = 16.0f;            // araç çubuğu ile kutu arası (tutamaklar sığsın)
+constexpr double TYPING_PAUSE = 0.7;            // bu kadar durulunca geri alma adımı kapanır
+constexpr double BLINK_PERIOD = 1.06;
+constexpr std::size_t MAX_TEXT_BYTES = 16384;
+constexpr const char* SAMPLE_TEXT = "Metin yazın";
+
+// Yeni metnin boyutu görüntüye göre: kısa kenarın on dörtte biri (1080 pikselde 77).
+int suggestedSize(int shortSide) {
+    return std::clamp(static_cast<int>(std::lround(shortSide / 14.0)), 12, 600);
+}
+
+// Panodan gelen metin: satır sonu yalnızca \n, sekme boşluk, diğer denetim karakterleri atılır.
+std::string cleaned(const char* text) {
+    std::string result;
+    for (const char* c = text; c != nullptr && *c != '\0'; ++c) {
+        const unsigned char byte = static_cast<unsigned char>(*c);
+        if (byte == '\t') result += "    ";
+        else if (byte == '\n' || byte >= 0x20) result += *c;
+    }
+    return result;
+}
+
+float distanceToSegment(const ImVec2& p, const Kutil::RoiPoint& a, const Kutil::RoiPoint& b) {
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float length = dx * dx + dy * dy;
+    const float t = length > 0.0f ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0.0f, 1.0f) : 0.0f;
+    return std::hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}
+
+bool insideBounds(const Kdata::TextContent& text, const Kutil::RoiPoint& point) {
+    return point.x >= text.boundsX && point.x <= text.boundsX + text.boundsWidth &&
+           point.y >= text.boundsY && point.y <= text.boundsY + text.boundsHeight;
+}
 
 // Metin katmanının dönüşümü: kutular ve sürükleme katmanın kendi uzayındadır, ekrana bu zincirle taşınır.
 Kutil::TransformChain chainOf(const Kdata::WorkspaceStateData& state, int layerId) {
@@ -57,32 +94,36 @@ int TextTool::hitTest(const Kdata::WorkspaceStateData& state, const Kutil::RoiPo
     const auto& layers = state.layers.layers;
     for (int i = static_cast<int>(layers.size()) - 1; i >= 0; --i) {   // en üstteki önce
         const Kdata::Layer& layer = layers[i];
-        if (layer.type != Kdata::LayerType::TEXT || !layer.isVisible || layer.isLocked) continue;
-        const Kdata::TextContent& text = layer.text;
-        const Kutil::RoiPoint point = chainOf(state, layer.id).unmap(canvasPoint);
-        if (point.x >= text.boundsX && point.x <= text.boundsX + text.boundsWidth &&
-            point.y >= text.boundsY && point.y <= text.boundsY + text.boundsHeight) {
-            return i;
-        }
+        if (layer.type != Kdata::LayerType::TEXT || layer.isLocked || !Kdata::LayerTree::isShown(state.layers, i)) continue;
+        if (insideBounds(layer.text, chainOf(state, layer.id).unmap(canvasPoint))) return i;
     }
     return -1;
 }
 
-void TextTool::beginEdit(Kdata::WorkspaceStateData& state, int layerId) {
+void TextTool::beginEdit(Kdata::WorkspaceStateData& state, int layerId, const Kutil::RoiPoint* layerPoint,
+                         const Kutil::CanvasTransform& transform) {
     Kdata::Layer* layer = findLayer(state, layerId);
     if (layer == nullptr) return;
 
     // Metin Bar düzenlenen katmanın ayarlarını gösterir.
     state.tools.textCtx.style = layer->text.style;
-
     state.textEdit.layerId = layerId;
-    state.textEdit.focusRequested = true;
-    bufferLayerId = -1;   // yazı alanı katmandan yeniden yüklenir
+
+    sessionLayerId = layerId;
+    knownText = layer->text.text;
+    knownStyle = layer->text.style;
+    state.textEdit.isSample = false;
+    lastEditTime = -1.0;
+    blinkStart = ImGui::GetTime();
+    layoutKey = 0;
+    updateLayout(*layer, transform);
+    if (layerPoint != nullptr) placeCaret(*layer, *layerPoint, transform, false);
+    else cursor.moveTo(knownText.size(), false, true);
 }
 
 void TextTool::finish(Kdata::WorkspaceStateData& state) {
     Kdata::Layer* layer = findLayer(state, state.textEdit.layerId);
-    if (layer != nullptr && layer->text.text.empty()) {
+    if (layer != nullptr && (layer->text.text.empty() || (state.textEdit.isSample && layer->text.text == SAMPLE_TEXT))) {
         // Boş metin katmanı bırakılmaz.
         const auto& layers = state.layers.layers;
         for (int i = 0; i < static_cast<int>(layers.size()); ++i) {
@@ -91,8 +132,165 @@ void TextTool::finish(Kdata::WorkspaceStateData& state) {
         state.tools.lastFiredAction = Kdata::InstantAction::LAYER_DELETE;
     }
     state.textEdit.layerId = -1;
-    state.textEdit.focusRequested = false;
-    bufferLayerId = -1;
+    sessionLayerId = -1;
+    state.textEdit.isSample = false;
+    typingAllowed = false;
+    if (state.tools.activeCanvasTool == Kdata::CanvasTool::TEXT) state.tools.activeCanvasTool = returnTool;
+    returnTool = Kdata::CanvasTool::TEXT;
+}
+
+bool TextTool::openAtMouse(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform) {
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
+    const int hit = hitTest(state, point);
+    if (hit < 0) return false;
+    LayerAdjustments::selectLayer(state, hit);
+    const int layerId = state.layers.layers[hit].id;
+    const Kutil::RoiPoint local = chainOf(state, layerId).unmap(point);
+    returnTool = state.tools.activeCanvasTool;
+    state.tools.activeCanvasTool = Kdata::CanvasTool::TEXT;
+    beginEdit(state, layerId, &local, transform);
+    return true;
+}
+
+bool TextTool::syncStyle(Kdata::WorkspaceStateData& state, Kdata::Layer& layer) {
+    Kdata::TextStyle& bar = state.tools.textCtx.style;
+    if (!(layer.text.style == knownStyle)) {
+        bar = layer.text.style;                 // katman dışarıdan değişti (geri al / yinele)
+    } else if (!(bar == knownStyle)) {
+        layer.text.style = bar;
+        knownStyle = bar;
+        return true;
+    }
+    knownStyle = layer.text.style;
+    return false;
+}
+
+void TextTool::updateLayout(Kdata::Layer& layer, const Kutil::CanvasTransform& transform) {
+    Kdata::TextContent& text = layer.text;
+    const int width = std::max(1, static_cast<int>(transform.imageWidth()));
+    const int height = std::max(1, static_cast<int>(transform.imageHeight()));
+
+    std::uint64_t key = std::hash<std::string>{}(text.text) ^ (std::hash<std::string>{}(text.style.fontFamily) * 31);
+    const auto mix = [&key](double value) { key = (key ^ std::hash<double>{}(value)) * 1099511628211ull; };
+    for (const double value : {static_cast<double>(text.x), static_cast<double>(text.y), static_cast<double>(text.boxWidth),
+                               static_cast<double>(text.style.fontSize), static_cast<double>(text.style.letterSpacing),
+                               static_cast<double>(text.style.lineSpacing), static_cast<double>(text.style.alignment),
+                               (text.style.isBold ? 1.0 : 0.0) + (text.style.isItalic ? 2.0 : 0.0),
+                               static_cast<double>(width), static_cast<double>(height)}) mix(value);
+    key |= 1;
+    if (key == layoutKey) return;
+    layoutKey = key;
+    if (!measurer.measure(text.text, text.x, text.y, text.boxWidth, text.style, width, height, 1.0f, layout)) layout = {};
+
+    // Kutu da hemen güncellenir (pikseller bir kare sonra çizilir).
+    text.boundsX = layout.left / width;
+    text.boundsY = layout.top / height;
+    text.boundsWidth = layout.width / width;
+    text.boundsHeight = layout.height / height;
+}
+
+void TextTool::placeCaret(const Kdata::Layer& layer, const Kutil::RoiPoint& layerPoint, const Kutil::CanvasTransform& transform,
+                          bool extend) {
+    if (layer.id != sessionLayerId) return;
+    bool lineEnd = false;
+    const std::size_t offset = TextCursor::hit(layout, layerPoint.x * transform.imageWidth(), layerPoint.y * transform.imageHeight(), lineEnd);
+    cursor.moveTo(offset, extend, lineEnd);
+    blinkStart = ImGui::GetTime();
+}
+
+bool TextTool::nearBorder(const Kdata::TextContent& text, const Kutil::TransformChain& chain,
+                          const Kutil::CanvasTransform& transform, const ImVec2& mouse) {
+    if (insideBounds(text, chain.unmap(transform.screenToNormalized({mouse.x, mouse.y})))) return false;
+    for (int i = 0; i < 4; ++i) {
+        const Kutil::RoiPoint a = transform.normalizedToScreen(chain.map(handlePoint(text, i)));
+        const Kutil::RoiPoint b = transform.normalizedToScreen(chain.map(handlePoint(text, (i + 1) % 4)));
+        if (distanceToSegment(mouse, a, b) <= BORDER_GRAB) return true;
+    }
+    return false;
+}
+
+bool TextTool::handleKeyboard(Kdata::WorkspaceStateData& state, Kdata::Layer& layer) {
+    ImGuiIO& io = ImGui::GetIO();
+    std::string& text = layer.text.text;
+    const bool command = io.KeyCtrl && !io.KeyAlt;   // AltGr yazı içindir
+    const bool shift = io.KeyShift;
+    bool changed = false;
+    bool moved = false;
+    const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, true); };
+    const auto insert = [&](const std::string& typed) {
+        if (typed.empty() || text.size() + typed.size() > MAX_TEXT_BYTES) return;
+        changed |= cursor.insert(text, typed);
+    };
+
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (command && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                                                   ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))) {
+        finish(state);
+        io.InputQueueCharacters.resize(0);
+        return false;
+    }
+
+    // Örnek metin bütünüyle seçilidir: yazmak, yapıştırmak ve silmek onun yerine geçer; imleç içinde gezmez.
+    if (state.textEdit.isSample) cursor.selectAll(text);
+
+    if (pressed(ImGuiKey_LeftArrow)) { cursor.left(text, command, shift); moved = true; }
+    if (pressed(ImGuiKey_RightArrow)) { cursor.right(text, command, shift); moved = true; }
+    if (pressed(ImGuiKey_UpArrow)) { cursor.up(layout, shift); moved = true; }
+    if (pressed(ImGuiKey_DownArrow)) { cursor.down(text, layout, shift); moved = true; }
+    if (pressed(ImGuiKey_Home)) {
+        if (command) cursor.moveTo(0, shift); else cursor.home(layout, shift);
+        moved = true;
+    }
+    if (pressed(ImGuiKey_End)) {
+        if (command) cursor.moveTo(text.size(), shift, true); else cursor.end(layout, shift);
+        moved = true;
+    }
+    if (pressed(ImGuiKey_Backspace)) changed |= cursor.eraseBackward(text, command);
+    const bool cutKey = shift && ImGui::IsKeyPressed(ImGuiKey_Delete, false) && cursor.hasSelection();
+    if (!cutKey && pressed(ImGuiKey_Delete)) changed |= cursor.eraseForward(text, command);
+    if (!command && (pressed(ImGuiKey_Enter) || pressed(ImGuiKey_KeypadEnter))) insert("\n");
+
+    if (command) {
+        if (ImGui::IsKeyPressed(ImGuiKey_A, false)) { cursor.selectAll(text); moved = true; }
+        const bool cut = ImGui::IsKeyPressed(ImGuiKey_X, false);
+        if ((cut || ImGui::IsKeyPressed(ImGuiKey_C, false)) && cursor.hasSelection()) {
+            ImGui::SetClipboardText(cursor.selected(text).c_str());
+            if (cut) changed |= cursor.eraseBackward(text, false);
+        }
+        if (pressed(ImGuiKey_V)) insert(cleaned(ImGui::GetClipboardText()));
+        if (ImGui::IsKeyPressed(ImGuiKey_B, false)) state.tools.textCtx.style.isBold = !state.tools.textCtx.style.isBold;
+        if (ImGui::IsKeyPressed(ImGuiKey_I, false)) state.tools.textCtx.style.isItalic = !state.tools.textCtx.style.isItalic;
+        if (ImGui::IsKeyPressed(ImGuiKey_S, false) && !shift) state.saveRequested = true;
+        // Geri al belgenin geçmişidir. Yazılanlar bu karenin sonunda adım olur, istek sonraki karede işlenir.
+        const bool redo = pressed(ImGuiKey_Y) || (shift && pressed(ImGuiKey_Z));
+        if ((redo || pressed(ImGuiKey_Z)) && !changed && state.tools.lastFiredAction == Kdata::InstantAction::NONE) {
+            state.tools.lastFiredAction = redo ? Kdata::InstantAction::REDO : Kdata::InstantAction::UNDO;
+            lastEditTime = -1.0;
+        }
+    } else {
+        if (cutKey) {
+            ImGui::SetClipboardText(cursor.selected(text).c_str());
+            changed |= cursor.eraseBackward(text, false);
+        }
+        std::string typed;
+        for (const ImWchar code : io.InputQueueCharacters) {
+            const unsigned int c = static_cast<unsigned int>(code);
+            if (c < 0x20 || c == 0x7F || (c >= 0xE000 && c <= 0xF8FF)) continue;
+            char utf8[5] = {};
+            ImTextCharToUtf8(utf8, c);
+            typed += utf8;
+        }
+        insert(typed);
+    }
+    io.InputQueueCharacters.resize(0);
+
+    if (state.textEdit.isSample) {
+        if (changed) state.textEdit.isSample = false;
+        else cursor.selectAll(text);
+    }
+    if (moved && !changed) lastEditTime = -1.0;
+    if (moved || changed) blinkStart = ImGui::GetTime();
+    return changed;
 }
 
 Kutil::RoiPoint TextTool::handlePoint(const Kdata::TextContent& text, int handle) {
@@ -111,8 +309,15 @@ Kutil::RoiPoint TextTool::handlePoint(const Kdata::TextContent& text, int handle
 }
 
 int TextTool::hitHandle(const Kdata::TextContent& text, const Kutil::TransformChain& chain, const Kutil::CanvasTransform& transform, const ImVec2& mouse) {
+    const bool inside = insideBounds(text, chain.unmap(transform.screenToNormalized({mouse.x, mouse.y})));
+    // Ekranda çok küçük kalan yazının içi yalnızca imleçtir.
+    if (inside) {
+        const Kutil::RoiPoint a = transform.normalizedToScreen(chain.map(handlePoint(text, 0)));
+        const Kutil::RoiPoint b = transform.normalizedToScreen(chain.map(handlePoint(text, 3)));
+        if (std::hypot(a.x - b.x, a.y - b.y) < 3.0f * HANDLE_HIT_RADIUS) return -1;
+    }
     int best = -1;
-    float bestDistance = HANDLE_HIT_RADIUS;
+    float bestDistance = inside ? HANDLE_INNER_RADIUS : HANDLE_HIT_RADIUS;
     for (int handle = 0; handle < HANDLE_COUNT; ++handle) {
         const Kutil::RoiPoint screen = transform.normalizedToScreen(chain.map(handlePoint(text, handle)));
         const float distance = std::hypot(mouse.x - screen.x, mouse.y - screen.y);
@@ -218,45 +423,122 @@ void TextTool::applyDrag(Kdata::WorkspaceStateData& state, Kdata::Layer& layer, 
 void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform,
                       bool canvasHovered, bool canvasActivated, bool canvasActive, bool canvasReleased) {
     Kdata::Layer* editing = findLayer(state, state.textEdit.layerId);
-    if (editing == nullptr) state.textEdit.layerId = -1;
+    if (editing == nullptr) {
+        state.textEdit.layerId = -1;
+        sessionLayerId = -1;
+        typingAllowed = false;
+    }
 
     if (state.tools.activeCanvasTool != Kdata::CanvasTool::TEXT) {
         if (editing != nullptr) finish(state);
+        returnTool = Kdata::CanvasTool::TEXT;
         dragMode = DragMode::NONE;
         dragLayerId = -1;
         return;
     }
 
-    // Düzenlenen katman Metin Bar / Özellikler ayarlarını izler.
-    if (editing != nullptr) {
-        if (!(editing->text.style == state.tools.textCtx.style)) editing->text.style = state.tools.textCtx.style;
+    // Yeni metnin boyutu belgeye göre önerilir; kullanıcı değiştirirse bu belgede onunki kalır.
+    Kdata::TextToolContext& context = state.tools.textCtx;
+    const int shortSide = std::max(1, static_cast<int>(std::min(transform.imageWidth(), transform.imageHeight())));
+    if (context.suggestedSide != shortSide) {
+        if (editing == nullptr) context.style.fontSize = suggestedSize(shortSide);
+        context.suggestedSide = shortSide;
     }
 
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
-    const int hoveredHandle = (editing != nullptr && !editing->isLocked) ? hitHandle(editing->text, chainOf(state, editing->id), transform, mouse) : -1;
+
+    if (editing != nullptr) {
+        if (sessionLayerId != editing->id) {
+            // Katman yeni eklendi: örnek metin seçili gelir.
+            beginEdit(state, editing->id, nullptr, transform);
+            state.textEdit.isSample = state.textEdit.created && editing->text.text == SAMPLE_TEXT;
+            if (state.textEdit.isSample) cursor.selectAll(editing->text.text);
+        }
+        state.textEdit.created = false;
+
+        bool changed = syncStyle(state, *editing);
+        if (editing->text.text != knownText) {
+            cursor.follow(knownText, editing->text.text);
+            knownText = editing->text.text;
+            state.textEdit.isSample = false;
+        }
+        updateLayout(*editing, transform);
+
+        // Başka bir alana yazılırken (boyut, font arama) ya da açılır pencere varken klavye tuvalde değildir.
+        ImGuiContext& gui = *ImGui::GetCurrentContext();
+        typingAllowed = (gui.ActiveId == 0 || canvasActive) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        if (typingAllowed) {
+            const bool typed = handleKeyboard(state, *editing);
+            if (state.textEdit.layerId < 0) return;
+            if (typed) {
+                knownText = editing->text.text;
+                lastEditTime = ImGui::GetTime();
+                updateLayout(*editing, transform);
+                changed = true;
+            }
+
+            // Uygulamanın kısayolları yazarken kapalıdır; giriş yöntemi (IME) imlecin yanında açılır.
+            const TextCursor::Place place = cursor.place(layout);
+            const Kutil::RoiPoint screen = transform.normalizedToScreen(chainOf(state, editing->id).map(
+                {place.x / transform.imageWidth(), place.top / transform.imageHeight()}));
+            ImGuiPlatformImeData& ime = gui.PlatformImeData;
+            ime.WantVisible = true;
+            ime.WantTextInput = true;
+            ime.InputPos = ImVec2(screen.x, screen.y);
+            ime.InputLineHeight = std::max(8.0f, place.height * transform.pixelScale());
+            ime.ViewportId = ImGui::GetWindowViewport()->ID;
+        }
+        // Değişen metnin pikselleri sonraki karede çizilir; geri alma adımı onlarla birlikte alınır.
+        if (changed || (lastEditTime >= 0.0 && ImGui::GetTime() - lastEditTime < TYPING_PAUSE)) {
+            state.textEdit.historyHoldFrame = ImGui::GetFrameCount();
+        }
+    }
+
+    const bool editable = editing != nullptr && !editing->isLocked;
+    const Kutil::TransformChain editingChain = editing != nullptr ? chainOf(state, editing->id) : Kutil::TransformChain();
+    const int hoveredHandle = editable ? hitHandle(editing->text, editingChain, transform, mouse) : -1;
+    const bool overEditing = editing != nullptr && insideBounds(editing->text, editingChain.unmap(point));
+    const bool overBorder = editable && hoveredHandle < 0 && nearBorder(editing->text, editingChain, transform, mouse);
 
     if (canvasActivated) {
         dragStart = point;
         dragCurrent = point;
         dragMoved = false;
-        const int hit = hoveredHandle < 0 ? hitTest(state, point) : -1;
+        dragMode = DragMode::NONE;
+        dragLayerId = -1;
+        const int clicks = ImGui::GetIO().MouseClickedCount[ImGuiMouseButton_Left];
 
         if (hoveredHandle >= 0) {
             dragMode = hoveredHandle >= 4 ? (hoveredHandle == 4 ? DragMode::RESIZE_LEFT : DragMode::RESIZE_RIGHT)
                                           : DragMode::SCALE;
             dragHandle = hoveredHandle;
             dragLayerId = editing->id;
-        } else if (hit >= 0) {
-            LayerAdjustments::selectLayer(state, hit);
+        } else if (overEditing) {
+            dragMode = DragMode::SELECT;
+            dragLayerId = editing->id;
+            lastEditTime = -1.0;
+            if (!state.textEdit.isSample) {
+                placeCaret(*editing, editingChain.unmap(point), transform, ImGui::GetIO().KeyShift);
+                if (clicks == 2) cursor.selectWord(editing->text.text);
+                else if (clicks >= 3) cursor.selectParagraph(editing->text.text);
+            }
+        } else if (overBorder) {
             dragMode = DragMode::MOVE;
-            dragLayerId = state.layers.layers[hit].id;
-        } else if (editing != nullptr && editing->text.text.empty()) {
-            finish(state);                          // boş metin: yalnızca bitir (katman silinir)
+            dragLayerId = editing->id;
         } else {
-            if (editing != nullptr) finish(state);  // bitir ve burada yeni metin aç (bırakınca)
-            dragMode = DragMode::CREATE_BOX;
-            dragLayerId = -1;
+            const int hit = hitTest(state, point);
+            const int hitId = hit >= 0 ? state.layers.layers[hit].id : -1;
+            if (editing != nullptr) finish(state);
+            // Boş metin siliniyorsa ya da araç geri döndüyse bu tık yalnızca bitirir; boş yere tık da öyle.
+            const bool stopped = state.tools.lastFiredAction != Kdata::InstantAction::NONE || state.tools.activeCanvasTool != Kdata::CanvasTool::TEXT;
+            if (hitId >= 0 && !stopped) {
+                LayerAdjustments::selectLayer(state, hit);
+                dragMode = DragMode::MOVE;
+                dragLayerId = hitId;
+            } else if (hitId < 0 && editing == nullptr && !stopped) {
+                dragMode = DragMode::CREATE_BOX;
+            }
         }
 
         if (Kdata::Layer* layer = findLayer(state, dragLayerId)) {
@@ -271,6 +553,7 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
             originWidth = text.boundsWidth;
             originHeight = text.boundsHeight;
         }
+        if (state.textEdit.layerId < 0) editing = nullptr;
     }
 
     if (dragMode != DragMode::NONE) {
@@ -283,7 +566,15 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
                 const Kutil::RoiPoint startScreen = transform.normalizedToScreen(chain.map(dragStart));
                 if (std::hypot(mouse.x - startScreen.x, mouse.y - startScreen.y) > DRAG_THRESHOLD_PIXELS) dragMoved = true;
                 dragCurrent = point;
-                if (dragMoved && layer != nullptr) applyDrag(state, *layer, chain.unmap(point), transform);
+                if (dragMoved && dragMode == DragMode::SELECT) {
+                    if (!state.textEdit.isSample) placeCaret(*layer, chain.unmap(point), transform, true);
+                } else if (dragMoved && layer != nullptr) {
+                    applyDrag(state, *layer, chain.unmap(point), transform);
+                    if (layer->id == sessionLayerId) {
+                        knownStyle = layer->text.style;
+                        updateLayout(*layer, transform);
+                    }
+                }
             }
 
             if (canvasReleased) {
@@ -293,11 +584,12 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
                     state.textEdit.pendingX = boxed ? std::min(dragStart.x, point.x) : dragStart.x;
                     state.textEdit.pendingY = boxed ? std::min(dragStart.y, point.y) : dragStart.y;
                     state.textEdit.pendingBoxWidth = boxed ? std::fabs(point.x - dragStart.x) : 0.0f;
+                    state.textEdit.pendingText = SAMPLE_TEXT;
                     if (state.tools.lastFiredAction == Kdata::InstantAction::NONE) {
                         state.tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD_TEXT;
                     }
                 } else if (layer != nullptr && state.textEdit.layerId != layer->id) {
-                    beginEdit(state, layer->id);    // tıklanan / taşınan metin düzenlemeye açılır
+                    beginEdit(state, layer->id, dragMoved ? nullptr : &dragStart, transform);   // imleç tıklanan yerde
                 }
                 dragMode = DragMode::NONE;
                 dragLayerId = -1;
@@ -306,16 +598,34 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
     }
 
     if (canvasHovered) {
-        ImGuiMouseCursor cursor = ImGuiMouseCursor_TextInput;
-        if (dragMode == DragMode::MOVE) cursor = ImGuiMouseCursor_ResizeAll;
+        ImGuiMouseCursor shape = ImGuiMouseCursor_TextInput;
+        if (dragMode == DragMode::MOVE) shape = dragMoved ? ImGuiMouseCursor_ResizeAll : ImGuiMouseCursor_TextInput;
         else if (dragMode == DragMode::RESIZE_LEFT || dragMode == DragMode::RESIZE_RIGHT || dragMode == DragMode::SCALE) {
-            if (Kdata::Layer* layer = findLayer(state, dragLayerId)) cursor = handleCursor(layer->text, chainOf(state, layer->id), transform, dragHandle);
-        } else if (dragMode == DragMode::NONE) {
-            if (hoveredHandle >= 0) cursor = handleCursor(editing->text, chainOf(state, editing->id), transform, hoveredHandle);
-            else if (hitTest(state, point) >= 0) cursor = ImGuiMouseCursor_ResizeAll;
+            if (Kdata::Layer* layer = findLayer(state, dragLayerId)) shape = handleCursor(layer->text, chainOf(state, layer->id), transform, dragHandle);
+        } else if (dragMode == DragMode::NONE && editing != nullptr) {
+            if (hoveredHandle >= 0) shape = handleCursor(editing->text, editingChain, transform, hoveredHandle);
+            else if (overBorder) shape = ImGuiMouseCursor_ResizeAll;
+            else if (!overEditing && hitTest(state, point) < 0) shape = ImGuiMouseCursor_Arrow;   // tık yalnızca bitirir
         }
-        ImGui::SetMouseCursor(cursor);
+        ImGui::SetMouseCursor(shape);
     }
+}
+
+// Kutu dönüşümü izler; bükülen kenarlar parçalı çizilir.
+void TextTool::drawFrame(ImDrawList* drawList, const Kdata::TextContent& text, const Kutil::TransformChain& chain,
+                         const Kutil::CanvasTransform& transform, ImU32 color, float thickness) {
+    constexpr int PARTS = 16;
+    ImVec2 points[4 * PARTS];
+    for (int side = 0; side < 4; ++side) {
+        const Kutil::RoiPoint a = handlePoint(text, side);
+        const Kutil::RoiPoint b = handlePoint(text, (side + 1) % 4);
+        for (int i = 0; i < PARTS; ++i) {
+            const float t = static_cast<float>(i) / PARTS;
+            const Kutil::RoiPoint p = transform.normalizedToScreen(chain.map({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}));
+            points[side * PARTS + i] = ImVec2(p.x, p.y);
+        }
+    }
+    drawList->AddPolyline(points, 4 * PARTS, color, ImDrawFlags_Closed, thickness);
 }
 
 void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state,
@@ -335,25 +645,18 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
             editingLayer = &layer;
             continue;
         }
-        ImVec2 min, max;
-        screenBox(layer.text, chainOf(state, layer.id), transform, min, max);
-        const bool hovered = dragMode == DragMode::NONE && mouse.x >= min.x && mouse.x <= max.x &&
-                             mouse.y >= min.y && mouse.y <= max.y;
-        drawList->AddRect(min, max, hovered ? SircaTheme::u32(SircaTheme::withAlpha(palette.accent, 0.7f))
-                                            : IM_COL32(255, 255, 255, 60), 3.0f, 0, hovered ? 1.5f : 1.0f);
+        const Kutil::TransformChain chain = chainOf(state, layer.id);
+        const bool hovered = dragMode == DragMode::NONE && insideBounds(layer.text, chain.unmap(point));
+        drawFrame(drawList, layer.text, chain, transform, hovered ? SircaTheme::u32(SircaTheme::withAlpha(palette.accent, 0.7f))
+                                                                  : IM_COL32(255, 255, 255, 60), hovered ? 1.5f : 1.0f);
     }
 
     // Düzenlenen metin: kutu + tutamaklar
     if (editingLayer != nullptr) {
         const Kdata::TextContent& text = editingLayer->text;
         const Kutil::TransformChain chain = chainOf(state, editingLayer->id);
-        Kutil::RoiPoint corners[4];
-        for (int i = 0; i < 4; ++i) corners[i] = transform.normalizedToScreen(chain.map(handlePoint(text, i)));
-        for (int i = 0; i < 4; ++i) {
-            const Kutil::RoiPoint& a = corners[i];
-            const Kutil::RoiPoint& b = corners[(i + 1) % 4];
-            drawList->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), accent, 1.5f);
-        }
+        if (editingLayer->id == sessionLayerId) drawCaret(drawList, chain, transform, !state.textEdit.isSample);
+        drawFrame(drawList, text, chain, transform, accent, 1.5f);
         if (!editingLayer->isLocked) {
             const int hovered = dragMode == DragMode::NONE ? hitHandle(text, chain, transform, mouse) : dragHandle;
             for (int handle = 0; handle < HANDLE_COUNT; ++handle) {
@@ -395,9 +698,7 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
     }
 
     // Boş yerde önizleme: yazının boyunda imleç çizgisi + ipucu
-    const bool overText = hitTest(state, point) >= 0 ||
-                          (editingLayer != nullptr && hitHandle(editingLayer->text, chainOf(state, editingLayer->id), transform, mouse) >= 0);
-    if (dragMode == DragMode::NONE && !overText && ImGui::IsWindowHovered() && point.x >= 0.0f && point.x <= 1.0f &&
+    if (dragMode == DragMode::NONE && editingLayer == nullptr && hitTest(state, point) < 0 && ImGui::IsWindowHovered() && point.x >= 0.0f && point.x <= 1.0f &&
         point.y >= 0.0f && point.y <= 1.0f) {
         const float lineHeight = std::max(8.0f, state.tools.textCtx.style.fontSize * transform.pixelScale() * 1.2f);
         const ImU32 caret = SircaTheme::u32(SircaTheme::withAlpha(palette.accent, 0.85f));
@@ -409,60 +710,76 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
     }
 }
 
-void TextTool::drawEditor(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform,
-                          const ImVec2& canvasMin, const ImVec2& canvasMax) {
-    Kdata::Layer* layer = findLayer(state, state.textEdit.layerId);
-    if (layer == nullptr || state.tools.activeCanvasTool != Kdata::CanvasTool::TEXT) return;
+void TextTool::drawCaret(ImDrawList* drawList, const Kutil::TransformChain& chain, const Kutil::CanvasTransform& transform, bool showCaret) const {
+    const ThemePalette& palette = SircaTheme::palette();
+    const auto toScreen = [&](float x, float y) {
+        const Kutil::RoiPoint p = transform.normalizedToScreen(chain.map({x / transform.imageWidth(), y / transform.imageHeight()}));
+        return ImVec2(p.x, p.y);
+    };
+    // Bükülmüş yazıda kenarlar eğridir: parçalar yazı yüksekliğinin altıda biri kadar.
+    const bool curved = std::any_of(chain.getSteps().begin(), chain.getSteps().end(), [](const Kutil::LayerTransform& step) { return step.isWarped(); });
 
-    // Esc yazı alanına verilmeden önce yakalanır: ImGui Esc'te metni düzenleme
-    // başındaki haline döndürürdü (yazılanlar kaybolurdu).
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        finish(state);
-        return;
+    if (cursor.hasSelection()) {
+        const ImU32 fill = SircaTheme::u32(SircaTheme::withAlpha(palette.accent, 0.38f));
+        const ImDrawListFlags flags = drawList->Flags;
+        drawList->Flags &= ~ImDrawListFlags_AntiAliasedFill;   // komşu parçalar arasında iz kalmasın
+        for (const Kutil::TextLine& line : layout.lines) {
+            const std::size_t begin = std::max(cursor.selectionBegin(), line.offsets.front());
+            const std::size_t end = std::min(cursor.selectionEnd(), line.offsets.back());
+            if (begin > line.offsets.back() || end < line.offsets.front()) continue;
+            const auto at = [&](std::size_t offset) {
+                const auto found = std::lower_bound(line.offsets.begin(), line.offsets.end(), offset);
+                return line.carets[found == line.offsets.end() ? line.offsets.size() - 1 : static_cast<std::size_t>(found - line.offsets.begin())];
+            };
+            const float left = at(begin);
+            float right = at(end);
+            // Seçilen satır sonu da görünür (boş satır dahil).
+            if (cursor.selectionEnd() > line.offsets.back() && &line != &layout.lines.back()) right += line.height * 0.2f;
+            if (right <= left) continue;
+            const int parts = curved ? std::clamp(static_cast<int>(std::ceil((right - left) * 6.0f / std::max(line.height, 1.0f))), 1, 96) : 1;
+            const int rows = curved ? 4 : 1;
+            for (int i = 0; i < parts; ++i) {
+                const float x0 = left + (right - left) * i / parts;
+                const float x1 = left + (right - left) * (i + 1) / parts;
+                for (int k = 0; k < rows; ++k) {
+                    const float y0 = line.top + line.height * k / rows;
+                    const float y1 = line.top + line.height * (k + 1) / rows;
+                    drawList->AddQuadFilled(toScreen(x0, y0), toScreen(x1, y0), toScreen(x1, y1), toScreen(x0, y1), fill);
+                }
+            }
+        }
+        drawList->Flags = flags;
     }
 
-    // Yazı alanı katmandan yüklenir (yeni düzenleme veya geri alma ile değiştiyse).
-    if (bufferLayerId != layer->id || (!ImGui::IsAnyItemActive() && layer->text.text != buffer)) {
-        std::snprintf(buffer, sizeof(buffer), "%s", layer->text.text.c_str());
-        bufferLayerId = layer->id;
-    }
+    // Klavye başka yerdeyken imleç yanıp sönmez, soluk durur. Örnek metinde seçim yeter.
+    if (!showCaret) return;
+    const double phase = std::fmod(ImGui::GetTime() - blinkStart, BLINK_PERIOD);
+    if (typingAllowed && phase > BLINK_PERIOD * 0.55) return;
+    const TextCursor::Place place = cursor.place(layout);
+    constexpr int CARET_PARTS = 6;
+    ImVec2 points[CARET_PARTS + 1];
+    for (int i = 0; i <= CARET_PARTS; ++i) points[i] = toScreen(place.x, place.top + place.height * i / CARET_PARTS);
+    // Her renkte yazının ve görüntünün üstünde seçilsin: koyu dış, açık iç çizgi.
+    const float alpha = typingAllowed ? 1.0f : 0.5f;
+    drawList->AddPolyline(points, CARET_PARTS + 1, ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 0.65f * alpha)), 0, 3.6f);
+    drawList->AddPolyline(points, CARET_PARTS + 1, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, alpha)), 0, 1.6f);
+}
+
+void TextTool::drawToolbar(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform,
+                           const ImVec2& areaMin, const ImVec2& areaMax) {
+    const Kdata::Layer* layer = findLayer(state, state.textEdit.layerId);
+    if (layer == nullptr || layer->id != sessionLayerId || state.tools.activeCanvasTool != Kdata::CanvasTool::TEXT) return;
+    if (dragMode != DragMode::NONE && dragMoved) return;   // sürüklerken yolu kapatmasın
 
     ImVec2 boxMin, boxMax;
     screenBox(layer->text, chainOf(state, layer->id), transform, boxMin, boxMax);
-    const float left = std::clamp(boxMin.x, canvasMin.x + 8.0f, canvasMax.x - EDITOR_WIDTH - 8.0f);
-    float top = boxMax.y + 8.0f;
-    if (top + EDITOR_HEIGHT > canvasMax.y - 8.0f) top = std::max(canvasMin.y + 8.0f, boxMin.y - EDITOR_HEIGHT - 8.0f);
-
-    const ThemePalette& palette = SircaTheme::palette();
-    ImGui::SetCursorScreenPos(ImVec2(left, top));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, SircaTheme::withAlpha(palette.toolboxBg, 0.95f));
-    ImGui::PushStyleColor(ImGuiCol_Border, palette.accent);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
-    ImGui::BeginChild("##TextEditor", ImVec2(EDITOR_WIDTH, EDITOR_HEIGHT), ImGuiChildFlags_Borders,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
-    if (state.textEdit.focusRequested) {
-        ImGui::SetKeyboardFocusHere();
-        state.textEdit.focusRequested = false;
-    }
-    if (ImGui::InputTextMultiline("##TextContent", buffer, sizeof(buffer),
-                                  ImVec2(-FLT_MIN, EDITOR_HEIGHT - 46.0f))) {
-        layer->text.text = buffer;
-    }
-
-    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::TextUnformatted("Enter: yeni satır  ·  Esc: bitir");
-    ImGui::PopStyleColor();
-    ImGui::SameLine(EDITOR_WIDTH - 70.0f);
-    const bool done = ImGui::SmallButton("Bitti");
-
-    ImGui::EndChild();
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
-
-    if (done) finish(state);
+    // Üstte, sığmazsa altta; ikisi de sığmazsa serbest alanın üst kenarında.
+    float top = boxMin.y - TOOLBAR_GAP - toolbarSize.y;
+    if (top < areaMin.y) top = boxMax.y + TOOLBAR_GAP;
+    if (top + toolbarSize.y > areaMax.y) top = areaMin.y;
+    const float left = std::clamp((boxMin.x + boxMax.x - toolbarSize.x) * 0.5f, areaMin.x, std::max(areaMin.x, areaMax.x - toolbarSize.x));
+    ImGui::SetCursorScreenPos(ImVec2(std::floor(left), std::floor(top)));
+    toolbarSize = toolbar.renderCompact(state.tools.textCtx.style);
 }
 
 } // namespace Kui

@@ -69,7 +69,7 @@ unsigned int TransitionPlayer::render(const Krender::TransitionDefinition& defin
     if (!renderer || !renderer->ready() || width <= 0 || height <= 0) return 0;
     if (!target || target->getWidth() != width || target->getHeight() != height) {
         target.reset();
-        target = std::make_unique<CudaDynamicTexture>(width, height);
+        target = std::make_unique<CudaDynamicTexture>(width, height, true);
     }
     Krender::TransitionFrame frame;
     frame.width = width;
