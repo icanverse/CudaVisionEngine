@@ -17,6 +17,7 @@ namespace UIRegistry {
             { Kdata::CanvasTool::SELECT_FREE,      "SerbestSecim##Left", "Serbest seçim (Kement)",       Icon::Select_Region_Free,      "Tuvalde serbest biçimli alan seçer." },
             { Kdata::CanvasTool::SELECT_MAGNETIC,  "ManyetikSecim##Left","Manyetik kement",              Icon::Lasso_Polygon,           "Tıkladıkça kenarlara yapışan seçim çizer. Başlangıca tıkla, çift tıkla veya Enter: kapat." },
             { Kdata::CanvasTool::CROP,             "Kirp##Left",         "Kırp",                         Icon::Crop,                    "Tuvali seçilen alana göre kırpar." },
+            { Kdata::CanvasTool::TRANSFORM,        "Donustur##Left",     "Dönüştür (Ctrl+T)",            Icon::Transform,               "Katmanı bozmadan ölçekler, döndürür ve büker." },
             { Kdata::CanvasTool::BRUSH,            "Firca##Left",        "Fırça ve silgi",               Icon::Brush,                   "Pikselleri serbestçe boyar veya siler." },
             { Kdata::CanvasTool::SHAPES,           "Sekil##Left",        "Şekiller",                     Icon::Square,                  "Daire, çizgi, dikdörtgen ve vektör yolu çizer." },
             { Kdata::CanvasTool::COLOR_PICKER,     "Renk##Left",         "Renk seçici",                  Icon::Color,                   "Fırça ve şekil rengini belirler." },

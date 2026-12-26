@@ -970,6 +970,10 @@ void MainUI::processWorkspaceInput() {
         appState.tools.lastFiredAction = Kdata::InstantAction::REDO;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) {
         appState.saveRequested = true;
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_T)) {
+        // Dönüştürme değerleri Özellikler'de görünsün: ayar seçimi bırakılır.
+        Kui::LayerAdjustments::deselect(appState);
+        appState.tools.activeCanvasTool = Kdata::CanvasTool::TRANSFORM;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
         appState.selection.shapes.assign(1, Kutil::makeFullShape());
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
@@ -1142,6 +1146,9 @@ void MainUI::renderPanels() {
         lightingPipeline.update(appState, layerStack);
         createMaterialLayer();
         materialPipeline.update(appState, layerStack);
+        if (appState.tools.activeCanvasTool == Kdata::CanvasTool::TRANSFORM || appState.transformEdit.rasterizeRequested) {
+            transformPipeline.update(appState, layerStack);
+        }
         updateDisplayProfile();
         // Özellikler açıkken histogram ve düzenlenen ayarın girişi hazırlanır.
         const bool inspectorVisible = appState.editors.toolbars.properties && !appState.editors.script.open && !presentationShow.active();

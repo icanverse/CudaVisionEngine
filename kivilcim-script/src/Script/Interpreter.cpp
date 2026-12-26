@@ -462,6 +462,8 @@ bool Interpreter::evaluate(const Expression& expression, Value& out) {
                 }
             }
 
+            if (isLayerTransform(command->id)) return placeTransformed(expression, out);
+
             Value target;
             if (!evaluate(*expression.target, target)) return false;
             // Türü çalışırken belli olan hedef (işlem parametresi): yöntem gerçek türe göre seçilir.
@@ -814,7 +816,60 @@ bool Interpreter::illuminate(const Expression& expression, Value& out) {
     return true;
 }
 
-bool Interpreter::callMethod(const Expression& expression, const Command& command, Value& target, Value& out) {
+bool Interpreter::placeTransformed(const Expression& expression, Value& out) {
+    std::vector<LayerTransformStep> steps;
+    const Expression* node = &expression;
+    for (; node->kind == Expression::Kind::METHOD && node->command != nullptr && isLayerTransform(node->command->id); node = node->target.get()) {
+        const Command& command = *node->command;
+        std::vector<Value> values(node->arguments.size());
+        std::vector<ValueType> types;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (!evaluate(*node->arguments[i], values[i])) return false;
+            types.push_back(values[i].type);
+        }
+        std::vector<int> parameterOf;
+        std::string bindError;
+        if (!CommandRegistry::bind(command, types, parameterOf, bindError, Language::TURKISH)) return fail(node->nameRange, bindError);
+
+        LayerTransformStep step;
+        std::vector<bool> given(command.parameters.size(), false);
+        for (const Parameter& parameter : command.parameters) {
+            if (parameter.type == ValueType::NUMBER && !parameter.variadic) step.values.push_back(static_cast<float>(parameter.defaultNumber));
+        }
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const Parameter& parameter = command.parameters[parameterOf[i]];
+            if (!convert(values[i], parameter.type, nullptr, node->arguments[i]->range)) return false;
+            given[parameterOf[i]] = true;
+            if (parameter.type == ValueType::STRING) step.preset = values[i].text;
+            else if (parameter.variadic) step.values.push_back(static_cast<float>(values[i].number));
+            else step.values[command.id == CommandId::WARP ? 0 : parameterOf[i]] = static_cast<float>(values[i].number);
+        }
+        for (const float value : step.values) {
+            if (!std::isfinite(value)) return fail(node->nameRange, "Geçersiz sayı.");
+        }
+        if (command.id == CommandId::TRANSFORM) {
+            if (!given[3]) step.values[3] = step.values[2];
+            if (step.values[2] == 0.0f || step.values[3] == 0.0f) return fail(node->nameRange, "Ölçek 0 olamaz.");
+        } else if (command.id == CommandId::WARP) {
+            step.kind = LayerTransformStep::Kind::PRESET;
+        } else {
+            step.kind = LayerTransformStep::Kind::MESH;
+            if (step.values.size() != 36) return fail(node->nameRange, "Kutudan sonra 16 nokta (32 sayı) gerekir.");
+            if (step.values[2] <= step.values[0] || step.values[3] <= step.values[1]) return fail(node->nameRange, "Kutu boş.");
+        }
+        steps.insert(steps.begin(), std::move(step));   // dıştaki sonra uygulanır
+    }
+    if (node->kind != Expression::Kind::METHOD || node->command == nullptr || !isTransformable(node->command->id)) {
+        return fail(expression.nameRange, "'" + expression.text + "' yalnızca katman(…) ya da ekle(…) ardından kullanılır.");
+    }
+    Value target;
+    if (!evaluate(*node->target, target)) return false;
+    if (target.type != ValueType::IMAGE) return fail(node->nameRange, "'" + node->text + "' " + typeName(target.type) + " üzerinde çağrılamaz.");
+    return callMethod(*node, *node->command, target, out, steps);
+}
+
+bool Interpreter::callMethod(const Expression& expression, const Command& command, Value& target, Value& out,
+                             const std::vector<LayerTransformStep>& transforms) {
     // Argümanlar: değerlendir, parametrelere bağla, gerekirse çevir.
     std::vector<Value> values(expression.arguments.size());
     std::vector<ValueType> types(values.size());
@@ -1119,7 +1174,7 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
         }
         case CommandId::ADD_TEXT: {
             if (!given(0) || byParameter[0]->type != ValueType::TEXT) return fail(expression.nameRange, "metin bekleniyor.");
-            if (!backend.composeText(target.image->handle, *byParameter[0]->textLayer, error)) {
+            if (!backend.composeText(target.image->handle, *byParameter[0]->textLayer, transforms, error)) {
                 return fail(expression.nameRange, "Metin eklenemedi: " + error);
             }
             out = target;
@@ -1173,6 +1228,7 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
     arguments.rest = rest;
     arguments.restTexts = std::move(restTexts);
     arguments.mask = restMask;
+    arguments.transforms = transforms;
     for (std::string& text : arguments.restTexts) {
         const std::size_t equals = text.find('=');
         if (equals == std::string::npos) continue;

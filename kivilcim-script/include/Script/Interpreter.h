@@ -13,6 +13,15 @@
 
 namespace Kscript {
 
+    // Katman dönüşümünün bir adımı (yazıldığı sırayla uygulanır).
+    struct LayerTransformStep {
+        enum class Kind { AFFINE, PRESET, MESH };
+        Kind kind = Kind::AFFINE;
+        std::string preset;                 // PRESET: komuttaki ad
+        // AFFINE: x, y, ölçekX, ölçekY, açı, eksenX, eksenY; PRESET: miktar; MESH: sol, üst, sağ, alt, 16 × (x, y)
+        std::vector<float> values;
+    };
+
     // Bir resim komutunun çalışma anı argümanları (türleri denetlenmiştir).
     struct CallArguments {
         std::vector<double> numbers;        // parametre sırasıyla (eksik isteğe bağlılar varsayılanla)
@@ -22,6 +31,7 @@ namespace Kscript {
         std::vector<ImageHandle> images;    // aynı indeksler; resim olmayanlar NO_IMAGE
         MaskRef mask;                       // isteğe bağlı maske (yoksa boş: tüm resim)
         ImageHandle previous = NO_IMAGE;    // döngüde bir önceki resim (hareket için)
+        std::vector<LayerTransformStep> transforms;   // katman komutu: konan resmin (ve maskesinin) dönüşümü
     };
 
     // Işıklandırma ayarları; < 0: motorun varsayılanı.
@@ -48,7 +58,8 @@ namespace Kscript {
         virtual ImageHandle apply(CommandId command, ImageHandle image, const CallArguments& arguments, std::string& error) = 0;
 
         // Metin katmanını resmin üstüne çizer.
-        virtual bool composeText(ImageHandle image, const TextSpec& text, std::string& error) = 0;
+        virtual bool composeText(ImageHandle image, const TextSpec& text, const std::vector<LayerTransformStep>& transforms,
+                                 std::string& error) = 0;
         // Fiziksel katmanın derinliğiyle ışıkları yakar.
         virtual bool illuminate(ImageHandle image, const DepthSpec& depth, const std::vector<LightSpec>& lights,
                                 const IlluminateSettings& settings, std::string& error) = 0;
@@ -223,7 +234,10 @@ namespace Kscript {
         bool binary(const Expression& expression, Value& out);
         static bool truthy(const Value& value);
         std::string describe(const Value& value);
-        bool callMethod(const Expression& expression, const Command& command, Value& target, Value& out);
+        bool callMethod(const Expression& expression, const Command& command, Value& target, Value& out,
+                        const std::vector<LayerTransformStep>& transforms = {});
+        // katman(…).buk(…).donustur(…): adımları toplar, katmanı onlarla bir kez koyar.
+        bool placeTransformed(const Expression& expression, Value& out);
         bool illuminate(const Expression& expression, Value& out);
         bool convert(Value& value, ValueType to, const Value* reference, const SourceRange& range);
         Value detach(const Value& value);

@@ -246,6 +246,35 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
         return path.empty() ? std::string() : call(CommandId::MASK_IMAGE, language, {quoteText(path)});
     };
 
+    // Katmanın ve gruplarının dönüşümleri: katman(…) / ekle(…) zincirine içten dışa eklenir.
+    const auto transformCalls = [&](int index) {
+        const auto precise = [](float value) {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.7g", value);
+            return std::string(text);
+        };
+        std::string calls;
+        const Kutil::TransformChain transforms = Kdata::LayerTree::transformChain(state.layers, index, 1.0f);
+        for (const Kutil::LayerTransform& t : transforms.getSteps()) {
+            const std::string separator = "\n" + indent + indent + ".";
+            if (t.isWarped()) {
+                std::vector<std::string> points = {precise(t.warp.left), precise(t.warp.top), precise(t.warp.right), precise(t.warp.bottom)};
+                for (const Kutil::RoiPoint& point : t.warp.points) {
+                    points.push_back(precise(point.x));
+                    points.push_back(precise(point.y));
+                }
+                calls += separator + call(CommandId::WARP_POINTS, language, points);
+            }
+            Kutil::LayerTransform affine = t;
+            affine.warp = {};
+            if (!affine.isIdentity()) {
+                calls += separator + call(CommandId::TRANSFORM, language, {precise(t.posX), precise(t.posY), precise(t.scaleX), precise(t.scaleY),
+                                                                           precise(t.rotation), precise(t.pivotX), precise(t.pivotY)});
+            }
+        }
+        return calls;
+    };
+
     // ---------------------------------------------------------------- arka plan ayarları
     Chain chain(language, image);
     int maskCount = 0;
@@ -403,7 +432,7 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
 
                 block += indent + declaration(ValueType::TEXT, variable, language) + quoteText(text.text) + "\n";
                 textChain.write(block, indent, variable);
-                block += indent + image + "." + call(CommandId::ADD_TEXT, language, {variable}) + "\n";
+                block += indent + image + "." + call(CommandId::ADD_TEXT, language, {variable}) + transformCalls(index) + "\n";
                 if (differs(layer.opacity, 1.0f)) {
                     note("\"" + layer.name + "\" katman opaklığı betikte uygulanmaz", "\"" + layer.name + "\" layer opacity is not applied");
                 }
@@ -514,7 +543,7 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                 else if (layer.pixelMask.exists() && layer.pixelMask.enabled) {
                     note("\"" + layer.name + "\" katmanının maskesi için projeyi kaydedin", "save the project to use the mask of \"" + layer.name + "\"");
                 }
-                block += indent + image + "." + call(CommandId::LAYER, language, arguments) + "\n";
+                block += indent + image + "." + call(CommandId::LAYER, language, arguments) + transformCalls(index) + "\n";
                 break;
             }
         }

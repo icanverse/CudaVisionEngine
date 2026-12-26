@@ -310,6 +310,7 @@ bool WorkspaceTopPanel::render(
         if (ImGui::MenuItem("Tümünü seç", "Ctrl+A")) state->selection.shapes.assign(1, Kutil::makeFullShape());
         if (ImGui::MenuItem("Seçimi kaldır", "Ctrl+D", false, state->selection.hasSelection())) state->selection.clear();
         if (ImGui::MenuItem("Kırp...", nullptr, false)) state->tools.activeCanvasTool = Kdata::CanvasTool::CROP;
+        if (ImGui::MenuItem("Katmanı dönüştür", "Ctrl+T")) state->tools.activeCanvasTool = Kdata::CanvasTool::TRANSFORM;
         if (ImGui::MenuItem("Kırpmayı kaldır", nullptr, false, state->crop.isCropped())) state->crop.reset();
 
         ImGui::Separator();

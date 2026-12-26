@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_UI_PROCESSING_LAYERADJUSTMENTS_H
 #define KIVILCIM_UI_PROCESSING_LAYERADJUSTMENTS_H
 
+#include "Data/LayerTree.h"
 #include "Data/WorkspaceStateData.h"
 #include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
@@ -36,6 +37,29 @@ namespace Kui {
             return nullptr;
         }
 
+        // Seçim, aktif katmanın kendi uzayında (dönüştürülmüş katmanda ayar maskesi katmanla birlikte taşınır).
+        static std::vector<Kutil::SelectionShape> selectionForLayer(const Kdata::WorkspaceStateData& state) {
+            std::vector<Kutil::SelectionShape> shapes = state.selection.shapes;
+            const float aspect = static_cast<float>(std::max(state.project.projectWidth, 1)) / static_cast<float>(std::max(state.project.projectHeight, 1));
+            const Kutil::TransformChain chain = Kdata::LayerTree::transformChain(state.layers, state.layers.activeLayerIndex, aspect);
+            if (chain.isIdentity()) return shapes;
+            const int divisions = chain.isAffine() ? 1 : 16;   // bükmede düz kenar eğrilir
+            for (Kutil::SelectionShape& shape : shapes) {
+                std::vector<Kutil::RoiPoint> points;
+                for (std::size_t i = 0; i < shape.points.size(); ++i) {
+                    const Kutil::RoiPoint& a = shape.points[i];
+                    const Kutil::RoiPoint& b = shape.points[(i + 1) % shape.points.size()];
+                    const int parts = shape.points.size() > 64 ? 1 : divisions;
+                    for (int part = 0; part < parts; ++part) {
+                        const float t = static_cast<float>(part) / parts;
+                        points.push_back(chain.unmap({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}));
+                    }
+                }
+                shape.points = std::move(points);
+            }
+            return shapes;
+        }
+
         // Aktif katmanda bu türden (ve aynı maskeli) ayar varsa seçer, yoksa ekler.
         // Seçim varsa yeni ayar onunla maskelenir. Özellikler paneli açılır.
         // kind: ayar kayıt defterindeki kimlik (Krender::AdjustmentRegistry).
@@ -46,10 +70,11 @@ namespace Kui {
             const bool masked = state.selection.hasSelection();
             const float feather = masked ? state.tools.selectionCtx.feather : 0.0f;
 
+            const std::vector<Kutil::SelectionShape> maskShapes = masked ? selectionForLayer(state) : std::vector<Kutil::SelectionShape>{};
             Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
             for (const Kdata::LayerAdjustment& adjustment : layer.adjustments) {
                 const bool sameMask = masked
-                    ? !adjustment.pixelMask.exists() && adjustment.maskShapes == state.selection.shapes && adjustment.maskFeather == feather
+                    ? !adjustment.pixelMask.exists() && adjustment.maskShapes == maskShapes && adjustment.maskFeather == feather
                     : !adjustment.hasMask();
                 if (adjustment.kind == kind && sameMask) {
                     select(state, layers.activeLayerIndex, adjustment.id);
@@ -63,7 +88,7 @@ namespace Kui {
             adjustment.id = layers.nextAdjustmentId++;
             adjustment.kind = kind;
             if (masked) {
-                adjustment.maskShapes = state.selection.shapes;
+                adjustment.maskShapes = maskShapes;
                 adjustment.maskFeather = feather;
             }
             layer.adjustments.push_back(adjustment);
@@ -120,7 +145,7 @@ namespace Kui {
         static bool setMaskFromSelection(Kdata::WorkspaceStateData& state) {
             Kdata::LayerAdjustment* adjustment = findActive(state.layers);
             if (adjustment == nullptr || !state.selection.hasSelection()) return false;
-            adjustment->maskShapes = state.selection.shapes;
+            adjustment->maskShapes = selectionForLayer(state);
             adjustment->maskFeather = state.tools.selectionCtx.feather;
             adjustment->pixelMask = {};
             state.layers.maskEditing = false;
@@ -162,7 +187,7 @@ namespace Kui {
                     else adjustment.setText(value.key, value.text);
                 }
                 if (masked) {
-                    adjustment.maskShapes = state.selection.shapes;
+                    adjustment.maskShapes = selectionForLayer(state);
                     adjustment.maskFeather = state.tools.selectionCtx.feather;
                 }
                 lastId = adjustment.id;

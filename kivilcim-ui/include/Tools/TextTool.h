@@ -59,8 +59,9 @@ namespace Kui {
         static Kdata::Layer* findLayer(Kdata::WorkspaceStateData& state, int layerId);
         static int hitTest(const Kdata::WorkspaceStateData& state, const Kutil::RoiPoint& normalized);
         static Kutil::RoiPoint handlePoint(const Kdata::TextContent& text, int handle);
-        static int hitHandle(const Kdata::TextContent& text, const Kutil::CanvasTransform& transform, const ImVec2& mouse);
-        static ImGuiMouseCursor handleCursor(const Kdata::TextContent& text, const Kutil::CanvasTransform& transform, int handle);
+        static int hitHandle(const Kdata::TextContent& text, const Kutil::TransformChain& chain, const Kutil::CanvasTransform& transform, const ImVec2& mouse);
+        static ImGuiMouseCursor handleCursor(const Kdata::TextContent& text, const Kutil::TransformChain& chain,
+                                              const Kutil::CanvasTransform& transform, int handle);
         void applyDrag(Kdata::WorkspaceStateData& state, Kdata::Layer& layer, const Kutil::RoiPoint& point,
                        const Kutil::CanvasTransform& transform);
         void beginEdit(Kdata::WorkspaceStateData& state, int layerId);

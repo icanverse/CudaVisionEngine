@@ -218,6 +218,7 @@ void MainUI::releasePageContent() {
     adjustmentPipeline.release();
     selectionPipeline.release();
     paintPipeline.cancel();
+    transformPipeline.release();
     textPipeline.reset();
     clipboardPipeline.release();
     magneticPipeline.reset();

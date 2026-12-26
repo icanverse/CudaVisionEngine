@@ -27,7 +27,8 @@ namespace Kdata {
         TEXT_SIZE,
         TEXT_COLOR,
 
-        SELECT_MAGNETIC         // manyetik kement (kenarlara yapışan seçim)
+        SELECT_MAGNETIC,        // manyetik kement (kenarlara yapışan seçim)
+        TRANSFORM               // katman dönüştürme: ölçek, döndürme, bükme
     };
 
     enum class InstantAction {

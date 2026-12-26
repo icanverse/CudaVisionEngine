@@ -6,6 +6,7 @@ bool QuickContextToolbox::hasBar(Kdata::CanvasTool tool) {
         case Kdata::CanvasTool::SELECT_FREE:
         case Kdata::CanvasTool::SELECT_MAGNETIC:
         case Kdata::CanvasTool::CROP:
+        case Kdata::CanvasTool::TRANSFORM:
         case Kdata::CanvasTool::BRUSH:
         case Kdata::CanvasTool::ERASE:
         case Kdata::CanvasTool::COLOR_PICKER:
@@ -29,6 +30,10 @@ void QuickContextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2&
 
         case Kdata::CanvasTool::CROP:
             cropToolbox.render(state, position, iconSide);
+            break;
+
+        case Kdata::CanvasTool::TRANSFORM:
+            transformToolbox.render(state, position, iconSide);
             break;
 
         case Kdata::CanvasTool::BRUSH:

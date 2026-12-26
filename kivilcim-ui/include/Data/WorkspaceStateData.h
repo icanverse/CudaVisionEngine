@@ -30,6 +30,7 @@ namespace Kdata {
         CropData crop;                  // tahribatsız kırpma (projeyle kaydedilir)
         CanvasStroke stroke;            // tuvalin bu karedeki fırça / silgi girdisi (geçici)
         TextEditData textEdit;          // metin aracının düzenlediği katman
+        TransformEditData transformEdit; // dönüştürme aracı (geçici; dönüşüm katmandadır)
         MoveInput moveInput;            // taşıma aracının sürükleme girdisi (geçici)
         MagneticLassoData magnetic;     // manyetik kement oturumu (geçici)
         ColorToolData colorTools;       // histogram, eğri / LUT düzenleyicileri (geçici)
@@ -77,6 +78,7 @@ namespace Kdata {
             selection.clear();
             crop.reset();
             textEdit = TextEditData{};
+            transformEdit = TransformEditData{};
             colorTools = ColorToolData{};
 
             // (Opsiyonel olarak viewport ve history de burada sıfırlanabilir)

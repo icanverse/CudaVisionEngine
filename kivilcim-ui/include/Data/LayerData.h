@@ -6,6 +6,7 @@
 #include "ToolData.h"
 #include "Mask/SelectionShape.h"
 #include "Lighting/LightTypes.h"
+#include "Transform/LayerTransform.h"
 
 namespace Kdata {
 
@@ -54,14 +55,8 @@ namespace Kdata {
         FROM_SELECTION          // var olan maske seçimden yeniden kurulur
     };
 
-    // Transform (Konum, Ölçek, Döndürme)
-    struct Transform {
-        float posX = 0.0f;
-        float posY = 0.0f;
-        float scaleX = 1.0f;
-        float scaleY = 1.0f;
-        float rotation = 0.0f; // Derece cinsinden açı
-    };
+    // Tahribatsız dönüşüm (konum, ölçek, döndürme, bükme). Pikseller değişmez; birleştirmede uygulanır.
+    using Transform = Kutil::LayerTransform;
 
     // Ayarın bir parametresinin değeri (anahtar: Krender::ParameterDefinition::key).
     struct AdjustmentParam {
@@ -192,7 +187,7 @@ namespace Kdata {
         bool isLocked = false;
         float opacity = 1.0f;
 
-        Transform transform;           // Katmanın tuvaldeki konumu ve boyutu
+        Transform transform;           // PIXEL, TEXT, GROUP: tuvaldeki konum, boyut ve biçim (maskeleri birlikte taşınır)
         std::string sourcePath = "";   // Eğer dışarıdan sürüklenmiş bir PNG ise orijinal yolu
 
         unsigned int thumbnailTextureID = 0;  // sahibi katman değilse (ör. kütüphane küçük resmi) silinmez

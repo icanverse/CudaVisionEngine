@@ -1,5 +1,6 @@
 #include "Tools/TextTool.h"
 
+#include "Data/LayerTree.h"
 #include "Processing/LayerAdjustments.h"
 #include "Theme/SircaTheme.h"
 
@@ -16,13 +17,19 @@ constexpr float HANDLE_HIT_RADIUS = 9.0f;
 constexpr float EDITOR_WIDTH = 300.0f;
 constexpr float EDITOR_HEIGHT = 96.0f;
 
-// Normalize kutunun ekrandaki eksen hizalı sınırı (görünüm 90° katlarıyla döner).
-void screenBox(const Kdata::TextContent& text, const Kutil::CanvasTransform& transform, ImVec2& min, ImVec2& max) {
+// Metin katmanının dönüşümü: kutular ve sürükleme katmanın kendi uzayındadır, ekrana bu zincirle taşınır.
+Kutil::TransformChain chainOf(const Kdata::WorkspaceStateData& state, int layerId) {
+    const float aspect = static_cast<float>(std::max(state.project.projectWidth, 1)) / static_cast<float>(std::max(state.project.projectHeight, 1));
+    return Kdata::LayerTree::transformChain(state.layers, Kdata::LayerTree::indexOf(state.layers, layerId), aspect);
+}
+
+// Kutunun ekrandaki eksen hizalı sınırı.
+void screenBox(const Kdata::TextContent& text, const Kutil::TransformChain& chain, const Kutil::CanvasTransform& transform, ImVec2& min, ImVec2& max) {
     const Kutil::RoiPoint corners[4] = {
-        transform.normalizedToScreen({text.boundsX, text.boundsY}),
-        transform.normalizedToScreen({text.boundsX + text.boundsWidth, text.boundsY}),
-        transform.normalizedToScreen({text.boundsX + text.boundsWidth, text.boundsY + text.boundsHeight}),
-        transform.normalizedToScreen({text.boundsX, text.boundsY + text.boundsHeight})
+        transform.normalizedToScreen(chain.map({text.boundsX, text.boundsY})),
+        transform.normalizedToScreen(chain.map({text.boundsX + text.boundsWidth, text.boundsY})),
+        transform.normalizedToScreen(chain.map({text.boundsX + text.boundsWidth, text.boundsY + text.boundsHeight})),
+        transform.normalizedToScreen(chain.map({text.boundsX, text.boundsY + text.boundsHeight}))
     };
     min = ImVec2(corners[0].x, corners[0].y);
     max = min;
@@ -46,12 +53,13 @@ Kdata::Layer* TextTool::findLayer(Kdata::WorkspaceStateData& state, int layerId)
     return nullptr;
 }
 
-int TextTool::hitTest(const Kdata::WorkspaceStateData& state, const Kutil::RoiPoint& point) {
+int TextTool::hitTest(const Kdata::WorkspaceStateData& state, const Kutil::RoiPoint& canvasPoint) {
     const auto& layers = state.layers.layers;
     for (int i = static_cast<int>(layers.size()) - 1; i >= 0; --i) {   // en üstteki önce
         const Kdata::Layer& layer = layers[i];
         if (layer.type != Kdata::LayerType::TEXT || !layer.isVisible || layer.isLocked) continue;
         const Kdata::TextContent& text = layer.text;
+        const Kutil::RoiPoint point = chainOf(state, layer.id).unmap(canvasPoint);
         if (point.x >= text.boundsX && point.x <= text.boundsX + text.boundsWidth &&
             point.y >= text.boundsY && point.y <= text.boundsY + text.boundsHeight) {
             return i;
@@ -102,11 +110,11 @@ Kutil::RoiPoint TextTool::handlePoint(const Kdata::TextContent& text, int handle
     }
 }
 
-int TextTool::hitHandle(const Kdata::TextContent& text, const Kutil::CanvasTransform& transform, const ImVec2& mouse) {
+int TextTool::hitHandle(const Kdata::TextContent& text, const Kutil::TransformChain& chain, const Kutil::CanvasTransform& transform, const ImVec2& mouse) {
     int best = -1;
     float bestDistance = HANDLE_HIT_RADIUS;
     for (int handle = 0; handle < HANDLE_COUNT; ++handle) {
-        const Kutil::RoiPoint screen = transform.normalizedToScreen(handlePoint(text, handle));
+        const Kutil::RoiPoint screen = transform.normalizedToScreen(chain.map(handlePoint(text, handle)));
         const float distance = std::hypot(mouse.x - screen.x, mouse.y - screen.y);
         if (distance <= bestDistance) {
             bestDistance = distance;
@@ -117,10 +125,11 @@ int TextTool::hitHandle(const Kdata::TextContent& text, const Kutil::CanvasTrans
 }
 
 // İmleç ekrandaki yöne göre seçilir (görünüm döndürülmüş / aynalanmış olabilir).
-ImGuiMouseCursor TextTool::handleCursor(const Kdata::TextContent& text, const Kutil::CanvasTransform& transform, int handle) {
+ImGuiMouseCursor TextTool::handleCursor(const Kdata::TextContent& text, const Kutil::TransformChain& chain,
+                                        const Kutil::CanvasTransform& transform, int handle) {
     const Kutil::RoiPoint center = transform.normalizedToScreen(
-        {text.boundsX + text.boundsWidth * 0.5f, text.boundsY + text.boundsHeight * 0.5f});
-    const Kutil::RoiPoint point = transform.normalizedToScreen(handlePoint(text, handle));
+        chain.map({text.boundsX + text.boundsWidth * 0.5f, text.boundsY + text.boundsHeight * 0.5f}));
+    const Kutil::RoiPoint point = transform.normalizedToScreen(chain.map(handlePoint(text, handle)));
     const float dx = point.x - center.x;
     const float dy = point.y - center.y;
     if (handle >= 4) return std::fabs(dx) >= std::fabs(dy) ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS;
@@ -225,7 +234,7 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
 
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
-    const int hoveredHandle = (editing != nullptr && !editing->isLocked) ? hitHandle(editing->text, transform, mouse) : -1;
+    const int hoveredHandle = (editing != nullptr && !editing->isLocked) ? hitHandle(editing->text, chainOf(state, editing->id), transform, mouse) : -1;
 
     if (canvasActivated) {
         dragStart = point;
@@ -252,6 +261,7 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
 
         if (Kdata::Layer* layer = findLayer(state, dragLayerId)) {
             const Kdata::TextContent& text = layer->text;
+            dragStart = chainOf(state, layer->id).unmap(point);   // sürükleme katmanın uzayında ölçülür
             dragOriginX = text.x;
             dragOriginY = text.y;
             originBoxWidth = text.boxWidth;
@@ -269,10 +279,11 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
             dragMode = DragMode::NONE;
         } else {
             if (canvasActive) {
-                const Kutil::RoiPoint startScreen = transform.normalizedToScreen(dragStart);
+                const Kutil::TransformChain chain = chainOf(state, layer != nullptr ? layer->id : -1);
+                const Kutil::RoiPoint startScreen = transform.normalizedToScreen(chain.map(dragStart));
                 if (std::hypot(mouse.x - startScreen.x, mouse.y - startScreen.y) > DRAG_THRESHOLD_PIXELS) dragMoved = true;
                 dragCurrent = point;
-                if (dragMoved && layer != nullptr) applyDrag(state, *layer, point, transform);
+                if (dragMoved && layer != nullptr) applyDrag(state, *layer, chain.unmap(point), transform);
             }
 
             if (canvasReleased) {
@@ -298,9 +309,9 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
         ImGuiMouseCursor cursor = ImGuiMouseCursor_TextInput;
         if (dragMode == DragMode::MOVE) cursor = ImGuiMouseCursor_ResizeAll;
         else if (dragMode == DragMode::RESIZE_LEFT || dragMode == DragMode::RESIZE_RIGHT || dragMode == DragMode::SCALE) {
-            if (Kdata::Layer* layer = findLayer(state, dragLayerId)) cursor = handleCursor(layer->text, transform, dragHandle);
+            if (Kdata::Layer* layer = findLayer(state, dragLayerId)) cursor = handleCursor(layer->text, chainOf(state, layer->id), transform, dragHandle);
         } else if (dragMode == DragMode::NONE) {
-            if (hoveredHandle >= 0) cursor = handleCursor(editing->text, transform, hoveredHandle);
+            if (hoveredHandle >= 0) cursor = handleCursor(editing->text, chainOf(state, editing->id), transform, hoveredHandle);
             else if (hitTest(state, point) >= 0) cursor = ImGuiMouseCursor_ResizeAll;
         }
         ImGui::SetMouseCursor(cursor);
@@ -325,7 +336,7 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
             continue;
         }
         ImVec2 min, max;
-        screenBox(layer.text, transform, min, max);
+        screenBox(layer.text, chainOf(state, layer.id), transform, min, max);
         const bool hovered = dragMode == DragMode::NONE && mouse.x >= min.x && mouse.x <= max.x &&
                              mouse.y >= min.y && mouse.y <= max.y;
         drawList->AddRect(min, max, hovered ? SircaTheme::u32(SircaTheme::withAlpha(palette.accent, 0.7f))
@@ -335,17 +346,18 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
     // Düzenlenen metin: kutu + tutamaklar
     if (editingLayer != nullptr) {
         const Kdata::TextContent& text = editingLayer->text;
+        const Kutil::TransformChain chain = chainOf(state, editingLayer->id);
         Kutil::RoiPoint corners[4];
-        for (int i = 0; i < 4; ++i) corners[i] = transform.normalizedToScreen(handlePoint(text, i));
+        for (int i = 0; i < 4; ++i) corners[i] = transform.normalizedToScreen(chain.map(handlePoint(text, i)));
         for (int i = 0; i < 4; ++i) {
             const Kutil::RoiPoint& a = corners[i];
             const Kutil::RoiPoint& b = corners[(i + 1) % 4];
             drawList->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), accent, 1.5f);
         }
         if (!editingLayer->isLocked) {
-            const int hovered = dragMode == DragMode::NONE ? hitHandle(text, transform, mouse) : dragHandle;
+            const int hovered = dragMode == DragMode::NONE ? hitHandle(text, chain, transform, mouse) : dragHandle;
             for (int handle = 0; handle < HANDLE_COUNT; ++handle) {
-                const Kutil::RoiPoint p = transform.normalizedToScreen(handlePoint(text, handle));
+                const Kutil::RoiPoint p = transform.normalizedToScreen(chain.map(handlePoint(text, handle)));
                 const bool lit = handle == hovered;
                 if (handle < 4) {
                     const float half = lit ? 5.5f : 4.5f;
@@ -354,7 +366,7 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
                     drawList->AddRect(ImVec2(p.x - half, p.y - half), ImVec2(p.x + half, p.y + half), accent, 2.0f, 0, 1.5f);
                 } else {
                     // Kenar tutamağı: kutu kenarı boyunca uzun hap
-                    const Kutil::RoiPoint top = transform.normalizedToScreen(handlePoint(text, handle == 4 ? 0 : 1));
+                    const Kutil::RoiPoint top = transform.normalizedToScreen(chain.map(handlePoint(text, handle == 4 ? 0 : 1)));
                     const bool vertical = std::fabs(top.y - p.y) >= std::fabs(top.x - p.x);
                     const float along = lit ? 9.0f : 7.0f;
                     const float across = 3.5f;
@@ -384,7 +396,7 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
 
     // Boş yerde önizleme: yazının boyunda imleç çizgisi + ipucu
     const bool overText = hitTest(state, point) >= 0 ||
-                          (editingLayer != nullptr && hitHandle(editingLayer->text, transform, mouse) >= 0);
+                          (editingLayer != nullptr && hitHandle(editingLayer->text, chainOf(state, editingLayer->id), transform, mouse) >= 0);
     if (dragMode == DragMode::NONE && !overText && ImGui::IsWindowHovered() && point.x >= 0.0f && point.x <= 1.0f &&
         point.y >= 0.0f && point.y <= 1.0f) {
         const float lineHeight = std::max(8.0f, state.tools.textCtx.style.fontSize * transform.pixelScale() * 1.2f);
@@ -416,7 +428,7 @@ void TextTool::drawEditor(Kdata::WorkspaceStateData& state, const Kutil::CanvasT
     }
 
     ImVec2 boxMin, boxMax;
-    screenBox(layer->text, transform, boxMin, boxMax);
+    screenBox(layer->text, chainOf(state, layer->id), transform, boxMin, boxMax);
     const float left = std::clamp(boxMin.x, canvasMin.x + 8.0f, canvasMax.x - EDITOR_WIDTH - 8.0f);
     float top = boxMax.y + 8.0f;
     if (top + EDITOR_HEIGHT > canvasMax.y - 8.0f) top = std::max(canvasMin.y + 8.0f, boxMin.y - EDITOR_HEIGHT - 8.0f);

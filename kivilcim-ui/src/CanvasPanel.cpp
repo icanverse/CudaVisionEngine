@@ -33,6 +33,7 @@ bool isSelectionTool(Kdata::CanvasTool tool) {
 const char* toolHint(Kdata::CanvasTool tool) {
     if (isSelectionTool(tool)) return "Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
     if (tool == Kdata::CanvasTool::CROP) return "Tutamakları sürükle  ·  Enter: uygula  ·  Esc: vazgeç";
+    if (tool == Kdata::CanvasTool::TRANSFORM) return "Köşe: ölçek  ·  Dışı: döndür  ·  İçi: taşı  ·  Shift: oran / 15°  ·  Alt: ortadan  ·  Enter: bitti  ·  Esc: vazgeç";
     if (isPaintTool(tool)) return "Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır";
     if (tool == Kdata::CanvasTool::MOVE) return "Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır";
     if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return "Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç";
@@ -205,6 +206,7 @@ void CanvasPanel::render(
             selectionTool.cancel();
         }
         cropTool.update(*state, fullTransform, hovered, activated, active);
+        transformTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TRANSFORM && activated, active);
         handlePaintInput(state, croppedTransform, isPaintTool(tool) && activated, active, released);
         textTool.update(*state, croppedTransform, hovered, tool == Kdata::CanvasTool::TEXT && activated, active, released);
         handleMoveInput(state, croppedTransform, movesPixels && activated, active, released);
@@ -229,6 +231,7 @@ void CanvasPanel::render(
         cropTool.draw(drawList, transform, contentMin, contentMax);
         if (hovered && isPaintTool(tool)) drawBrushCursor(drawList, state, transform);
         textTool.draw(drawList, *state, transform);
+        transformTool.draw(drawList, *state, transform);
         magneticTool.draw(drawList, *state, transform);
         rangeTool.draw(drawList);
     } else {

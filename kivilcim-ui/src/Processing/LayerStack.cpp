@@ -80,6 +80,12 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeli
             content.style = context.style;
             const int id = addTextLayer(layers, content);
             if (id >= 0) {
+                // Dönüştürülmüş grubun içinde tıklanan yer grubun uzayına çevrilir.
+                const int index = Kdata::LayerTree::indexOf(layers, id);
+                const Kutil::TransformChain chain = Kdata::LayerTree::transformChain(layers, index, static_cast<float>(width) / height);
+                const Kutil::RoiPoint anchor = chain.unmap({content.x, content.y});
+                layers.layers[index].text.x = anchor.x;
+                layers.layers[index].text.y = anchor.y;
                 state.textEdit.layerId = id;
                 state.textEdit.focusRequested = true;
                 state.layers.activeAdjustmentId = -1;

@@ -96,7 +96,7 @@ public:
     Kscript::ImageHandle apply(Kscript::CommandId, Kscript::ImageHandle, const Kscript::CallArguments&, std::string& error) override {
         return refuse(error);
     }
-    bool composeText(Kscript::ImageHandle, const Kscript::TextSpec&, std::string& error) override {
+    bool composeText(Kscript::ImageHandle, const Kscript::TextSpec&, const std::vector<Kscript::LayerTransformStep>&, std::string& error) override {
         refuse(error);
         return false;
     }

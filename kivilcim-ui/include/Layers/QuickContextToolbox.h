@@ -5,6 +5,7 @@
 #include "imgui.h"
 
 #include "Layers/QuickCropToolbox.h"
+#include "Layers/QuickTransformToolbox.h"
 #include "Layers/QuickDrawToolbox.h"
 #include "Layers/QuickSelectionToolbox.h"
 #include "Layers/QuickShapeToolbox.h"
@@ -25,6 +26,7 @@ public:
 private:
     QuickSelectionToolbox selectionToolbox;
     QuickCropToolbox cropToolbox;
+    QuickTransformToolbox transformToolbox;
     QuickDrawToolbox drawToolbox;
     QuickShapeToolbox shapeToolbox;
     QuickTextToolbox textToolbox;

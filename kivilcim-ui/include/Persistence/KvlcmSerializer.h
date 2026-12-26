@@ -556,9 +556,17 @@ namespace Kivilcim {
                     }
                     meta << "L_MAT_GRAPH: " << escape(m.graphText) << "\n" << std::setprecision(6);
                 }
-                meta << "L_TRANSFORM: " << layer.transform.posX << " " << layer.transform.posY << " "
+                // Dönüşüm; dayanak ve bükme yalnızca varsa (eski sürümler satırı yok sayar).
+                meta << std::setprecision(8) << "L_TRANSFORM: " << layer.transform.posX << " " << layer.transform.posY << " "
                                         << layer.transform.scaleX << " " << layer.transform.scaleY << " "
-                                        << layer.transform.rotation << "\n";
+                                        << layer.transform.rotation << " " << layer.transform.pivotX << " " << layer.transform.pivotY << "\n";
+                if (layer.transform.warp.active) {
+                    const Kutil::WarpMesh& warp = layer.transform.warp;
+                    meta << "L_WARP: " << warp.left << " " << warp.top << " " << warp.right << " " << warp.bottom;
+                    for (const Kutil::RoiPoint& point : warp.points) meta << " " << point.x << " " << point.y;
+                    meta << "\n";
+                }
+                meta << std::setprecision(6);
                 meta << "MASK_ACTIVE: " << layer.layerMask.isActive << "\n";
                 if(layer.layerMask.isActive) {
                     meta << "MASK_BOUNDS: " << layer.layerMask.boundsWidth << " " << layer.layerMask.boundsHeight << "\n";
@@ -658,6 +666,25 @@ namespace Kivilcim {
                         int enabled = 1;
                         values >> tempLayer.pixelMask.id >> enabled;
                         tempLayer.pixelMask.enabled = enabled != 0;
+                    }
+                    else if (line.find("L_TRANSFORM: ") == 0) {
+                        std::istringstream values(line.substr(13));
+                        Kdata::Transform transform;
+                        values >> transform.posX >> transform.posY >> transform.scaleX >> transform.scaleY >> transform.rotation;
+                        if (values) {
+                            Kdata::Transform pivoted = transform;
+                            if (values >> pivoted.pivotX >> pivoted.pivotY) transform = pivoted;   // eski dosyada dayanak yok
+                            transform.warp = tempLayer.transform.warp;
+                            tempLayer.transform = transform;
+                        }
+                    }
+                    else if (line.find("L_WARP: ") == 0) {
+                        std::istringstream values(line.substr(8));
+                        Kutil::WarpMesh warp;
+                        warp.active = true;
+                        values >> warp.left >> warp.top >> warp.right >> warp.bottom;
+                        for (Kutil::RoiPoint& point : warp.points) values >> point.x >> point.y;
+                        if (values && warp.right > warp.left && warp.bottom > warp.top) tempLayer.transform.warp = warp;
                     }
                     else if (line.find("L_ADJUST_PIXEL_MASK: ") == 0) {
                         std::istringstream values(line.substr(21));

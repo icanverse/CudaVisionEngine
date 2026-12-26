@@ -30,6 +30,8 @@ namespace Kscript {
         BLEND, LAYER, CROP, RESIZE,
         // Katmanlar: metin ekleme, ışıklandırma
         ADD_TEXT, ILLUMINATE, AMBIENT, SHADOW_STRENGTH,
+        // Katman dönüşümü: yalnızca katman(…) ve ekle(…) zincirinde, yazıldığı sırayla
+        TRANSFORM, WARP, WARP_POINTS,
         // Metin
         TEXT_POSITION, TEXT_SIZE, TEXT_FONT, TEXT_COLOR, TEXT_BOLD, TEXT_ITALIC, TEXT_ALIGN, TEXT_WIDTH,
         TEXT_OUTLINE, TEXT_SHADOW,
@@ -50,6 +52,12 @@ namespace Kscript {
         // Eklenti ayarları ve bildirim
         SETTING, SETTING_WRITE, NOTIFY, PICK_OPEN, PICK_SAVE
     };
+
+    // Katman zinciri: foto.katman("a.png").buk("yay", 0.4).donustur(0.1, 0, 0.5)
+    [[nodiscard]] constexpr bool isLayerTransform(CommandId id) {
+        return id == CommandId::TRANSFORM || id == CommandId::WARP || id == CommandId::WARP_POINTS;
+    }
+    [[nodiscard]] constexpr bool isTransformable(CommandId id) { return id == CommandId::LAYER || id == CommandId::ADD_TEXT; }
 
     enum class CommandKind {
         FUNCTION,   // oku("...")

@@ -193,6 +193,27 @@ std::vector<Command> buildCommands() {
         // ---------------------------------------------------------------- katmanlar
         method(CommandId::ADD_TEXT, C::COMPOSE, T::IMAGE, "ekle", "add", {{"metin", "text", T::TEXT, false, 0.0}}, T::IMAGE, true,
                "Metin katmanını resmin üstüne çizer.", "Draws a text layer onto the image."),
+        method(CommandId::TRANSFORM, C::COMPOSE, T::IMAGE, "donustur", "transform",
+               {number("x", "x", 0.0), number("y", "y", 0.0), number("olcekX", "scaleX", 1.0), number("olcekY", "scaleY", 1.0),
+                number("aci", "angle", 0.0), number("eksenX", "pivotX", 0.5), number("eksenY", "pivotY", 0.5)},
+               T::IMAGE, true,
+               "Konan katmanı kaydırır (0-1), ölçekler (1 aynı, eksi değer aynalar) ve döndürür (derece, saat yönü). Yalnızca "
+               "katman(…) ya da ekle(…) ardından; birden çok kez yazılırsa sırayla uygulanır. olcekY verilmezse olcekX. "
+               "Ör. foto.katman(\"logo.png\").donustur(0.2, 0.1, 0.5, 0.5, 15).",
+               "Moves (0-1), scales (1 = same, negative mirrors) and rotates (degrees, clockwise) the placed layer. Only after "
+               "layer(…) or add(…); repeated calls apply in order. scaleY defaults to scaleX. "
+               "E.g. photo.layer(\"logo.png\").transform(0.2, 0.1, 0.5, 0.5, 15)."),
+        method(CommandId::WARP, C::COMPOSE, T::IMAGE, "buk", "warp", {text("bicim", "shape"), number("miktar", "amount", 0.5)}, T::IMAGE, true,
+               "Konan katmanı hazır biçimde büker: yay, kemer, dalga, siskin, buzuk, bayrak, burgu. Miktar -1 … 1. Yalnızca "
+               "katman(…) ya da ekle(…) ardından. Ör. foto.ekle(yazi).buk(\"yay\", 0.4).",
+               "Warps the placed layer: arc, arch, wave, bulge, pinch, flag, twist. Amount -1 … 1. Only after layer(…) or add(…). "
+               "E.g. photo.add(text).warp(\"arc\", 0.4)."),
+        method(CommandId::WARP_POINTS, C::COMPOSE, T::IMAGE, "bukNokta", "warpPoints",
+               {number("sol", "left", 0.0, false), number("ust", "top", 0.0, false), number("sag", "right", 1.0, false),
+                number("alt", "bottom", 1.0, false), points()},
+               T::IMAGE, true,
+               "Konan katmanı 4×4 noktalı yüzeyle büker: önce kutu (0-1), sonra yukarıdan aşağıya satır satır 16 noktanın x, y'si.",
+               "Warps the placed layer with a 4×4 point surface: the box (0-1), then x, y of 16 points row by row from the top."),
         method(CommandId::ILLUMINATE, C::LIGHT, T::IMAGE, "yak", "illuminate",
                {{"fiziksel", "depth", T::DEPTH, false, 0.0}, {"isiklar", "lights", T::LIGHT, false, 0.0, true}}, T::IMAGE, true,
                "Fiziksel katmanın derinliğiyle ışıkları yakar. Ardından .ortam() ve .golge() ile ayarlanır.",

@@ -70,6 +70,22 @@ namespace Kdata {
         float offsetY = 0.0f;
     };
 
+    // Dönüştürme aracının durumu. Kutu: seçili katmanın saydam olmayan içeriği, katmanın kendi uzayında (normalize);
+    // Kui::TransformPipeline ölçer, araç ve paneller okur.
+    struct TransformEditData {
+        int layerId = -1;               // kutunun ölçüldüğü katman
+        bool hasBounds = false;         // false: katman boş
+        float left = 0.0f;
+        float top = 0.0f;
+        float right = 1.0f;
+        float bottom = 1.0f;
+        bool warpMode = false;          // tutamaklar: ölçek-döndürme yerine bükme ağı
+        bool keepAspect = true;         // köşeden ölçek oranı korur (Shift tersine çevirir)
+        int warpPreset = -1;            // paneldeki hazır bükme; -1: elle
+        float warpAmount = 0.5f;        // -1 … 1
+        bool rasterizeRequested = false; // "Piksellere işle"
+    };
+
     // Metin aracının düzenleme durumu. layerId >= 0 iken o metin katmanı düzenlenir;
     // pending*: LAYER_ADD_TEXT ile oluşturulacak katmanın normalize konumu.
     struct TextEditData {

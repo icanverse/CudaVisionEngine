@@ -213,6 +213,7 @@ CompletionResult Completion::complete(std::string_view source, int line, int byt
             if (target != ValueType::ANY && command.target != target) continue;
             const bool chainOnly = command.id == CommandId::AMBIENT || command.id == CommandId::SHADOW_STRENGTH;
             if (chainOnly && !inIlluminateChain) continue;
+            if (isLayerTransform(command.id) && (last == nullptr || !(isTransformable(last->id) || isLayerTransform(last->id)))) continue;
             if (!names.insert(command.name(language)).second) continue;   // tür bilinmiyorsa aynı ad bir kez
             CompletionItem item = commandItem(command, language);
             if (target == ValueType::ANY) item.detail += std::string(" · ") + typeName(command.target);

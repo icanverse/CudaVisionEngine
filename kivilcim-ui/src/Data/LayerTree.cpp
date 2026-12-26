@@ -63,6 +63,34 @@ bool LayerTree::isShown(const LayerData& layers, int index) {
     return true;
 }
 
+bool LayerTree::canTransform(const Layer& layer) {
+    return !layer.isBackground && (layer.type == LayerType::PIXEL || layer.type == LayerType::TEXT || layer.type == LayerType::GROUP);
+}
+
+Kutil::TransformChain LayerTree::transformChain(const LayerData& layers, int index, float aspect, bool includeSelf) {
+    Kutil::TransformChain chain(aspect);
+    if (index < 0 || index >= static_cast<int>(layers.layers.size()) || !canTransform(layers.layers[index])) return chain;
+    if (includeSelf) chain.add(layers.layers[index].transform);
+    int parent = indexOf(layers, layers.layers[index].parentId);
+    for (std::size_t guard = 0; parent >= 0 && guard <= layers.layers.size(); ++guard) {
+        chain.add(layers.layers[parent].transform);
+        parent = indexOf(layers, layers.layers[parent].parentId);
+    }
+    return chain;
+}
+
+void LayerTree::placeOutsideTransforms(LayerData& layers, int id) {
+    int outermost = -1;
+    int parent = indexOf(layers, id);
+    for (std::size_t guard = 0; parent >= 0 && guard <= layers.layers.size(); ++guard) {
+        if (layers.layers[parent].id != id && !layers.layers[parent].transform.isIdentity()) outermost = layers.layers[parent].id;
+        parent = indexOf(layers, layers.layers[parent].parentId);
+    }
+    if (outermost < 0) return;
+    layers.layers[indexOf(layers, id)].isClipped = false;
+    if (moveTo(layers, id, {outermost, Place::ABOVE})) layers.activeLayerIndex = indexOf(layers, id);
+}
+
 int LayerTree::clipBase(const LayerData& layers, int index) {
     if (!layers.layers[index].isClipped) return -1;
     const int parentId = layers.layers[index].parentId;

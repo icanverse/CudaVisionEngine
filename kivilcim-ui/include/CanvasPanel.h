@@ -7,6 +7,7 @@
 #include "Tools/MagneticLassoTool.h"
 #include "Tools/SelectionTool.h"
 #include "Tools/TextTool.h"
+#include "Tools/TransformTool.h"
 #include "Transform/CanvasTransform.h"
 
 #include "Data/ToolData.h"
@@ -47,6 +48,7 @@ public:
 private:
     Kui::SelectionTool selectionTool;
     Kui::CropTool cropTool;
+    Kui::TransformTool transformTool;
     Kui::TextTool textTool;
     Kui::MagneticLassoTool magneticTool;
     Kui::ColorRangeTool rangeTool;

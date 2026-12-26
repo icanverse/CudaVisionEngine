@@ -58,6 +58,8 @@ namespace Kui {
                             AdjustmentPipeline& adjustments, const unsigned char* mask, Buffer& out);
         // Seçili katman kesilebilir mi (piksel katmanı, kilitsiz)?
         static bool canRemove(const Kdata::WorkspaceStateData& state);
+        // Seçili katman ya da içinde olduğu gruplardan biri dönüştürülmüş mü?
+        static bool isTransformed(const Kdata::WorkspaceStateData& state);
         static bool removeSelected(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const unsigned char* mask);
         static int pasteAsLayer(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const Buffer& pixels);
         void cancelMove();

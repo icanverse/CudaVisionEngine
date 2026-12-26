@@ -34,6 +34,16 @@ namespace Kdata {
         // Kırpılmış katmanın tabanı (aynı gruptaki, altındaki ilk kırpılmamış görüntülü katman); yoksa -1.
         [[nodiscard]] static int clipBase(const LayerData& layers, int index);
 
+        // Katman dönüştürülebilir mi (piksel, metin, grup; arka plan değil)?
+        [[nodiscard]] static bool canTransform(const Layer& layer);
+        // Katmanın piksellerinden tuvale: kendi dönüşümü, sonra içinde olduğu grupların dönüşümleri. includeSelf false:
+        // yalnızca gruplar. aspect: belgenin genişlik / yükseklik oranı.
+        [[nodiscard]] static Kutil::TransformChain transformChain(const LayerData& layers, int index, float aspect, bool includeSelf = true);
+
+        // Tuval uzayındaki içerik (yapıştırılan, taşınan parça) dönüştürülmüş bir grubun içine düşerse grubun üstüne alınır:
+        // yoksa ikinci kez dönüşürdü.
+        static void placeOutsideTransforms(LayerData& layers, int id);
+
         [[nodiscard]] static bool canMoveTo(const LayerData& layers, int id, const Target& target);
         static bool moveTo(LayerData& layers, int id, const Target& target);
         // Yukarı (+1) / aşağı (-1) düğmesinin hedefi: komşunun öte yanı, açık grubun içi ya da gruptan dışarı.

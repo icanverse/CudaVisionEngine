@@ -416,6 +416,16 @@ private:
                                                          expression.text + "(…)");
                     }
                 }
+                // donustur / buk / bukNokta yalnızca konan katmanın zincirinde
+                if (isLayerTransform(command->id)) {
+                    const Expression& previous = *expression.target;
+                    const bool afterLayer = previous.kind == Expression::Kind::METHOD && previous.command != nullptr &&
+                                            (isTransformable(previous.command->id) || isLayerTransform(previous.command->id));
+                    if (!afterLayer) {
+                        report(expression.nameRange, std::string("'") + expression.text + "' yalnızca katman(…) ya da ekle(…) ardından kullanılır: " +
+                                                         "foto.katman(\"logo.png\")." + expression.text + "(…)");
+                    }
+                }
                 // Hedef bilinmiyorsa (işlem parametresi) dönüş de belirsizdir.
                 if (target == ValueType::ANY && command->mutates) return ValueType::ANY;
                 return command->returns;

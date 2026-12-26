@@ -22,6 +22,7 @@
 #include "Processing/SelectionPipeline.h"
 #include "Processing/PaintPipeline.h"
 #include "Processing/TextPipeline.h"
+#include "Processing/TransformPipeline.h"
 #include "Processing/ClipboardPipeline.h"
 #include "Processing/MagneticLassoPipeline.h"
 #include "Processing/LightingPipeline.h"
@@ -157,6 +158,7 @@ private:
     Kui::LayerStack layerStack;
     Kui::SelectionPipeline selectionPipeline;
     Kui::PaintPipeline paintPipeline;
+    Kui::TransformPipeline transformPipeline;
     Kui::TextPipeline textPipeline;
     Kui::ClipboardPipeline clipboardPipeline;
     Kui::MagneticLassoPipeline magneticPipeline;

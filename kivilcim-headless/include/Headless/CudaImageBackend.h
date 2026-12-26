@@ -42,7 +42,8 @@ namespace Kheadless {
         void release(Kscript::ImageHandle image) override;
         Kscript::ImageHandle apply(Kscript::CommandId command, Kscript::ImageHandle image,
                                    const Kscript::CallArguments& arguments, std::string& error) override;
-        bool composeText(Kscript::ImageHandle image, const Kscript::TextSpec& text, std::string& error) override;
+        bool composeText(Kscript::ImageHandle image, const Kscript::TextSpec& text,
+                         const std::vector<Kscript::LayerTransformStep>& transforms, std::string& error) override;
         bool illuminate(Kscript::ImageHandle image, const Kscript::DepthSpec& depth, const std::vector<Kscript::LightSpec>& lights,
                         const Kscript::IlluminateSettings& settings, std::string& error) override;
         Kscript::ImageHandle depthToImage(const Kscript::DepthSpec& depth, Kscript::ImageHandle reference,

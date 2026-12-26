@@ -6,6 +6,7 @@
 #include "Data/LayerData.h"
 #include "Data/ToolData.h"
 #include "Mask/SelectionMask.h"
+#include "Transform/LayerResampler.h"
 
 #include <cstdint>
 #include <memory>
@@ -54,6 +55,10 @@ namespace Kui {
     // karışır (opaklık / maske varsa grup öncesi görüntüyle karıştırılır); ayarı ya da başka bir karışım modu
     // olan grup saydam bir ara tamponda birleşip tek katman gibi bindirilir. Kırpılmış katmanlar tabanlarıyla
     // birlikte ara tamponda, tabanın alfası korunarak birleşir. Ara tamponlar bu hattın boyutunda float RGBA'dır.
+    //
+    // Dönüşüm (Layer::transform ve grupların dönüşümleri): katman belge çözünürlüğündeki piksellerinden doğrudan bu hattın
+    // boyutuna tek örneklemeyle dönüştürülür (Kutil::LayerResampler); maskeleri de aynı dönüşümden geçer. Ayarlar
+    // dönüştürülmüş görüntüye uygulanır. Metin büyütülüyorsa daha yüksek çözünürlükte yeniden çizilir.
     //
     // Belge çözünürlüğü: kaynağın kendi boyutu (uzun kenar en çok MAX_DOCUMENT_SIDE). Piksel / metin
     // katmanları ve seçim maskesi bu boyutta saklanır (LayerStack); önizleme proxy boyutunda üretilir,
@@ -151,6 +156,7 @@ namespace Kui {
             bool clipped;
             Kdata::PixelMask mask;
             unsigned long long maskRevision;
+            Kdata::Transform transform;
             bool operator==(const LayerSignature&) const = default;
         };
 
@@ -158,11 +164,24 @@ namespace Kui {
             Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // bu hattın boyutunda RGBA8
             unsigned long long revision = ~0ULL;
             const unsigned char* source = nullptr;   // ölçeklendiği katman tamponu (kopyala-yaz sonrası değişir)
+            std::uint64_t transform = 0;             // dönüşüm zincirinin imzası (0: yok)
         };
 
         struct ScaledMask {
             Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;   // bu hattın boyutunda 8 bit
             unsigned long long revision = 0;
+            std::uint64_t transform = 0;
+        };
+
+        // Büyütülen metnin yüksek çözünürlüklü kaynağı.
+        struct DetailedText {
+            Kivilcim::Core::Cuda::CudaBuffer<unsigned char> pixels;
+            const unsigned char* source = nullptr;
+            unsigned long long revision = ~0ULL;
+            int factor = 0;
+            int width = 0;                  // yalnızca metnin bölgesi (Kutil::TextDetail)
+            int height = 0;
+            Kutil::LayerTransform placement;
         };
 
         struct AdjustedLayer {
@@ -172,20 +191,21 @@ namespace Kui {
 
         bool uploadSource(const float* pixels, int width, int height, int sourceWidth, int sourceHeight);
         // Motorun güncel görüntüsüne (float RGB) ayar listesini uygular.
+        // chain: ayar maskelerinin dönüşümü (katmanınki).
         // coverage: katmanın RGBA8'i (yakalanan histogramda saydam pikseller sayılmaz); contentKey: imzası.
-        void applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments,
+        void applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments, const Kutil::TransformChain& chain,
                               const unsigned char* coverage = nullptr, std::uint64_t contentKey = 0);
         // İzlenen ayar bu listede ve girişi değiştiyse onun girişinin imzası; yoksa 0.
         [[nodiscard]] std::uint64_t pendingCapture(const std::vector<Kdata::LayerAdjustment>& adjustments, std::uint64_t contentKey) const;
         void applyAdjustment(const Kdata::LayerAdjustment& adjustment);
         // Maskeli ayarın proxy boyutlu maskesi (yalnızca şekil / yumuşatma değişince yeniden üretilir).
         // Piksel maskesi varsa o kullanılır. nullptr: ayar her yerde etkili.
-        const unsigned char* adjustmentMask(const Kdata::LayerAdjustment& adjustment);
+        const unsigned char* adjustmentMask(const Kdata::LayerAdjustment& adjustment, const Kutil::TransformChain& chain);
         // Artık var olmayan maskeli ayarların maskelerini bırakır.
         void pruneAdjustmentMasks(const Kdata::LayerData& layers);
         void processBackground(const Kdata::Layer* background);
         const unsigned char* processPixelLayer(const Kdata::Layer& layer, const unsigned char* pixels,
-                                               unsigned long long contentRevision);
+                                               unsigned long long contentRevision, const Kutil::TransformChain& chain);
         void composite(const Kdata::LayerData& layers, const LayerStack& layerStack);
 
         using FloatBuffer = Kivilcim::Core::Cuda::CudaBuffer<float>;
@@ -213,8 +233,9 @@ namespace Kui {
         void drawLayer(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, float* backdrop,
                        const DrawStyle& style);
         void drawGroup(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, const DrawStyle& style);
-        // Maskenin bu hattın boyutundaki hali; maske yoksa ya da kapalıysa nullptr.
-        const unsigned char* pixelMask(const Kdata::PixelMask& mask, const LayerStack& layerStack);
+        // Maskenin bu hattın boyutundaki, dönüştürülmüş hali; maske yoksa ya da kapalıysa nullptr.
+        const unsigned char* pixelMask(const Kdata::PixelMask& mask, const LayerStack& layerStack, const Kutil::TransformChain& chain = {});
+        [[nodiscard]] Kutil::TransformChain chainOf(const Kdata::LayerData& layers, int index) const;
         // Ayar listesinin imzası, piksel maskelerinin sürümüyle.
         [[nodiscard]] std::uint64_t adjustmentsKey(const std::vector<Kdata::LayerAdjustment>& adjustments) const;
         // Katmanın ayarlarının gördüğü içeriğin anahtarı (grupta üyelerin durumu).
@@ -222,10 +243,13 @@ namespace Kui {
         bool presentDisplay(const LayerStack& layerStack);
         // Katmanın bu hattın boyutundaki pikselleri (LayerStack proxy boyutundan farklıysa: metin yeniden
         // çizilir, diğerleri büyütülür).
-        const unsigned char* layerPixels(const Kdata::Layer& layer, const LayerStack& layerStack);
+        const unsigned char* layerPixels(const Kdata::Layer& layer, const LayerStack& layerStack, const Kutil::TransformChain& chain);
 
         bool offscreen = false;
         std::unordered_map<int, ScaledLayer> scaledLayers;              // katman id → büyütülmüş piksel
+        std::unordered_map<int, DetailedText> detailedTexts;            // katman id → büyütülmüş metin kaynağı
+        std::unordered_map<int, Kivilcim::Core::Cuda::CudaBuffer<unsigned char>> movedMasks;   // ayar id → dönüştürülmüş şekil maskesi
+        Kutil::LayerResampler resampler;
         std::unique_ptr<Kutil::TextRasterizer> textRasterizer;          // ekransız modda metin katmanları
         std::unique_ptr<EngineFactory> engine;
         std::unique_ptr<CudaDynamicTexture> displayTexture;
@@ -249,6 +273,7 @@ namespace Kui {
         Kivilcim::Core::Cuda::CudaBuffer<unsigned char> coverageBytes;  // grup ayarı yakalanırken alfa
         int overlayMask = 0;       // düzenlenen maske: gizlediği yer önizlemede kırmızı örtülür (dışa aktarmada yok)
         int shownOverlay = 0;
+        Kutil::TransformChain overlayChain;
         std::uint64_t attemptedCapture = 0;                             // çizilmeyen katman her karede denenmez
 
         static constexpr int INPUT_SIDE = 512;

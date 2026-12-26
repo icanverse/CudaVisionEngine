@@ -1,8 +1,10 @@
 #include "Processing/PaintPipeline.h"
 
+#include "Data/LayerTree.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/MaskOperations.h"
 #include "Processing/SelectionPipeline.h"
+#include "Processing/TransformPipeline.h"
 
 #include <algorithm>
 
@@ -42,6 +44,7 @@ bool PaintPipeline::beginMaskStroke(Kdata::WorkspaceStateData& state, LayerStack
     settings.opacity = erase ? state.tools.eraseCtx.opacity : brush.maskOpacity;
     settings.maskValue = brush.maskReveal != erase ? 1.0f : 0.0f;
     stroke.beginMask(width, layerStack.getHeight(), strokeBase->data(), target->data(), selection.maskData(), settings);
+    stroke.setTransform(Kdata::LayerTree::transformChain(layers, layers.activeLayerIndex, TransformPipeline::aspectOf(layerStack)));
     strokeMaskId = maskId;
     return true;
 }
@@ -98,6 +101,8 @@ bool PaintPipeline::update(Kdata::WorkspaceStateData& state, LayerStack& layerSt
                 }
 
                 stroke.begin(width, height, strokeBase->data(), target->data(), selection.maskData(), settings);
+                stroke.setTransform(Kdata::LayerTree::transformChain(state.layers, Kdata::LayerTree::indexOf(state.layers, layerId),
+                                                                     TransformPipeline::aspectOf(layerStack)));
                 strokeLayerId = layerId;
             } else {
                 cancel();
@@ -110,6 +115,7 @@ bool PaintPipeline::update(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             stroke.addPoint({point.x * static_cast<float>(width), point.y * static_cast<float>(height)});
             painted = true;
         }
+        stroke.flush();
         if (painted && strokeMaskId != 0) layerStack.markMaskChanged(strokeMaskId);
         else if (painted) layerStack.markContentChanged();
     }

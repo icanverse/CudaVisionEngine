@@ -1,9 +1,11 @@
 #include "Processing/ClipboardPipeline.h"
 
+#include "Data/LayerTree.h"
 #include "OperationWrapper.cuh"
 #include "Processing/AdjustmentPipeline.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/SelectionPipeline.h"
+#include "Processing/TransformPipeline.h"
 
 #include <cuda_runtime.h>
 
@@ -54,7 +56,13 @@ bool ClipboardPipeline::capture(const Kdata::WorkspaceStateData& state, const La
     } else {
         const auto pixels = layerStack.pixelBuffer(layer->id);
         if (!pixels || pixels->size() != count) return false;
-        out.copyFromDevice(*pixels);
+        const Kutil::TransformChain chain =
+            Kdata::LayerTree::transformChain(state.layers, state.layers.activeLayerIndex, TransformPipeline::aspectOf(layerStack));
+        if (chain.isIdentity()) {
+            out.copyFromDevice(*pixels);
+        } else {   // tuvalde göründüğü haliyle alınır
+            Kutil::LayerResampler().rgba8(pixels->data(), width, height, out.data(), width, height, chain);
+        }
     }
 
     OperationWrapper::scaleAlphaByMask(out.data(), mask, width, height, false);
@@ -66,10 +74,17 @@ bool ClipboardPipeline::canRemove(const Kdata::WorkspaceStateData& state) {
     return layer != nullptr && layer->type == Kdata::LayerType::PIXEL && !layer->isBackground && !layer->isLocked;
 }
 
+bool ClipboardPipeline::isTransformed(const Kdata::WorkspaceStateData& state) {
+    return !Kdata::LayerTree::transformChain(state.layers, state.layers.activeLayerIndex, 1.0f).isIdentity();
+}
+
 bool ClipboardPipeline::removeSelected(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const unsigned char* mask) {
     if (!canRemove(state)) return false;
     LayerStack::PixelBuffer* target = layerStack.beginPixelWrite(activeLayer(state)->id);
     if (target == nullptr) return false;
+    TransformPipeline mapper;
+    Buffer mapped;
+    mask = mapper.maskForLayer(mask, state.layers, state.layers.activeLayerIndex, layerStack, mapped);
     OperationWrapper::scaleAlphaByMask(target->data(), mask, layerStack.getWidth(), layerStack.getHeight(), true);
     return true;
 }
@@ -77,6 +92,7 @@ bool ClipboardPipeline::removeSelected(Kdata::WorkspaceStateData& state, LayerSt
 int ClipboardPipeline::pasteAsLayer(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const Buffer& pixels) {
     const int id = layerStack.addPixelLayer(state.layers);
     if (id < 0) return -1;
+    Kdata::LayerTree::placeOutsideTransforms(state.layers, id);
     LayerStack::PixelBuffer* target = layerStack.beginPixelWrite(id);
     if (target == nullptr || target->size() != pixels.size()) return -1;
     target->copyFromDevice(pixels);
@@ -170,7 +186,15 @@ void ClipboardPipeline::updateMove(Kdata::WorkspaceStateData& state, LayerStack&
                 const std::size_t count = static_cast<std::size_t>(width) * height * 4;
                 if (moveRemainder.size() != count) moveRemainder.resizeDiscard(count);
 
-                if (canRemove(state)) {
+                if (canRemove(state) && isTransformed(state)) {
+                    // Dönüştürülmüş katman: parça yerinden kesilir, göründüğü haliyle yeni katmanda taşınır.
+                    removeSelected(state, layerStack, selection.maskData());
+                    layerStack.markContentChanged();
+                    moveRemainder.zero();
+                    moveLayerId = layerStack.addPixelLayer(state.layers);
+                    if (moveLayerId >= 0) Kdata::LayerTree::placeOutsideTransforms(state.layers, moveLayerId);
+                    if (moveLayerId >= 0) LayerAdjustments::selectLayer(state, state.layers.activeLayerIndex);
+                } else if (canRemove(state)) {
                     // Piksel katmanı: parça yerinden kalkar, katman yerinde kalır.
                     moveLayerId = layer->id;
                     moveRemainder.copyFromDevice(*layerStack.pixelBuffer(moveLayerId));
@@ -179,6 +203,7 @@ void ClipboardPipeline::updateMove(Kdata::WorkspaceStateData& state, LayerStack&
                     // Arka plan / metin değişmez: taşınan parça yeni katmana gider.
                     moveRemainder.zero();
                     moveLayerId = layerStack.addPixelLayer(state.layers);
+                    if (moveLayerId >= 0) Kdata::LayerTree::placeOutsideTransforms(state.layers, moveLayerId);
                     if (moveLayerId >= 0) LayerAdjustments::selectLayer(state, state.layers.activeLayerIndex);
                 }
 

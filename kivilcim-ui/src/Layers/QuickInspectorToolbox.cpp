@@ -3,6 +3,7 @@
 #include "Plugins/PluginIcons.h"
 #include "Plugins/PluginUi.h"
 #include "Layers/QuickContextToolbox.h"
+#include "Layers/QuickTransformToolbox.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
 #include "Dialogs/DialogFrame.h"
@@ -521,6 +522,10 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             ImGui::EndDisabled();
             break;
         }
+
+        case Kdata::CanvasTool::TRANSFORM:
+            QuickTransformToolbox::renderPanel(*state);
+            break;
 
         default:
             hintText("Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla");

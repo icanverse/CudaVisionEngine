@@ -4,6 +4,7 @@
 #include "Cuda/CudaBuffer.cuh"
 #include "Roi/RoiPolygon.h"
 #include "Roi/RoiRect.h"
+#include "Transform/LayerTransform.h"
 
 namespace Kutil {
 
@@ -38,7 +39,12 @@ namespace Kutil {
         // Aynı vuruş tek kanallı 8 bit maskeye: hedef, settings.maskValue değerine yaklaşır.
         void beginMask(int width, int height, const unsigned char* base, unsigned char* target,
                        const unsigned char* selection, const BrushSettings& settings);
+        // begin / beginMask'ten sonra: katman dönüştürülmüşse vuruş tuvalde birikir, katmanın kendi piksellerine eşlenir
+        // (tamponlar katmanın, noktalar ve seçim tuvalindir). Birleştirme flush() ile yapılır.
+        void setTransform(const TransformChain& chain);
         void addPoint(const RoiPoint& imagePoint);
+        // Biriken noktaları dönüştürülmüş katmana işler (kare başına bir kez); dönüşüm yoksa etkisizdir.
+        void flush();
         void end();
         void release();
 
@@ -58,8 +64,11 @@ namespace Kutil {
         BrushSettings settings;
         RoiPoint lastPoint;
         RoiRect dirty;
+        TransformChain transform;
+        RoiRect pending;            // flush bekleyen tuval bölgesi
 
         Kivilcim::Core::Cuda::CudaBuffer<unsigned char> coverage;
+        Kivilcim::Core::Cuda::CudaBuffer<float> transformSteps;
 
         void stampSegment(const RoiPoint& from, const RoiPoint& to);
     };

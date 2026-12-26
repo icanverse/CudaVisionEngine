@@ -5,6 +5,7 @@
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
 #include "Processing/SelectionPipeline.h"
+#include "Processing/TransformPipeline.h"
 
 #include <exception>
 #include <iostream>
@@ -30,7 +31,13 @@ bool MaskOperations::apply(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     Kdata::LayerAdjustment* adjustment = LayerAdjustments::findActive(layers);
     const int width = layerStack.getWidth();
     const int height = layerStack.getHeight();
-    const unsigned char* selected = selection.hasSelection() ? selection.maskData() : nullptr;
+    // Maskeler katmanın uzayındadır: katman dönüştürülmüşse seçim oraya taşınır.
+    TransformPipeline mapper;
+    LayerStack::PixelBuffer mapped;
+    const bool usesSelection = request == Kdata::MaskRequest::ADD || request == Kdata::MaskRequest::ADD_HIDDEN ||
+                               request == Kdata::MaskRequest::FROM_SELECTION;
+    const unsigned char* selected = usesSelection && selection.hasSelection()
+        ? mapper.maskForLayer(selection.maskData(), layers, layers.activeLayerIndex, layerStack, mapped) : nullptr;
 
     switch (request) {
         case Kdata::MaskRequest::ADD:

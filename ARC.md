@@ -86,10 +86,11 @@ CudaVisionEngine/
 ├── kivilcim-utility/           # Kutil: ROI, seçim maskesi, tuval dönüşümü, metin rasterleştirme
 │   ├── include/Roi/            # RoiRect.h, RoiPolygon.h, LiveWire.h (manyetik kement yol bulucu)
 │   ├── include/Mask/           # SelectionShape.h (normalize şekil + işlem), SelectionMask.h (GPU maske)
-│   ├── include/Transform/      # CanvasTransform.h (ekran ↔ görüntü ↔ normalize ↔ kaynak)
+│   ├── include/Transform/      # CanvasTransform.h (ekran ↔ görüntü ↔ normalize ↔ kaynak), LayerTransform.h (katman dönüşümü,
+│   │                           # bükme ağı, zincir), LayerResampler.h (GPU yeniden örnekleme)
 │   ├── include/Paint/          # BrushStroke.h (GPU fırça / silgi vuruşu)
-│   ├── include/Text/           # TextStyle.h, FontCatalog.h, TextRasterizer.h (CPU metin, stb_truetype)
-│   └── src/Roi/, src/Mask/ (SelectionMask.cu, MaskMath.cuh), src/Transform/, src/Paint/ (BrushStroke.cu, PaintMath.cuh),
+│   ├── include/Text/           # TextStyle.h, FontCatalog.h, TextRasterizer.h (CPU metin, stb_truetype), TextDetail.h (büyütülen metin)
+│   └── src/Roi/, src/Mask/ (SelectionMask.cu, MaskMath.cuh), src/Transform/ (LayerResampler.cu, TransformMath.cuh), src/Paint/ (BrushStroke.cu, PaintMath.cuh),
 │       src/Text/ (FontCatalog.cpp, TextRasterizer.cpp, imstb_truetype.h: modülün kendi kopyası)
 │
 ├── kivilcim-script/            # Kscript: Betik dili (GPU'suz)
@@ -164,11 +165,12 @@ CudaVisionEngine/
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h
 │   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman), LightingEditor.h, NodeGraphEditor.h (Materyal grafiği);
 │   │   │                       # tuval araçları: SelectionTool, CropTool,
-│   │   │                       # TextTool, MagneticLassoTool
+│   │   │                       # TextTool, MagneticLassoTool, TransformTool (tutamaklar), TransformEdit (ortak düzenleme işlemleri)
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
 │   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, LibraryLoader.h (arka planda kütüphane), ProjectStore.h (çalışma alanı kaydı)
 │   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h, WorkspaceHistory.h,
 │   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
+│   │   │                       # TransformPipeline.h (içerik kutusu, piksellere işleme),
 │   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h (metin katmanı; çizici Kutil'de),
 │   │   │                       # ClipboardPipeline.h (kopyala / kes / yapıştır / taşı), MagneticLassoPipeline.h
 │   │   ├── Theme/              # SircaTheme.h: fontlar, açık/koyu palet, stil profilleri
@@ -578,6 +580,24 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 - Şekil maskeli ayar boyanmaya başlanınca şekil piksele çevrilir; şekil maskeleri kaldırılmadı.
 - Kısayollar: Ctrl+G grupla, Ctrl+Shift+G çöz, Ctrl+Alt+G kırp, rozete Shift+tık maskeyi kapat / aç.
 
+### Dönüştürme (ölçek, döndürme, bükme)
+
+- Dönüşüm katmanda değer olarak durur (`Layer::transform` = `Kutil::LayerTransform`); pikseller değişmez.
+  Uygulama sırası sabittir: bükme → eksen çevresinde ölçek → döndürme → konum. Birimler normalizedir.
+- Piksel, metin ve grup katmanları dönüştürülür (`LayerTree::canTransform`). Grubun dönüşümü üyelerine geçer;
+  `LayerTree::transformChain` zinciri içten dışa kurar. Arka plan, ışık, materyal ve fiziksel katman dönüşmez.
+- Zincir tek örneklemede uygulanır (`Kutil::LayerResampler`), kaynak her zaman belge çözünürlüğüdür: afin zincir
+  tek matrisle, bükme üçgen ağıyla. Büyütmede Catmull-Rom, küçültmede n×n örnek. Yeni bir yol dönüşümü
+  kendisi örneklemez, zinciri `LayerResampler`'a verir.
+- Katmanın maskesi ve ayarlarının maskeleri katmanla birlikte taşınır; ayarlar dönüşümden sonra çalışır.
+- Büyütülen metin `Kutil::TextDetail` ile yalnız kendi bölgesinde, yüksek çözünürlükte yeniden çizilir. Çalışma alanı
+  ve başsız motor aynı sınıfı kullanır.
+- Fırça ve silgi dönüştürülmüş katmana ters dönüşümle yazar; katmanın kendi alanının dışına boyanamaz.
+- Bükme ağı 4×4 Bézier'dir (`WarpMesh`), içerik kutusuna oturur, kutunun dışında doğrusal sürer. Hazır biçimler `WarpPreset`.
+- `TransformPipeline` içerik kutusunu ölçüp `state.transformEdit`'e yazar; araç, araç çubuğu ve Özellikler paneli
+  yalnız `Kui::TransformEdit` işlemlerini çağırır. "Piksellere işle" dönüşümü kalıcı yapar (tuval dışı kaybolur).
+- Kayıt: `L_TRANSFORM` (eksenle birlikte) ve bükme varsa `L_WARP`. Kısayol: Ctrl+T; Enter bitirir, Esc vazgeçer.
+
 ### Geri al / yinele
 
 - `Kui::WorkspaceHistory` adımları otomatik kaydeder: her karenin sonunda
@@ -816,6 +836,9 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   `katman("dosya.png", opaklik, "kip", maske)`; `maskeResmi("dosya.png")` gri resmi maske yapar.
   Kip adları `BlendModes.cuh` listesindedir. Grupların opaklığı, modu, maskesi ve ayarları ile kırpma betikte
   yoktur; `ScriptGenerator` bunları not olarak yazar.
+- Dönüştürme: `donustur(x, y, olcekX, olcekY, aci, eksenX, eksenY)`, `buk("bicim", miktar)` ve
+  `bukNokta(sol, ust, sag, alt, 32 sayı)`; yalnız `katman(...)` ya da `ekle(...)` ardından gelir ve yazılış sırasıyla
+  uygulanır. `buk` içerik kutusunu kullandığı için `donustur`'dan önce yazılır.
 - Renk komutları: `seviye`, `otoSeviye`, `egri`, `tonEgri`, `renkAralik`, `lut`, `lutResim`, `lutKaydet`. `ayar`
   ayrıca `"anahtar=değer"` metinleri alır (eğri, renk, LUT yalnızca böyle).
 - `Kheadless::CudaImageBackend` ayarları çalışma alanıyla aynı anlamda uygular (`AdjustmentPipeline::applyAdjustment` ile birebir: RGB / HSV seçimi, gama tersi, beyaz dengesi ölçeği). İkisinden biri değişirse diğeri de güncellenmelidir. Kırpma, ölçek ve harmanlama CPU'dadır; kayıt `Kio::ImageExporter` ile.

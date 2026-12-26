@@ -18,7 +18,9 @@
 #include "Render/ColorRanges.h"
 #include "Render/CubeLut.h"
 #include "Render/ImageHistogram.h"
+#include "Text/TextDetail.h"
 #include "Text/TextRasterizer.h"
+#include "Transform/LayerResampler.h"
 #include "stb_image_resize.h"
 
 #include <algorithm>
@@ -538,6 +540,90 @@ void blendOver(Picture& target, const float* layer, int layerChannels, float opa
     }
 }
 
+bool sameName(const std::string& name, const char* turkish, const char* english) { return name == turkish || name == english; }
+
+// Betik adımları → dönüşüm zinciri. Hazır bükme içeriğin kutusuna kurulur (contentBox: sol, üst, sağ, alt).
+bool buildChain(const std::vector<Kscript::LayerTransformStep>& steps, float aspect, const float contentBox[4],
+                Kutil::TransformChain& chain, std::string& error) {
+    using Step = Kscript::LayerTransformStep;
+    static constexpr const char* PRESETS[][2] = {{"yay", "arc"}, {"kemer", "arch"}, {"dalga", "wave"}, {"siskin", "bulge"},
+                                                 {"buzuk", "pinch"}, {"bayrak", "flag"}, {"burgu", "twist"}};
+    chain = Kutil::TransformChain(aspect);
+    for (const Step& step : steps) {
+        Kutil::LayerTransform transform;
+        const std::vector<float>& v = step.values;
+        if (step.kind == Step::Kind::AFFINE) {
+            transform.posX = v[0];
+            transform.posY = v[1];
+            transform.scaleX = v[2];
+            transform.scaleY = v[3];
+            transform.rotation = v[4];
+            transform.pivotX = v[5];
+            transform.pivotY = v[6];
+        } else if (step.kind == Step::Kind::MESH) {
+            transform.warp.reset(v[0], v[1], v[2], v[3]);
+            transform.warp.active = true;
+            for (std::size_t i = 0; i < transform.warp.points.size(); ++i) transform.warp.points[i] = {v[4 + i * 2], v[5 + i * 2]};
+        } else {
+            // Kutu, önceki adımlardan geçmemiş içeriğindir: hazır bükme ilk sırada yazılır.
+            constexpr Kutil::WarpPreset IDS[] = {Kutil::WarpPreset::ARC, Kutil::WarpPreset::ARCH, Kutil::WarpPreset::WAVE, Kutil::WarpPreset::BULGE,
+                                                 Kutil::WarpPreset::PINCH, Kutil::WarpPreset::FLAG, Kutil::WarpPreset::TWIST};
+            int found = -1;
+            for (int i = 0; i < static_cast<int>(std::size(IDS)); ++i) {
+                if (sameName(step.preset, PRESETS[i][0], PRESETS[i][1])) found = i;
+            }
+            if (found < 0) {
+                error = "bilinmeyen bükme biçimi: " + step.preset;
+                return false;
+            }
+            transform.warp.reset(contentBox[0], contentBox[1], contentBox[2], contentBox[3]);
+            Kutil::LayerTransform::applyPreset(transform.warp, IDS[found], v[0], aspect);
+        }
+        chain.add(transform);
+    }
+    return true;
+}
+
+bool usesPreset(const std::vector<Kscript::LayerTransformStep>& steps) {
+    return std::any_of(steps.begin(), steps.end(), [](const auto& step) { return step.kind == Kscript::LayerTransformStep::Kind::PRESET; });
+}
+
+// Katman (float RGBA, üst satır önce) doğrudan kendi çözünürlüğünden hedefe dönüştürülür.
+std::vector<float> transformLayer(const std::vector<float>& rgba, int layerWidth, int layerHeight, int width, int height,
+                                  const Kutil::TransformChain& chain) {
+    Kivilcim::Core::Cuda::CudaBuffer<float> source, target;
+    source.resizeDiscard(rgba.size());
+    source.copyFromHost(rgba.data(), rgba.size());
+    target.resizeDiscard(static_cast<std::size_t>(width) * height * 4);
+    Kutil::LayerResampler().rgbaFloat(source.data(), layerWidth, layerHeight, target.data(), width, height, chain, false);
+    std::vector<float> result(target.size());
+    target.copyToHost(result.data(), result.size());
+    return result;
+}
+
+// Saydam olmayan piksellerin normalize kutusu; boşsa tüm katman.
+void alphaBox(const std::vector<float>& rgba, int width, int height, float box[4]) {
+    int left = width, top = height, right = -1, bottom = -1;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (rgba[(static_cast<std::size_t>(y) * width + x) * 4 + 3] <= 0.0f) continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+        }
+    }
+    if (right < 0) {
+        left = top = 0;
+        right = width - 1;
+        bottom = height - 1;
+    }
+    box[0] = static_cast<float>(left) / width;
+    box[1] = static_cast<float>(top) / height;
+    box[2] = static_cast<float>(right + 1) / width;
+    box[3] = static_cast<float>(bottom + 1) / height;
+}
+
 } // namespace
 
 ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const Kscript::CallArguments& arguments,
@@ -553,6 +639,22 @@ ImageHandle CudaImageBackend::apply(CommandId command, ImageHandle handle, const
     std::vector<float> coverage;
     try {
         coverage = MaskRaster::rasterize(*arguments.mask, source->width, source->height);
+        if (!arguments.transforms.empty()) {   // katman maskesi katmanla birlikte dönüşür
+            float box[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+            if (usesPreset(arguments.transforms)) {
+                Kio::FloatImage layer;
+                if (!Kio::ImageReader::read(arguments.strings[0], 4, false, layer, error)) return NO_IMAGE;
+                alphaBox(layer.pixels, layer.width, layer.height, box);
+            }
+            Kutil::TransformChain chain;
+            if (!buildChain(arguments.transforms, static_cast<float>(source->width) / source->height, box, chain, error)) return NO_IMAGE;
+            Kivilcim::Core::Cuda::CudaBuffer<float> before, after;
+            before.resizeDiscard(coverage.size());
+            before.copyFromHost(coverage.data(), coverage.size());
+            after.resizeDiscard(coverage.size());
+            Kutil::LayerResampler().maskFloat(before.data(), source->width, source->height, after.data(), source->width, source->height, chain, false);
+            after.copyToHost(coverage.data(), coverage.size());
+        }
     } catch (const std::exception& exception) {   // maske resmi okunamadı
         error = exception.what();
         return NO_IMAGE;
@@ -672,7 +774,13 @@ ImageHandle CudaImageBackend::applyUnmasked(CommandId command, ImageHandle handl
             }
             Kio::FloatImage layer;
             if (!Kio::ImageReader::read(arguments.strings[0], 4, false, layer, error)) return NO_IMAGE;
-            if (layer.width != source->width || layer.height != source->height) {
+            if (!arguments.transforms.empty()) {
+                float box[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+                if (usesPreset(arguments.transforms)) alphaBox(layer.pixels, layer.width, layer.height, box);
+                Kutil::TransformChain chain;
+                if (!buildChain(arguments.transforms, static_cast<float>(source->width) / source->height, box, chain, error)) return NO_IMAGE;
+                layer.pixels = transformLayer(layer.pixels, layer.width, layer.height, source->width, source->height, chain);
+            } else if (layer.width != source->width || layer.height != source->height) {
                 std::vector<float> scaled(static_cast<std::size_t>(source->width) * source->height * 4);
                 // Alfa ağırlıklı ölçekleme: saydam piksellerin rengi kenara sızmaz.
                 stbir_resize_float_generic(layer.pixels.data(), layer.width, layer.height, 0, scaled.data(), source->width,
@@ -697,7 +805,8 @@ ImageHandle CudaImageBackend::applyUnmasked(CommandId command, ImageHandle handl
     }
 }
 
-bool CudaImageBackend::composeText(ImageHandle handle, const Kscript::TextSpec& text, std::string& error) {
+bool CudaImageBackend::composeText(ImageHandle handle, const Kscript::TextSpec& text,
+                                   const std::vector<Kscript::LayerTransformStep>& transforms, std::string& error) {
     Image* image = find(handle);
     if (image == nullptr) {
         error = "geçersiz resim";
@@ -713,6 +822,43 @@ bool CudaImageBackend::composeText(ImageHandle handle, const Kscript::TextSpec& 
                                 1.0f, rgba, layout)) {
         error = "font yüklenemedi";
         return false;
+    }
+    if (!transforms.empty()) {
+        const auto toFloat = [](const std::vector<unsigned char>& bytes, int width, int height) {   // üst satır önce
+            std::vector<float> values(bytes.size());
+            const std::size_t row = static_cast<std::size_t>(width) * 4;
+            for (int y = 0; y < height; ++y) {
+                for (std::size_t i = 0; i < row; ++i) values[y * row + i] = bytes[(height - 1 - y) * row + i] / 255.0f;
+            }
+            return values;
+        };
+        try {
+            std::vector<float> layer = toFloat(rgba, image->width, image->height);
+            float box[4];
+            alphaBox(layer, image->width, image->height, box);
+            Kutil::TransformChain chain;
+            if (!buildChain(transforms, static_cast<float>(image->width) / image->height, box, chain, error)) return false;
+            // Büyütülen metin daha yüksek çözünürlükte çizilip dönüştürülür (çalışma alanıyla aynı kural).
+            int layerWidth = image->width, layerHeight = image->height;
+            const int factor = Kutil::TextDetail::factorFor(chain.magnification());
+            Kutil::TextDetail detail;
+            if (factor > 1 && detail.render(*textRasterizer, text.text, text.x, text.y, text.boxWidth, toTextStyle(text), image->width,
+                                            image->height, 1.0f, factor, box[0], box[1], box[2], box[3])) {
+                layer = toFloat(detail.rgba, detail.width, detail.height);
+                layerWidth = detail.width;
+                layerHeight = detail.height;
+                Kutil::TransformChain placed(chain.getAspect());
+                placed.add(detail.placement);
+                for (const Kutil::LayerTransform& step : chain.getSteps()) placed.add(step);
+                chain = placed;
+            }
+            const std::vector<float> placed = transformLayer(layer, layerWidth, layerHeight, image->width, image->height, chain);
+            blendOver(*image, placed.data(), 4, 1.0f, LAYER_BLEND_NORMAL);
+        } catch (const std::exception& exception) {
+            error = exception.what();
+            return false;
+        }
+        return true;
     }
     for (int y = 0; y < image->height; ++y) {
         const unsigned char* in = &rgba[static_cast<std::size_t>(image->height - 1 - y) * image->width * 4];
