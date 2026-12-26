@@ -34,9 +34,8 @@ public:
     void createFromImage(const std::string& path);
     void openImageDialogAndCreate();
 
-    // Pencereye birakilan dosyalar. Yalnizca birakma alaninin uzerine dusenler kabul edilir.
-    // dropX/dropY ImGui koordinat sistemindedir.
-    void handleDroppedFiles(const std::vector<std::string>& paths, float dropX, float dropY);
+    // Pencerenin herhangi bir yerine birakilan dosyalar.
+    void handleDroppedFiles(const std::vector<std::string>& paths);
     // Birlikte seçilen / bırakılan görsellerden ilki dışındakiler (proje açılınca sayfa olurlar).
     std::vector<std::string> takeExtraImages();
     // "Sunum olarak aç" anahtarı: açıkken birlikte açılan görseller sayfa olur, kapalıyken ayrı belgeler.
@@ -69,9 +68,6 @@ private:
     std::string lastImageFolder;      // görsel seçicinin son açıldığı klasör (UTF-8)
     bool focusNameRequested = false;
 
-
-    // Birakma alaninin son karedeki ekran dikdortgeni (min x, min y, max x, max y)
-    float dropZoneRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
     // Kisa sureli bilgi mesaji (desteklenmeyen dosya vb.)
     std::string statusMessage;

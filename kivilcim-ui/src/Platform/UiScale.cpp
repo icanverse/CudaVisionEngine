@@ -7,6 +7,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 
@@ -14,7 +15,12 @@ namespace Kui {
 
 namespace {
 
+// Sıkı / orta / büyük. Panel ölçüleri (15 birim yazı) ferah tasarlandı; sıkı boyut %100 ekranda 12 piksel yazı verir.
+constexpr float SIZE_FACTORS[] = {0.75f, 0.88f, 1.0f};
+constexpr float MIN_SCALE = 0.8f;   // en küçük yazı (13 birim) okunur kalsın
+
 float scale = 1.0f;
+float sizeFactor = SIZE_FACTORS[0];
 ImU32 nextEventId = 1;              // bundan küçük kimlikli fare olayları çevrildi
 ImGuiPlatformIO backend;            // GLFW backend'inin özgün işlevleri (gerçek piksel)
 
@@ -26,10 +32,14 @@ ImVec2 roundedPixels(const ImVec2& logical) {
     return ImVec2(std::round(logical.x * scale), std::round(logical.y * scale));
 }
 
+float wantedScale(GLFWwindow* window) {
+    return std::max(MIN_SCALE, Kcore::DisplayScale::of(window) * sizeFactor);
+}
+
 // ImGui konum ve boyutu tam sayıya keser; kesirli ölçekte bu, bir mantıksal birimden küçük fark doğurur.
 // Pencere zaten oradaysa dokunulmaz: yoksa her karede birkaç piksel kayar, büyütülmüş pencere küçülürdü.
 bool alreadyThere(const ImVec2& current, const ImVec2& target) {
-    const float tolerance = scale > 1.0f ? scale + 0.5f : 0.5f;
+    const float tolerance = scale != 1.0f ? scale + 0.5f : 0.5f;
     return std::fabs(current.x - target.x) < tolerance && std::fabs(current.y - target.y) < tolerance;
 }
 
@@ -100,7 +110,7 @@ void changeScale(float newScale) {
 
 void UiScale::install(GLFWwindow* mainWindow) {
     ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
-    scale = Kcore::DisplayScale::of(mainWindow);
+    scale = wantedScale(mainWindow);
     nextEventId = ImGui::GetCurrentContext()->InputEventsNextEventId;
 
     backend.Platform_CreateWindow = platform.Platform_CreateWindow;
@@ -124,7 +134,7 @@ void UiScale::beginFrame(GLFWwindow* activeWindow) {
     ImGuiContext& g = *ImGui::GetCurrentContext();
 
     // Pencere sürüklenirken ölçek değişmez (fare bırakılınca uyarlanır).
-    const float wanted = Kcore::DisplayScale::of(activeWindow);
+    const float wanted = wantedScale(activeWindow);
     if (std::fabs(wanted - scale) > 0.001f && !ImGui::IsAnyMouseDown()) changeScale(wanted);
 
     // Backend bu değerleri her karede gerçek pikselle yeniden doldurur.
@@ -145,6 +155,10 @@ void UiScale::beginFrame(GLFWwindow* activeWindow) {
         event.MousePos.PosY /= scale;
     }
     nextEventId = g.InputEventsNextEventId;
+}
+
+void UiScale::setSize(int interfaceSize) {
+    sizeFactor = SIZE_FACTORS[std::clamp(interfaceSize, 0, 2)];
 }
 
 float UiScale::value() {

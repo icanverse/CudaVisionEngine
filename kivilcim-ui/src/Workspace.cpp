@@ -107,7 +107,7 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
             const ImVec2 imguiSize = ImGui::GetWindowSize();
             const bool platformChanged = glfwWidth != lastPlatformWidth || glfwHeight != lastPlatformHeight;
             // ImGui boyutu tam sayıya keser; kesirli ekran ölçeğinde bir birime kadar fark olağandır.
-            const float tolerance = Kui::UiScale::value() > 1.0f ? 1.01f : 0.5f;
+            const float tolerance = Kui::UiScale::value() != 1.0f ? 1.01f : 0.5f;
             const bool differs = std::abs(imguiSize.x - Kui::UiScale::toLogical(glfwWidth)) > tolerance ||
                                  std::abs(imguiSize.y - Kui::UiScale::toLogical(glfwHeight)) > tolerance;
             if (state->pages.showing) sizeSyncFrames = 4;

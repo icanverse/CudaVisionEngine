@@ -182,21 +182,12 @@ std::vector<std::string> RightPanel::takeExtraImages() {
     return result;
 }
 
-void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths, float dropX, float dropY) {
+void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths) {
     if (paths.empty()) {
         return;
     }
     if (isProcessingImage.load()) {
         showStatus("Önceki görsel hazırlanıyor, bitince yeniden bırak");
-        return;
-    }
-
-    const bool insideDropZone =
-        dropX >= dropZoneRect[0] && dropX <= dropZoneRect[2] &&
-        dropY >= dropZoneRect[1] && dropY <= dropZoneRect[3];
-
-    if (!insideDropZone) {
-        showStatus("Görseli \"Yeni proje\" alanına bırak");
         return;
     }
 
@@ -502,11 +493,6 @@ void RightPanel::renderDropZone() {
     const ImVec2 zoneMin = ImGui::GetCursorScreenPos();
     const ImVec2 zoneMax(zoneMin.x + zoneSize.x, zoneMin.y + zoneSize.y);
 
-    dropZoneRect[0] = zoneMin.x;
-    dropZoneRect[1] = zoneMin.y;
-    dropZoneRect[2] = zoneMax.x;
-    dropZoneRect[3] = zoneMax.y;
-
     const bool processing = isProcessingImage.load();
 
     if (!processing) {
@@ -540,7 +526,7 @@ void RightPanel::renderDropZone() {
         ToolboxUI::drawIcon(drawList, Icon::Upload, ImVec2(centerX - 16.0f, zoneMin.y + 22.0f),
                             ImVec2(centerX + 16.0f, zoneMin.y + 54.0f), col(pal().accent));
         centeredText(zoneMin.y + 66.0f, hovered ? col(pal().accentHover) : col(pal().text),
-                     "Görseli buraya sürükle ya da tıkla");
+                     "Görseli pencereye sürükle ya da tıkla");
         centeredText(zoneMin.y + 86.0f, col(pal().textMuted), "Bırakınca proje oluşur ve hemen açılır");
         centeredText(zoneMin.y + 106.0f, col(pal().textFaint), "PNG · JPG · TIFF · RAW · BMP · TGA");
     }

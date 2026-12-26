@@ -26,8 +26,9 @@ GlfwInteropTarget::GlfwInteropTarget(int w, int h, int c, const std::string& tit
 
     glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // önce ortalanır, sonra gösterilir (sol üstte yanıp sönmez)
-    // Pencere ekran ölçeğiyle büyür (%125'te aynı içerik aynı düzenle sığar); sahne tamponu sabit boyuttadır.
-    const float scale = Kcore::DisplayScale::of(nullptr);
+    // Pencere ekran ölçeğiyle büyür; arayüz sıkı olduğu için biraz daha küçük açılır. Sahne tamponu sabit boyuttadır.
+    constexpr float WINDOW_DENSITY = 0.85f;
+    const float scale = Kcore::DisplayScale::of(nullptr) * WINDOW_DENSITY;
     window = glfwCreateWindow(static_cast<int>(std::lround(width * scale)), static_cast<int>(std::lround(height * scale)),
                               title.c_str(), NULL, NULL);
     if (!window) exit(1);

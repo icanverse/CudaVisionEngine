@@ -166,7 +166,7 @@ CudaVisionEngine/
 │   │   │                       # tuval araçları: SelectionTool, CropTool,
 │   │   │                       # TextTool, MagneticLassoTool
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
-│   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, ProjectStore.h (çalışma alanı kaydı)
+│   │   ├── Persistence/        # KvlcmSerializer.h, AppPaths.h, ThumbnailCache.h, LibraryLoader.h (arka planda kütüphane), ProjectStore.h (çalışma alanı kaydı)
 │   │   ├── Processing/         # AdjustmentPipeline.h (proxy, ayar zinciri, katman birleştirme), LayerStack.h, WorkspaceHistory.h,
 │   │   │                       # SelectionPipeline.h (seçim maskesi + tuval kaplaması), LayerAdjustments.h,
 │   │   │                       # PaintPipeline.h (fırça / silgi), TextPipeline.h (metin katmanı; çizici Kutil'de),
@@ -346,8 +346,17 @@ kullanıcıyı en az adımla çalışma alanına taşımak için tasarlanmışt�
 - **Kısayollar:** `Enter` son projeyi açar, `Ctrl+O` görselden proje başlatır,
   `Ctrl+N` yeni proje adına odaklanır. Bir metin alanı veya açılır pencere
   aktifken kısayollar çalışmaz.
-- **Sürükle-bırak** yalnızca "Yeni proje" panelindeki bırakma alanında kabul
-  edilir (GLFW drop callback'i `MainUI` içinde toplanır).
+- **Klavye ve sağ tık:** ok tuşları kart seçer; `Enter` seçileni açar, `F2`
+  yeniden adlandırır, `Delete` çöp kutusuna taşır. Sağ tık (ya da menü tuşu)
+  aynı işlemleri kart menüsünde gösterir.
+- **Sürükle-bırak** pencerenin her yerinde kabul edilir; yalnızca açık bir soru
+  ya da ayar penceresi varken yok sayılır (GLFW drop callback'i `MainUI` içinde toplanır).
+- **Kütüphane arka planda yüklenir:** `LibraryLoader` küçük resimleri ve sayfa
+  özetlerini kendi iş parçacığında okur; GPU dokusu ana iş parçacığında, karede
+  en çok birkaç kart için oluşturulur. Yalnızca görünen kart satırları çizilir.
+  stb'nin dikey çevirme ayarı bu yüzden iş parçacığına özeldir
+  (`stbi_set_flip_vertically_on_load_thread`).
+- Kenarlıksız pencere kenarından boyutlandırılır (`WindowResizer`).
 - Paneller pencere boyutuna göre yerleşir; sabit genişlik yalnızca sağ panelde
   (`RightPanel::getPanelWidth()`) tanımlıdır, sol panel kalan alanı kullanır.
 
@@ -458,6 +467,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 | `FontRole::TITLE` | Inter 18pt SemiBold | 21 px | Panel ve bölüm başlıkları |
 | `FontRole::SMALL` | Inter 18pt Regular | 13 px | İkincil etiketler, meta bilgisi |
 
+- Ölçüler mantıksal birimdir. `UiScale` bunları ekran ölçeği × "Arayüz boyutu"
+  tercihiyle (sıkı 0.75, orta 0.88, büyük 1.0; en az 0.8) gerçek piksele çevirir.
 - Başlık ve vurgular `SircaTheme::pushFont(FontRole::...)` / `popFont()` ile
   yapılır; `SetWindowFontScale` kullanılmaz.
 - **Stil profilleri:** `ThemeSurface::WELCOME` 30 px kontrol, 1 px ince kenar

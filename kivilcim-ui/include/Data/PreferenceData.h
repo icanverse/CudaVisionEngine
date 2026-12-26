@@ -41,6 +41,9 @@ namespace Kdata {
         // Betik dili (öneriler ve üretilen kod): 0 Türkçe, 1 İngilizce
         int scriptLanguage = 0;
 
+        // Arayüz boyutu: 0 sıkı (Photoshop / GIMP yoğunluğu), 1 orta, 2 büyük. Ekran ölçeğiyle çarpılır.
+        int interfaceSize = 0;
+
         // ==========================================
         // DONANIM ÖNBELLEĞİ (Sadece 1 Kez Taranıp Buraya Yazılır)
         // ==========================================

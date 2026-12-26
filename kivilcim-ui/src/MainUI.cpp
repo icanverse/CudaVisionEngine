@@ -888,17 +888,6 @@ void MainUI::onFilesDropped(GLFWwindow* window, int count, const char** paths) {
     pendingDrop.paths.assign(paths, paths + count);
     pendingDrop.window = window;
 
-    double cursorX = 0.0;
-    double cursorY = 0.0;
-    int windowX = 0;
-    int windowY = 0;
-    glfwGetCursorPos(window, &cursorX, &cursorY);
-    glfwGetWindowPos(window, &windowX, &windowY);
-
-    pendingDrop.localX = Kui::UiScale::toLogical(cursorX);
-    pendingDrop.localY = Kui::UiScale::toLogical(cursorY);
-    pendingDrop.screenX = Kui::UiScale::toLogical(windowX + cursorX);
-    pendingDrop.screenY = Kui::UiScale::toLogical(windowY + cursorY);
     hasPendingDrop = true;
 }
 
@@ -1013,13 +1002,10 @@ void MainUI::processStartScreenInput() {
     ImGuiIO& io = ImGui::GetIO();
 
     if (hasPendingDrop) {
-        // Viewport'lar acikken ImGui koordinatlari isletim sistemi ekran koordinatidir.
-        const bool screenSpace = (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
-        rightPanel.handleDroppedFiles(
-            pendingDrop.paths,
-            screenSpace ? pendingDrop.screenX : pendingDrop.localX,
-            screenSpace ? pendingDrop.screenY : pendingDrop.localY
-        );
+        // Pencerenin her yeri kabul eder; yalnızca açık bir soru / ayar penceresi varken bırakılan yok sayılır.
+        if (!appState.showPreferences && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+            rightPanel.handleDroppedFiles(pendingDrop.paths);
+        }
         hasPendingDrop = false;
         pendingDrop.paths.clear();
     }
@@ -1033,8 +1019,8 @@ void MainUI::processStartScreenInput() {
         rightPanel.openImageDialogAndCreate();
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N)) {
         rightPanel.focusNameField();
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
-        leftPanel.openMostRecent();
+    } else {
+        leftPanel.handleKeyboard();   // oklar, Enter, F2, Delete
     }
 }
 
@@ -1046,6 +1032,7 @@ void MainUI::newFrame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     GLFWwindow* workspace = startScreenVisible() ? nullptr : workspaceWindow();
+    Kui::UiScale::setSize(userPrefs.interfaceSize);
     Kui::UiScale::beginFrame(workspace != nullptr ? workspace : windowHandle);
     ImGui::NewFrame();
 }
@@ -1090,6 +1077,9 @@ void MainUI::renderPanels() {
         hasPendingDrop = false;
         pendingDrop.paths.clear();
     }
+
+    leftPanel.update();   // arka planda okunan kart resimleri (çentik listesi de kullanır)
+    windowResizer.update(windowHandle, startScreenSettled());
 
     // Baslangic penceresi gizliyken (centik modunda) paneller cizilmez; kuculurken
     // pencere cok daraldiginda yalnizca arka plan sahnesi kalir.

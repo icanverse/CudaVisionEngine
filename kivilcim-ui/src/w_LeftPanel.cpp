@@ -24,9 +24,7 @@
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
-#include "Persistence/ProjectStore.h"
 #include "Presentation/PresentationTemplate.h"
-#include "Persistence/ThumbnailCache.h"
 #include "Plugins/PluginManagerView.h"
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/SircaTheme.h"
@@ -45,13 +43,14 @@
 namespace {
 
 constexpr float PANEL_MARGIN = 15.0f;
-constexpr int THUMBNAIL_WIDTH = 256;      // kart küçük resmi (RightPanel ile aynı)
-constexpr int THUMBNAIL_HEIGHT = 144;
 constexpr float FOOTER_SPACE = 22.0f;
 constexpr float HERO_HEIGHT = 132.0f;
 constexpr float MIN_TILE_WIDTH = 200.0f;
 constexpr float TILE_GAP = 16.0f;
 constexpr float TILE_CAPTION_HEIGHT = 46.0f;
+constexpr float TILE_ROW_GAP = 20.0f;
+constexpr float TOOLBAR_ROW_HEIGHT = 42.0f;      // dar pencerede araç satırı ikiye bölünür
+constexpr std::size_t CARDS_PER_FRAME = 8;       // bir karede ekran kartına yüklenen küçük resim
 constexpr float ACTION_STRIP_HEIGHT = 34.0f;
 constexpr float ACTION_ICON_SIZE = 18.0f;
 constexpr float STRIP_BUTTON_PADDING = 5.0f;
@@ -175,10 +174,11 @@ std::string ellipsize(const std::string& text, float maxWidth) {
 
 // Thumbnail texture'lari dikey cevrilmis yuklenir (uv 0,1 -> 1,0).
 // Gorsel projeleri en-boy oranini koruyarak kutuya sigdirilir, bos tuvaller kutuyu doldurur.
-void drawThumbnail(ImDrawList* drawList, const Kdata::ProjectData& project, ImVec2 min, ImVec2 max) {
+void drawThumbnail(ImDrawList* drawList, const Kdata::ProjectData& project, ImVec2 min, ImVec2 max, bool loading) {
     drawList->AddRectFilled(min, max, col(pal().thumbnailBg), 6.0f);
 
     if (project.textureID == 0) {
+        if (loading) return;   // birazdan gelir; boş zemin yeter
         const char* label = "Görsel yok";
         const ImVec2 textSize = ImGui::CalcTextSize(label);
         drawList->AddText(
@@ -329,7 +329,7 @@ void LeftPanel::renderHero() {
         ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, ImGui::GetCursorScreenPos().y + 2.0f));
         ImGui::TextColored(
             pal().textMuted,
-            "İlk projeni başlatmak için sağdaki alana bir görsel bırak ya da boş bir tuval seç."
+            "İlk projeni başlatmak için bu pencereye bir görsel bırak ya da boş bir tuval seç."
         );
 
         ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, heroMax.y - inner - 30.0f));
@@ -340,9 +340,13 @@ void LeftPanel::renderHero() {
         const float thumbHeight = HERO_HEIGHT - inner * 2.0f;
         const float thumbWidth = thumbHeight * 16.0f / 9.0f;
         const ImVec2 thumbMin(heroMin.x + inner, heroMin.y + inner);
-        drawThumbnail(drawList, *recent, thumbMin, ImVec2(thumbMin.x + thumbWidth, thumbMin.y + thumbHeight));
+        // Dar pencerede resim yerini düğmelere bırakır.
+        constexpr float THUMBNAIL_MIN_HERO = 570.0f;
+        const bool showThumb = heroWidth >= THUMBNAIL_MIN_HERO;
+        if (showThumb) drawThumbnail(drawList, *recent, thumbMin, ImVec2(thumbMin.x + thumbWidth, thumbMin.y + thumbHeight),
+                      pendingCards.contains(recent->id));
 
-        const float textX = thumbMin.x + thumbWidth + 18.0f;
+        const float textX = showThumb ? thumbMin.x + thumbWidth + 18.0f : heroMin.x + 20.0f;
         const float textWidth = heroMax.x - textX - inner;
 
         ImGui::SetCursorScreenPos(ImVec2(textX, heroMin.y + 16.0f));
@@ -363,7 +367,8 @@ void LeftPanel::renderHero() {
 
         ImGui::SetCursorScreenPos(ImVec2(textX, heroMax.y - inner - 30.0f));
         const int recentId = recent->id;
-        if (accentButton("Aç   (Enter)##HeroOpen", ImVec2(130.0f, 30.0f))) {
+        // Kart seçiliyken Enter seçili kartı açar.
+        if (accentButton(selectedId < 0 ? "Aç   (Enter)##HeroOpen" : "Aç##HeroOpen", ImVec2(130.0f, 30.0f))) {
             requestOpen(recentId);
         }
         ImGui::SameLine(0.0f, 10.0f);
@@ -411,7 +416,7 @@ void LeftPanel::renderToolbar() {
 
     const float rowTop = ImGui::GetCursorScreenPos().y;
     renderSectionTabs();
-    const float rowCenter = rowTop + SircaTheme::fontSize(FontRole::TITLE) * 0.5f + 1.0f;
+    float rowCenter = rowTop + SircaTheme::fontSize(FontRole::TITLE) * 0.5f + 1.0f;
     ImGui::SameLine(0.0f, 12.0f);
     if (showPlugins) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
@@ -440,9 +445,14 @@ void LeftPanel::renderToolbar() {
     const float spacing = 8.0f;
 
     ImGui::SameLine();
-    const float available = ImGui::GetContentRegionAvail().x;
+    float available = ImGui::GetContentRegionAvail().x;
     // Arama kutusu kalan alana göre daralır (süzgeç düğmeleriyle dar pencerede taşmasın).
     const float fixedWidth = sortWidth + iconButtonWidth * 2.0f + spacing * 3.0f;
+    if (available < fixedWidth + 102.0f) {
+        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x, rowTop + TOOLBAR_ROW_HEIGHT));
+        rowCenter += TOOLBAR_ROW_HEIGHT;
+        available = ImGui::GetContentRegionAvail().x;
+    }
     const float searchWidth = std::clamp(available - fixedWidth - 12.0f, 90.0f, 220.0f);
     const float controlsWidth = searchWidth + fixedWidth;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, available - controlsWidth));
@@ -500,6 +510,10 @@ void LeftPanel::renderGrid() {
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
     }
 
+    gridOrder.clear();
+    for (const int index : indices) gridOrder.push_back(projectStack[index].id);
+    if (std::find(gridOrder.begin(), gridOrder.end(), selectedId) == gridOrder.end()) selectedId = -1;
+
     if (indices.empty()) {
         const char* message = showTrash
             ? "Çöp kutusu boş."
@@ -518,14 +532,37 @@ void LeftPanel::renderGrid() {
     const float tileWidth = (available - TILE_GAP * static_cast<float>(columns - 1)) / static_cast<float>(columns);
     const float tileHeight = tileWidth * 9.0f / 16.0f;
 
-    for (std::size_t k = 0; k < indices.size(); ++k) {
-        if (k % columns != 0) {
-            ImGui::SameLine(0.0f, TILE_GAP);
-        } else if (k > 0) {
-            ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    // Yalnızca görünen satırlar çizilir; yer ise tüm satırlar için ayrılır (kaydırma çubuğu doğru kalır).
+    gridColumns = columns;
+    const float rowHeight = tileHeight + TILE_CAPTION_HEIGHT;
+    const float pitch = rowHeight + TILE_ROW_GAP;
+    const int rows = (static_cast<int>(indices.size()) + columns - 1) / columns;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+
+    if (scrollToSelected) {
+        scrollToSelected = false;
+        const auto found = std::find(gridOrder.begin(), gridOrder.end(), selectedId);
+        if (found != gridOrder.end()) {
+            const int row = static_cast<int>(found - gridOrder.begin()) / columns;
+            const float top = origin.y - ImGui::GetWindowPos().y + ImGui::GetScrollY() + pitch * static_cast<float>(row);
+            const float view = ImGui::GetWindowHeight();
+            if (top < ImGui::GetScrollY()) ImGui::SetScrollY(row == 0 ? 0.0f : top - 4.0f);
+            else if (top + rowHeight > ImGui::GetScrollY() + view) ImGui::SetScrollY(top + rowHeight - view + 4.0f);
         }
-        renderTile(projectStack[indices[k]], tileWidth, tileHeight);
     }
+
+    for (int row = 0; row < rows; ++row) {
+        const float rowY = origin.y + pitch * static_cast<float>(row);
+        if (!ImGui::IsRectVisible(ImVec2(origin.x, rowY), ImVec2(origin.x + available, rowY + rowHeight))) continue;
+        for (int column = 0; column < columns; ++column) {
+            const std::size_t k = static_cast<std::size_t>(row) * columns + column;
+            if (k >= indices.size()) break;
+            ImGui::SetCursorScreenPos(ImVec2(origin.x + (tileWidth + TILE_GAP) * static_cast<float>(column), rowY));
+            renderTile(projectStack[indices[k]], tileWidth, tileHeight);
+        }
+    }
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::Dummy(ImVec2(available, pitch * static_cast<float>(rows) - TILE_ROW_GAP));
 }
 
 void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight) {
@@ -554,6 +591,18 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
     const float hitHeight = showStrip ? tileHeight - ACTION_STRIP_HEIGHT : tileHeight;
     const bool tileClicked = ImGui::InvisibleButton("##Tile", ImVec2(tileWidth, hitHeight));
 
+    // Sağ tık (kart ya da yazısı) ve menü tuşu aynı menüyü açar.
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right) &&
+        ImGui::IsMouseHoveringRect(tileMin, ImVec2(tileMax.x, tileMax.y + TILE_CAPTION_HEIGHT))) {
+        selectedId = project.id;
+        ImGui::OpenPopup("##TileMenu");
+    } else if (contextMenuId == project.id) {
+        contextMenuId = -1;
+        ImGui::OpenPopup("##TileMenu");
+        ImGui::SetNextWindowPos(ImVec2(tileMin.x + tileWidth * 0.5f, tileMin.y + tileHeight * 0.5f));
+    }
+    renderTileMenu(project);
+
     // Kart hafifçe kalkar: alt gölge
     if (hoverAmount > 0.0f) {
         for (int layer = 0; layer < 3; ++layer) {
@@ -564,7 +613,7 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
         }
     }
 
-    drawThumbnail(drawList, project, tileMin, tileMax);
+    drawThumbnail(drawList, project, tileMin, tileMax, pendingCards.contains(project.id));
 
     // Sunum rozeti: sol üstte sayfa simgesi ve sayfa sayısı.
     if (project.isPresentation) {
@@ -602,6 +651,11 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
                           col(SircaTheme::withAlpha(pal().accent, hoverAmount)), TILE_ROUNDING + 1.0f, 0, 1.5f);
     }
 
+    if (project.id == selectedId) {
+        drawList->AddRect(ImVec2(tileMin.x + 1.0f, tileMin.y + 1.0f), ImVec2(tileMax.x - 1.0f, tileMax.y - 1.0f),
+                          col(pal().accent), TILE_ROUNDING, 0, 3.0f);
+    }
+
     if (showStrip) {
         const float stripAlpha = std::clamp((hoverAmount - 0.3f) / 0.7f, 0.0f, 1.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, stripAlpha);
@@ -626,9 +680,7 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
 
             ImGui::SameLine(0.0f, 2.0f);
             if (ToolboxUI::iconButton("##Rename", Icon::Rename, iconSize, STRIP_ICON)) {
-                renameRequested = true;
-                renameTargetId = project.id;
-                std::snprintf(renameBuffer, sizeof(renameBuffer), "%s", project.name.c_str());
+                beginRename(project);
                 actionClicked = true;
             }
             ImGui::SetItemTooltip("Yeniden adlandır");
@@ -655,8 +707,7 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
 
             ImGui::SameLine(0.0f, 2.0f);
             if (ToolboxUI::iconButton("##DeleteForever", Icon::Delete, iconSize, pal().danger)) {
-                deleteRequested = true;
-                deleteTargetId = project.id;
+                askDelete(project.id);
                 actionClicked = true;
             }
             ImGui::SetItemTooltip("Kalıcı olarak sil");
@@ -702,6 +753,88 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
 
     ImGui::EndGroup();
     ImGui::PopID();
+}
+
+void LeftPanel::renderTileMenu(Kdata::ProjectData& project) {
+    if (!ImGui::BeginPopup("##TileMenu")) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    if (showTrash) {
+        if (ImGui::MenuItem("Geri yükle")) restoreFromTrash(project.id);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Kalıcı olarak sil...", "Delete")) askDelete(project.id);
+    } else {
+        if (ImGui::MenuItem("Aç", "Enter")) requestOpen(project.id);
+        if (ImGui::MenuItem(project.isFavorite ? "Favorilerden çıkar" : "Favorilere ekle")) toggleFavorite(project.id);
+        if (ImGui::MenuItem("Yeniden adlandır...", "F2")) beginRename(project);
+        if (ImGui::MenuItem("Klasörde göster")) showInExplorer(project);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Çöp kutusuna taşı", "Delete")) moveToTrash(project.id);
+    }
+    ImGui::EndPopup();
+}
+
+void LeftPanel::beginRename(const Kdata::ProjectData& project) {
+    renameRequested = true;
+    renameTargetId = project.id;
+    std::snprintf(renameBuffer, sizeof(renameBuffer), "%s", project.name.c_str());
+}
+
+void LeftPanel::askDelete(int projectId) {
+    deleteRequested = true;
+    deleteTargetId = projectId;
+}
+
+// Çöpe taşınan kartın yerine gelen kart seçili kalır.
+void LeftPanel::removeSelected() {
+    if (showTrash) {
+        askDelete(selectedId);
+        return;
+    }
+    const int removed = selectedId;
+    const auto found = std::find(gridOrder.begin(), gridOrder.end(), removed);
+    selectedId = found == gridOrder.end() || gridOrder.size() < 2 ? -1
+               : std::next(found) != gridOrder.end() ? *std::next(found) : *std::prev(found);
+    moveToTrash(removed);
+}
+
+void LeftPanel::handleKeyboard() {
+    const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    if (showPlugins || gridOrder.empty()) {
+        if (enter) openMostRecent();
+        return;
+    }
+
+    const auto found = std::find(gridOrder.begin(), gridOrder.end(), selectedId);
+    const int current = found == gridOrder.end() ? -1 : static_cast<int>(found - gridOrder.begin());
+    int step = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step = 1;
+    else if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step = -1;
+    else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) step = gridColumns;
+    else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) step = -gridColumns;
+    if (step != 0) {
+        const int last = static_cast<int>(gridOrder.size()) - 1;
+        int target = current < 0 ? 0 : current + step;
+        // Alt satır daha kısaysa son karta inilir; ilk ve son satırdan dışarı çıkılmaz.
+        if (target > last) target = step > 1 && current / gridColumns < last / gridColumns ? last : current;
+        if (target < 0) target = current;
+        selectedId = gridOrder[target];
+        scrollToSelected = true;
+        return;
+    }
+
+    if (current < 0) {
+        if (enter) openMostRecent();
+        return;
+    }
+    Kdata::ProjectData* project = getProjectByID(selectedId);
+    if (project == nullptr) return;
+    if (enter && !showTrash) requestOpen(selectedId);
+    else if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && !showTrash) beginRename(*project);
+    else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) removeSelected();
+    else if (ImGui::IsKeyPressed(ImGuiKey_Menu, false) || ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F10)) {
+        contextMenuId = selectedId;
+        scrollToSelected = true;
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) selectedId = -1;
 }
 
 void LeftPanel::renderPopups() {
@@ -897,6 +1030,7 @@ void LeftPanel::deletePermanently(int projectId) {
     }
 
     TextureUtility::deleteTexture(it->textureID);
+    pendingCards.erase(projectId);
     projectStack.erase(it);
     saveWorkspace();
     std::cout << "[Kivilcim UI] Proje kutuphaneden kaldirildi: " << projectId << std::endl;
@@ -952,6 +1086,8 @@ int LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
 }
 
 void LeftPanel::loadWorkspace() {
+    loader.stop();
+    pendingCards.clear();
     projectStack.clear();
 
     using Serializer = Kivilcim::KvlcmSerializer;
@@ -988,43 +1124,46 @@ void LeftPanel::loadWorkspace() {
     for (auto it = savedProjects.rbegin(); it != savedProjects.rend(); ++it) {
         Kdata::ProjectData& project = *it;
 
-        if (!project.imagePath.empty()) {
-            int originalWidth = 0;
-            int originalHeight = 0;
-
-            // Önce disk önbelleği: orijinal görsel yalnızca önbellek yoksa çözülür.
-            std::vector<unsigned char> cachedPixels;
-            if (Kui::ThumbnailCache::load(project.imagePath, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
-                                          cachedPixels, originalWidth, originalHeight)) {
-                project.textureID = TextureUtility::createTextureFromPixels(
-                    cachedPixels.data(), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT
-                );
-            } else if (unsigned char* pixels = TextureUtility::loadResizedPixels(
-                           project.imagePath, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
-                           originalWidth, originalHeight)) {
-                project.textureID = TextureUtility::createTextureFromPixels(
-                    pixels, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT
-                );
-                Kui::ThumbnailCache::store(project.imagePath, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
-                                           pixels, originalWidth, originalHeight);
-                std::free(pixels);
-            }
-
-            if (project.textureID > 0) {
-                project.size = { originalWidth, originalHeight };
-            }
-        } else {
+        // Görselli projelerin resmi ve sayfa özeti arka planda okunur (LibraryLoader).
+        if (project.imagePath.empty()) {
             project.textureID = TextureUtility::createSolidColor(
                 project.bgColor[0], project.bgColor[1], project.bgColor[2]
             );
         }
-        // Sayfa özeti sayfalar.kvlcm'den (kütüphane dosyası bunu taşımaz).
-        Kdata::PagesData pages;
-        Kui::ProjectStore::loadPages(project, pages);
-        project.isPresentation = pages.presentation;
-        project.pageCount = pages.count();
-        addProjectToStack(project);
+        pendingCards.insert(addProjectToStack(project));
     }
+
+    // En son çalışılanlar önce: ekranda ilk görünenler onlardır.
+    std::vector<Kdata::ProjectData> queue = projectStack;
+    std::stable_sort(queue.begin(), queue.end(), [](const Kdata::ProjectData& left, const Kdata::ProjectData& right) {
+        return activityTime(left) > activityTime(right);
+    });
+    loader.start(std::move(queue));
+}
+
+void LeftPanel::update() {
+    if (pendingCards.empty()) return;
+    for (const Kui::LibraryLoader::Result& result : loader.takeResults(CARDS_PER_FRAME)) {
+        for (Kdata::ProjectData& project : projectStack) {
+            if (project.id == result.projectId) applyCard(project, result);
+        }
+    }
+}
+
+void LeftPanel::finishLoading(Kdata::ProjectData& project) {
+    if (pendingCards.contains(project.id)) applyCard(project, Kui::LibraryLoader::read(project));
+}
+
+void LeftPanel::applyCard(Kdata::ProjectData& project, const Kui::LibraryLoader::Result& result) {
+    if (pendingCards.erase(project.id) == 0) return;   // proje bu arada açıldı ve o anda okundu
+    if (!result.pixels.empty()) {
+        project.textureID = TextureUtility::createTextureFromPixels(
+            result.pixels.data(), Kui::LibraryLoader::WIDTH, Kui::LibraryLoader::HEIGHT
+        );
+        if (project.textureID > 0) project.size = { result.originalWidth, result.originalHeight };
+    }
+    project.isPresentation = result.presentation;
+    project.pageCount = result.pageCount;
 }
 
 void LeftPanel::setPageSummary(int projectId, bool presentation, int pageCount) {

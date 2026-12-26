@@ -34,8 +34,8 @@ constexpr ImVec4 rgb(int r, int g, int b, float a = 1.0f) {
 ThemePalette makeDarkPalette() {
     ThemePalette p{};
     p.text = rgb(232, 232, 236);
-    p.textMuted = rgb(142, 142, 153);
-    p.textFaint = rgb(94, 94, 104);
+    p.textMuted = rgb(160, 160, 171);
+    p.textFaint = rgb(130, 130, 141);    // en soluk yazı da yüzeylerde en az 4,5:1
 
     p.accent = rgb(217, 115, 6);
     p.accentHover = rgb(240, 138, 28);
@@ -72,7 +72,7 @@ ThemePalette makeDarkPalette() {
     p.topBarBottom = rgb(0, 0, 0);
     p.topBarIcon = rgb(217, 217, 224);
     p.topBarHover = rgb(255, 255, 255, 0.10f);
-    p.footerText = rgb(128, 128, 136);
+    p.footerText = rgb(140, 140, 149);
     p.sceneBackground = rgb(0, 0, 0);            // kivilcimlar eklenerek parlar
 
     p.workspaceTop = rgb(22, 22, 25);
@@ -90,8 +90,8 @@ ThemePalette makeDarkPalette() {
 ThemePalette makeLightPalette() {
     ThemePalette p{};
     p.text = rgb(29, 29, 34);
-    p.textMuted = rgb(107, 107, 118);
-    p.textFaint = rgb(160, 160, 170);
+    p.textMuted = rgb(84, 84, 95);
+    p.textFaint = rgb(105, 105, 115);    // en soluk yazı da yüzeylerde en az 4,5:1
 
     p.accent = rgb(208, 106, 0);
     p.accentHover = rgb(229, 122, 10);
@@ -128,7 +128,7 @@ ThemePalette makeLightPalette() {
     p.topBarBottom = rgb(251, 248, 244);
     p.topBarIcon = rgb(58, 58, 66);
     p.topBarHover = rgb(0, 0, 0, 0.06f);
-    p.footerText = rgb(138, 138, 148);
+    p.footerText = rgb(92, 92, 102);
     p.sceneBackground = rgb(238, 233, 227);      // kivilcimlar carpilarak turuncu leke olur
 
     p.workspaceTop = rgb(236, 232, 227);

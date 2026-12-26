@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Platform/WindowResizer.h"
 #include "imgui.h"
 #include "w_RightPanel.h"
 #include "w_TopPanel.h"
@@ -50,6 +51,7 @@ enum class AppMode {
 
 class MainUI {
 private:
+    Kui::WindowResizer windowResizer;   // çerçevesiz başlangıç penceresinin kenarları
     TopPanel topPanel;
     LeftPanel leftPanel;
     RightPanel rightPanel;
@@ -174,10 +176,6 @@ private:
     // --- Surukle-birak (GLFW drop callback) ---
     struct PendingDrop {
         std::vector<std::string> paths;
-        float screenX = 0.0f;   // isletim sistemi ekran koordinati
-        float screenY = 0.0f;
-        float localX = 0.0f;    // pencere ici koordinat
-        float localY = 0.0f;
         GLFWwindow* window = nullptr;   // bırakıldığı pencere
     };
     static PendingDrop pendingDrop;
@@ -231,6 +229,8 @@ public:
     void newFrame();
     void renderPanels();
     void renderDrawData();
+
+    void setDefaultCursor(GLFWcursor* cursor) { windowResizer.setDefaultCursor(cursor); }
 
     // Başlangıç penceresi gizliyken arka plan sahnesi çizilmez.
     bool isStartScreenVisible() const { return startScreenVisible(); }

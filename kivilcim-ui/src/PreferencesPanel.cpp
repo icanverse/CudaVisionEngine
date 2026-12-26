@@ -277,6 +277,12 @@ namespace Kivilcim {
                     if (ImGui::RadioButton("Açık", &themeIdx, 1)) isChanged = true;
                     userPrefs.theme = (themeIdx == 1) ? Kdata::UITheme::LIGHT : Kdata::UITheme::DARK;
 
+                    fieldLabel("Arayüz boyutu");
+                    static const char* const interfaceSizes[] = {"Sıkı", "Orta", "Büyük"};
+                    if (Kui::DialogFrame::segmented("##InterfaceSize", &userPrefs.interfaceSize, interfaceSizes, 3, 260.0f)) {
+                        isChanged = true;
+                    }
+
                     sectionHeader("Betik");
                     fieldLabel("Komut dili");
                     static const char* const scriptLanguages[] = {"Türkçe", "English"};

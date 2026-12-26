@@ -63,7 +63,7 @@ unsigned int TextureUtility::loadTextureFromFile(
     int height = 0;
     int channels = 0;
 
-    stbi_set_flip_vertically_on_load(true);
+    stbi_set_flip_vertically_on_load_thread(true);
 
     unsigned char* data = stbi_load(
         filename,
@@ -115,7 +115,7 @@ unsigned int TextureUtility::loadMipmappedTextureFromFile(
     int channels = 0;
 
     // UV'ler ust-sol orijinli hesaplandigi icin gorsel cevrilmez.
-    stbi_set_flip_vertically_on_load(false);
+    stbi_set_flip_vertically_on_load_thread(false);
 
     unsigned char* basePixels = stbi_load(
         filename,

@@ -48,9 +48,9 @@ void toFloat(const RawImage& raw, int channels, bool bottomUp, FloatImage& out) 
 }
 
 bool decodeWithStb(const std::vector<unsigned char>& bytes, RawImage& raw, std::string& error) {
-    // Satır düzeni burada üst satır önce istenir; çevirme toFloat'ta yapılır. stb'nin genel çevirme
-    // bayrağı arayüzde açık tutulduğu için (TextureUtility) her çağrıda açıkça kapatılıp geri açılır.
-    stbi_set_flip_vertically_on_load(false);
+    // Satır düzeni burada üst satır önce istenir; çevirme toFloat'ta yapılır. Bayrak iş parçacığına
+    // özeldir: aynı anda okunan görseller (küçük resimler arka planda) birbirini ters çevirmez.
+    stbi_set_flip_vertically_on_load_thread(false);
     int width = 0, height = 0, components = 0;
     const auto* data = bytes.data();
     const int size = static_cast<int>(bytes.size());
@@ -72,7 +72,7 @@ bool decodeWithStb(const std::vector<unsigned char>& bytes, RawImage& raw, std::
             ok = true;
         }
     }
-    stbi_set_flip_vertically_on_load(true);
+    stbi_set_flip_vertically_on_load_thread(true);
     if (!ok) {
         error = stbi_failure_reason() ? stbi_failure_reason() : "görsel çözülemedi";
         return false;

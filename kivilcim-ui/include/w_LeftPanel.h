@@ -3,9 +3,11 @@
 #include <string>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <imgui.h>
 
 #include "Data/ProjectData.h"
+#include "Persistence/LibraryLoader.h"
 
 // Baslangic ekraninin sol tarafi: "kaldigin yerden devam et" karti,
 // proje kutuphanesi (arama, siralama, favoriler), cop kutusu ve eklentiler.
@@ -19,6 +21,12 @@ public:
 
     void render(float displayWidth, float displayHeight);
 
+    // Her kare: arka planda okunan küçük resimleri kartlara işler.
+    void update();
+
+    // Kütüphane kısayolları: oklar kart seçer, Enter açar, F2 adlandırır, Delete çöpe taşır.
+    void handleKeyboard();
+
     // Projeyi kutuphanenin basina ekler ve atanan kimligi dondurur.
     int addProjectToStack(Kdata::ProjectData newProject);
     void loadWorkspace();
@@ -26,10 +34,13 @@ public:
 
     const std::vector<Kdata::ProjectData>& getProjectStack() const { return projectStack; }
 
-    // İstenen ID'ye sahip projenin referansını döndüren yardımcı
+    // İstenen ID'ye sahip projenin referansını döndüren yardımcı (kartı henüz okunmadıysa o anda okur)
     Kdata::ProjectData* getProjectByID(int id) {
         for (auto& p : projectStack) {
-            if (p.id == id) return &p;
+            if (p.id == id) {
+                finishLoading(p);
+                return &p;
+            }
         }
         return nullptr;
     }
@@ -67,6 +78,11 @@ private:
     std::vector<Kdata::ProjectData> projectStack;
     int projectCounter = 1;
 
+    Kui::LibraryLoader loader;
+    std::unordered_set<int> pendingCards;   // küçük resmi ve sayfa özeti henüz okunmayan projeler
+    void finishLoading(Kdata::ProjectData& project);
+    void applyCard(Kdata::ProjectData& project, const Kui::LibraryLoader::Result& result);
+
     // Proje listesi sağlam okunamadıysa: ilk kayıttan önce özgün dosyanın kopyası ayrılır.
     bool preserveLibraryFile = false;
     std::string libraryNotice;      // kullanıcıya gösterilen uyarı ("Tamam" ile kapanır)
@@ -86,6 +102,13 @@ private:
     bool showFavoritesOnly = false;
     std::unordered_map<int, float> tileHover;   // proje id → hover animasyonu (0-1)
     bool showTrash = false;
+
+    // --- Klavye seçimi ---
+    int selectedId = -1;
+    bool scrollToSelected = false;
+    int contextMenuId = -1;              // bu karede sağ tık menüsü açılacak kart
+    std::vector<int> gridOrder;          // ızgaradaki proje kimlikleri, ekrandaki sırayla
+    int gridColumns = 1;
     bool showPlugins = false;   // "Eklentiler" sekmesi (kütüphane yerine eklenti yönetimi)
 
     // --- Acilir pencere istekleri ---
@@ -109,6 +132,10 @@ private:
     void renderFilter(float rowCenter);
     void renderTemplates();   // "Hazır şablonlar" alt başlığı ve kartları
     void renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight);
+    void renderTileMenu(Kdata::ProjectData& project);
+    void beginRename(const Kdata::ProjectData& project);
+    void askDelete(int projectId);
+    void removeSelected();
     void renderPopups();
 
     void toggleFavorite(int projectId);

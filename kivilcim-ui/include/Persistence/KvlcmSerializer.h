@@ -126,6 +126,7 @@ namespace Kivilcim {
                 file << "AUTO_SAVE: " << user.enableAutoSave << "\n";
                 file << "AUTO_SAVE_MIN: " << user.autoSaveIntervalMinutes << "\n";
                 file << "SCRIPT_LANGUAGE: " << user.scriptLanguage << "\n";
+                file << "INTERFACE_SIZE: " << user.interfaceSize << "\n";
 
                 // Donanım Önbelleği Kaydı
                 file << "HW_CPU_MODEL: " << user.hw_cpuModel << "\n";
@@ -175,6 +176,7 @@ namespace Kivilcim {
 
                     else if (line.find("AUTO_SAVE: ") == 0) outPref.enableAutoSave = (line.substr(11) == "1");
                     else if (line.find("SCRIPT_LANGUAGE: ") == 0) outPref.scriptLanguage = std::stoi(line.substr(17)) == 1 ? 1 : 0;
+                    else if (line.find("INTERFACE_SIZE: ") == 0) outPref.interfaceSize = std::clamp(std::stoi(line.substr(16)), 0, 2);
                     else if (line.find("AUTO_SAVE_MIN: ") == 0) outPref.autoSaveIntervalMinutes = std::stoi(line.substr(15));
 
                     else if (line.find("HW_CPU_MODEL: ") == 0) outPref.hw_cpuModel = line.substr(14);

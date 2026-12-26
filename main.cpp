@@ -102,6 +102,8 @@ public:
         }
     }
 
+    [[nodiscard]] GLFWcursor* get() const noexcept { return cursor_; }
+
 private:
     GLFWwindow* window_ = nullptr;
     GLFWcursor* cursor_ = nullptr;
@@ -230,6 +232,7 @@ int main() {
 
         std::cout << "[Kivilcim] ImGui arayuzu kuruluyor...\n";
         MainUI sircaUI(target.getWindow());
+        sircaUI.setDefaultCursor(customCursor.get());
 
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
