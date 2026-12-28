@@ -111,8 +111,6 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
             userPrefs.hw_cudaCores = 0;
         }
 
-        userPrefs.isPreferencesChanged = true;
-
         // Tarama bittikten sonra bu ideal ayarları diske kaydediyoruz ki bir daha tarama yapmasın[cite: 17]
         std::vector<Kdata::PreferenceData> prefsToSave = { userPrefs };
         Kivilcim::KvlcmSerializer::savePreferences(".kvlcm-user-pref", prefPath, prefsToSave);
@@ -1286,9 +1284,9 @@ void MainUI::renderPanels() {
         colorSelectPipeline.update(appState, layerStack, adjustmentPipeline);
         Kui::ColorPicker::update(appState, adjustmentPipeline);
 
-        depthLayerEditor.render(appState, adjustmentPipeline, layerStack);
-        lightingEditor.render(appState, layerStack);
-        nodeGraphEditor.render(appState, adjustmentPipeline);
+        depthLayerEditor.render(appState, adjustmentPipeline, layerStack, workspaceUI.getViewportId());
+        lightingEditor.render(appState, layerStack, workspaceUI.getViewportId());
+        nodeGraphEditor.render(appState, adjustmentPipeline, workspaceUI.getViewportId());
         materialGallery.render(appState, adjustmentPipeline, layerStack, workspaceUI.getViewportId());
         lutGallery.render(appState, workspaceUI.getViewportId());
 

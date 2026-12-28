@@ -39,7 +39,7 @@ namespace Kui {
         NodeGraphEditor(const NodeGraphEditor&) = delete;
         NodeGraphEditor& operator=(const NodeGraphEditor&) = delete;
 
-        void render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline);
+        void render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, ImGuiID viewportId = 0);
 
         // GL / CUDA kaynakları bağlam kapanmadan bırakılır (MainUI yıkıcısı).
         void release();

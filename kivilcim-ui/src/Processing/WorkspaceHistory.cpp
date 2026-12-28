@@ -111,6 +111,10 @@ void WorkspaceHistory::apply(const Step& step, Kdata::WorkspaceStateData& state,
     const int previousId = state.layers.hasActiveLayer() ? state.layers.layers[previousActive].id : -1;
     const int previousAdjustment = state.layers.activeAdjustmentId;
 
+    // Adımın etkin katmanı şu an yoksa (silme geri alınıyor) dönen katman seçilir.
+    const int stepId = step.layers.hasActiveLayer() ? step.layers.layers[step.layers.activeLayerIndex].id : -1;
+    const bool returning = stepId >= 0 && Kdata::LayerTree::indexOf(state.layers, stepId) < 0;
+
     state.tools.adjustmentCtx = step.adjustments;
     const bool maskEditing = state.layers.maskEditing;
     const bool maskOverlay = state.layers.maskOverlay;
@@ -123,7 +127,7 @@ void WorkspaceHistory::apply(const Step& step, Kdata::WorkspaceStateData& state,
     layerStack.restoreContent(step.content);
 
     // Seçim mümkünse korunur: önce aynı katman (taşınmış olabilir), yoksa aynı sıra.
-    const int sameLayer = Kdata::LayerTree::indexOf(state.layers, previousId);
+    const int sameLayer = Kdata::LayerTree::indexOf(state.layers, returning ? stepId : previousId);
     if (sameLayer >= 0) {
         state.layers.activeLayerIndex = sameLayer;
     } else if (previousActive >= 0 && previousActive < static_cast<int>(state.layers.layers.size())) {

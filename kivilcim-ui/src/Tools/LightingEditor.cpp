@@ -136,7 +136,7 @@ void LightingEditor::cancel(Kdata::WorkspaceStateData& state, LayerStack& layerS
     close(state);
 }
 
-void LightingEditor::render(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
+void LightingEditor::render(Kdata::WorkspaceStateData& state, LayerStack& layerStack, ImGuiID viewportId) {
     if (state.editors.activeEditor != Kdata::ExclusiveEditor::LIGHTING) {
         isOpen = false;
         return;
@@ -145,7 +145,7 @@ void LightingEditor::render(Kdata::WorkspaceStateData& state, LayerStack& layerS
 
     const ThemePalette& palette = SircaTheme::palette();
     bool windowOpen = true;
-    ImGui::SetNextWindowSize(ImVec2(1180.0f, 760.0f), ImGuiCond_FirstUseEver);
+    Kui::DialogFrame::placeEditor(viewportId, ImVec2(1180.0f, 760.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
     const bool visible = ImGui::Begin(tr("Sanal Işık###LightingEditor"), &windowOpen,

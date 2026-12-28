@@ -19,7 +19,7 @@ namespace Kui {
     // katmanı siler); "Tamam" değişiklikleri bırakır (geçmişte tek adım).
     class LightingEditor {
     public:
-        void render(Kdata::WorkspaceStateData& state, LayerStack& layerStack);
+        void render(Kdata::WorkspaceStateData& state, LayerStack& layerStack, ImGuiID viewportId = 0);
 
     private:
         bool isOpen = false;

@@ -374,7 +374,7 @@ void NodeGraphEditor::updateMaterial(float deltaTime) {
 }
 
 // ------------------------------------------------------------------ pencere
-void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline) {
+void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, ImGuiID viewportId) {
     if (state.editors.activeEditor != Kdata::ExclusiveEditor::NODE_GRAPH) {
         isOpen = false;
         return;
@@ -398,7 +398,7 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentP
 
     const ThemePalette& palette = SircaTheme::palette();
     bool windowOpen = true;
-    ImGui::SetNextWindowSize(ImVec2(1320.0f, 800.0f), ImGuiCond_FirstUseEver);
+    Kui::DialogFrame::placeEditor(viewportId, ImVec2(1320.0f, 800.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
     const std::string title = tr("Materyal düğümleri · ") + graph.name + (hasUnsavedChanges(state) ? " *" : "") +

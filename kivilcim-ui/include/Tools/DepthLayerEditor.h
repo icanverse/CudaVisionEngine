@@ -39,7 +39,7 @@ namespace Kui {
         DepthLayerEditor& operator=(const DepthLayerEditor&) = delete;
 
         // state.editors.activeEditor == ISO_DEPTH iken pencereyi çizer.
-        void render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, LayerStack& layerStack);
+        void render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, LayerStack& layerStack, ImGuiID viewportId = 0);
 
         // Pencereyi kapatır; katmanlara eklenmemiş yeni belge atılır.
         void close();

@@ -19,8 +19,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <iterator>
+#include <utility>
 
 using Kcore::tr;
 
@@ -57,6 +59,20 @@ bool animationsDisabled() {
 #endif
 }
 
+// Derinlik, ışık ve materyal katmanı ayar almaz: altındaki en yakın görüntü katmanı kullanılır.
+// Seçili katman uygunsa (ya da yalnızca kilitliyse) -1.
+int imageLayerFor(const Kdata::LayerData& layers) {
+    const auto takesNoAdjustment = [](const Kdata::Layer& layer) {
+        return layer.type == Kdata::LayerType::DEPTH || layer.type == Kdata::LayerType::LIGHT || layer.type == Kdata::LayerType::MATERIAL;
+    };
+    if (!layers.hasActiveLayer() || !takesNoAdjustment(layers.layers[layers.activeLayerIndex])) return -1;
+    for (int i = layers.activeLayerIndex - 1; i >= 0; --i) {
+        const Kdata::Layer& layer = layers.layers[i];
+        if (!takesNoAdjustment(layer) && layer.isVisible && !layer.isLocked) return i;
+    }
+    return -1;
+}
+
 void mutedText(const std::string& text) {
     if (text.empty()) return;
     ImGui::PushStyleColor(ImGuiCol_Text, SircaTheme::palette().textMuted);
@@ -91,6 +107,8 @@ void AssistantPanel::forget() {
     added.clear();
     note.clear();
     headline.clear();
+    typed.clear();
+    redirected.clear();
     awaitingStep = false;
     stepAfter = 0;
     measuredRevision = ~0ULL;
@@ -103,6 +121,7 @@ void AssistantPanel::forget() {
 void AssistantPanel::submit(Kdata::WorkspaceStateData& state, const std::string& text) {
     if (core == nullptr || answer.valid() || text.find_first_not_of(' ') == std::string::npos) return;
     question = text;
+    typed = text;
     think(state, {});
     answer = std::async(std::launch::async, [core = core, text]() -> Answer {
         try {
@@ -119,10 +138,22 @@ void AssistantPanel::submit(Kdata::WorkspaceStateData& state, const std::string&
     });
 }
 
+void AssistantPanel::askAgain(const std::string& reason) {
+    note = reason;
+    std::snprintf(input, sizeof(input), "%s", typed.c_str());
+    typed.clear();
+    focusInput = open;
+    setMood(Mood::ASKING);
+}
+
 void AssistantPanel::think(Kdata::WorkspaceStateData& state, std::vector<Kassist::Wish> wishes) {
     pending = std::move(wishes);
     added.clear();
     note.clear();
+    if (const int target = imageLayerFor(state.layers); target >= 0) {
+        LayerAdjustments::selectLayer(state, target);
+        redirected = state.layers.layers[target].name;
+    }
     state.assistant.measured = false;
     state.assistant.measureRequested = true;
     setMood(Mood::THINKING);
@@ -147,18 +178,17 @@ void AssistantPanel::proceed(Kdata::WorkspaceStateData& state) {
 }
 
 void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
+    const std::string redirected = std::exchange(this->redirected, {});
     const Kassist::Plan plan = Kassist::WishPlanner::plan(pending, core->catalog, state.assistant.analysis);
     pending.clear();
     added.clear();
 
     if (plan.has(Result::APPLIED) && !LayerAdjustments::canAdjust(state.layers)) {
-        note = tr("Seçili katmana ayar eklenemiyor. Kilitli olmayan bir görüntü katmanı seçip yeniden dene.");
-        setMood(Mood::ASKING);
+        askAgain(tr("Seçili katmana ayar eklenemiyor. Kilitli olmayan bir görüntü katmanı seçip yeniden dene."));
         return;
     }
     if (plan.has(Result::NOT_NEEDED) && !state.assistant.analysis.valid) {
-        note = tr("Seçili katmanı ölçemedim. Görünen bir görüntü katmanı seçip yeniden dene.");
-        setMood(Mood::ASKING);
+        askAgain(tr("Seçili katmanı ölçemedim. Görünen bir görüntü katmanı seçip yeniden dene."));
         return;
     }
 
@@ -185,14 +215,15 @@ void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
 
     headline = AssistantTexts::summary(plan, core->catalog);
     if (added.empty() && !plan.has(Result::OPENED)) {
-        note = headline;
-        setMood(Mood::ASKING);
+        typed.clear();   // istek anlaşıldı, yapılacak bir şey yok: kutu boş kalır
+        askAgain(headline);
         return;
     }
     note.clear();
     if (!added.empty()) {
         note = state.selection.hasSelection() ? tr("Yalnızca seçili alana uyguladım.")
                                               : tr("Ayarlar katmanda duruyor, elle de değiştirebilirsin.");
+        if (!redirected.empty()) note = tr("Uyguladığım katman: ") + redirected + ". " + note;
         markStep(state);
     }
     setMood(Mood::DONE);
@@ -284,8 +315,7 @@ void AssistantPanel::update(Kdata::WorkspaceStateData& state) {
                 return;
             }
             if (!result.error.empty()) {
-                note = tr("Dil modeli yüklenemedi, yazılanı anlayamıyorum. Önerileri kullanabilirsin.");
-                setMood(Mood::ASKING);
+                askAgain(tr("Dil modeli yüklenemedi, yazılanı anlayamıyorum. Önerileri kullanabilirsin."));
                 return;
             }
             pending = std::move(result.wishes);
@@ -361,6 +391,7 @@ void AssistantPanel::renderAsking(Kdata::WorkspaceStateData& state, float width)
         const std::string label = AssistantTexts::option(core->catalog, wish.feature, wish.direction, wish.color);
         if (chip(label + "##oneri" + std::to_string(index++), width)) {
             question = label;
+            typed.clear();
             think(state, {wish});
         }
     }

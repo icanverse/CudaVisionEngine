@@ -18,6 +18,8 @@ namespace DialogFrame {
     // olarak açılır. begin() true dönerse içerik çizilir ve end() çağrılır.
     // Pencere ilk kez açılırken open() çağrılır.
     void open(const char* id);
+    // Düzenleyici pencereleri her açılışta çalışma alanının ortasına yerleşir ve monitörden taşmaz.
+    void placeEditor(ImGuiID viewportId, ImVec2 size);
     bool begin(const char* id, ImGuiID viewportId, float width);
     void end();
 

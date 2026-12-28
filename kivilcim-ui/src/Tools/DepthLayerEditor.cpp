@@ -283,7 +283,7 @@ Kutil::RoiPoint DepthLayerEditor::toDepth(const ImVec2& screen) const {
 // ANA ÇİZİM
 // =====================================================================
 
-void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, LayerStack& layerStack) {
+void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, LayerStack& layerStack, ImGuiID viewportId) {
     const bool requested = state.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH;
     if (!requested) {
         if (isOpen) close();
@@ -298,7 +298,7 @@ void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const Adjustment
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
     bool windowOpen = true;
 
-    ImGui::SetNextWindowSize(ImVec2(1180.0f, 760.0f), ImGuiCond_FirstUseEver);
+    Kui::DialogFrame::placeEditor(viewportId, ImVec2(1180.0f, 760.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
     const bool visible = ImGui::Begin(tr("Fiziksel Katman Oluşturucu###DepthLayerEditor"), &windowOpen,

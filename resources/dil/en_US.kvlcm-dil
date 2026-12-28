@@ -1947,6 +1947,7 @@
 "Biraz hafiflettim." = "Toned it down a bit."
 "Ayar sınırında, daha fazla değişmiyor." = "The adjustment is at its limit and can't go further."
 "Geri aldım. Başka ne yapalım?" = "Undone. What else shall we do?"
+"Uyguladığım katman: " = "Applied to layer: "
 "Yalnızca seçili alana uyguladım." = "Applied to the selected area only."
 "Ayarlar katmanda duruyor, elle de değiştirebilirsin." = "The adjustments are on the layer, so you can fine-tune them yourself."
 "Seçili katmana ayar eklenemiyor. Kilitli olmayan bir görüntü katmanı seçip yeniden dene." = "Adjustments can't be added to the selected layer. Select an unlocked image layer and try again."

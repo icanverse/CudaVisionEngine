@@ -79,6 +79,23 @@ void open(const char* id) {
     ImGui::OpenPopup(id);
 }
 
+void placeEditor(ImGuiID viewportId, ImVec2 size) {
+    const ImGuiViewport* viewport = viewportId != 0 ? ImGui::FindViewportByID(viewportId) : nullptr;
+    if (viewport == nullptr) viewport = ImGui::GetMainViewport();
+    ImVec2 center = viewport->GetCenter();
+    for (const ImGuiPlatformMonitor& monitor : ImGui::GetPlatformIO().Monitors) {
+        const ImVec2 min = monitor.WorkPos;
+        const ImVec2 max(min.x + monitor.WorkSize.x, min.y + monitor.WorkSize.y);
+        if (center.x < min.x || center.y < min.y || center.x >= max.x || center.y >= max.y) continue;
+        size = ImVec2(std::min(size.x, monitor.WorkSize.x), std::min(size.y, monitor.WorkSize.y));
+        center.x = std::clamp(center.x, min.x + size.x * 0.5f, max.x - size.x * 0.5f);
+        center.y = std::clamp(center.y, min.y + size.y * 0.5f, max.y - size.y * 0.5f);
+        break;
+    }
+    ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+}
+
 bool begin(const char* id, ImGuiID viewportId, float width) {
     const ThemePalette& palette = SircaTheme::palette();
     const ImGuiViewport* viewport = viewportId != 0 ? ImGui::FindViewportByID(viewportId) : nullptr;

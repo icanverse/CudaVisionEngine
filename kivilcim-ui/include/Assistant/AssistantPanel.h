@@ -29,6 +29,7 @@ namespace Kui {
         enum class Mood { ASKING, THINKING, DONE, UNSURE };
         [[nodiscard]] Mood getMood() const { return mood; }
         [[nodiscard]] const std::string& getHeadline() const { return headline; }
+        [[nodiscard]] const char* getInput() const { return input; }
 
     private:
         // Arka plan işi de kullanır; panel silinse bile iş bitene kadar yaşar.
@@ -54,6 +55,7 @@ namespace Kui {
         void think(Kdata::WorkspaceStateData& state, std::vector<Kassist::Wish> wishes);
         void proceed(Kdata::WorkspaceStateData& state);     // sıradaki soruyu sorar ya da uygular
         void apply(Kdata::WorkspaceStateData& state);
+        void askAgain(const std::string& reason);           // nedenini söyler, yazılanı geri verir
         void scale(Kdata::WorkspaceStateData& state, float factor);
         void markStep(const Kdata::WorkspaceStateData& state);
         [[nodiscard]] Kdata::LayerAdjustment* find(Kdata::WorkspaceStateData& state, const Added& item) const;
@@ -78,6 +80,8 @@ namespace Kui {
         std::string headline;           // panelin cümlesi
         std::string note;               // altındaki soluk satır
         std::string question;           // düşünürken gösterilen istek
+        std::string typed;              // elle yazılan istek; uygulanamazsa kutuya geri konur
+        std::string redirected;         // istek seçili katman yerine bu katmana uygulandı
         char input[256] = "";
         bool focusInput = false;
         bool open = false;
