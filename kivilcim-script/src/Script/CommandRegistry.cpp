@@ -57,10 +57,10 @@ std::vector<Command> buildCommands() {
                {text("hedef", "target"), text("format", "format", true), number("kalite", "quality", 92.0),
                 text("profil", "profile", true)},
                T::IMAGE, true,
-               "Resmi kaydeder. Hedef klasörse aynı dosya adıyla yazılır. Format: png, png16, jpeg, bmp, tga, tiff, tiff16, pdf "
-               "(png16 / tiff16: 16 bit). Profil: srgb (varsayılan), p3, adobergb; png / jpeg / tiff'e gömülür.",
-               "Saves the image. If the target is a folder the original file name is kept. Format: png, png16, jpeg, bmp, tga, "
-               "tiff, tiff16, pdf (png16 / tiff16: 16 bit). Profile: srgb (default), p3, adobergb; embedded in png / jpeg / tiff."),
+               "Resmi kaydeder. Hedef klasörse aynı dosya adıyla yazılır. Format: png, png16, jpeg, webp, webp-kayipsiz, bmp, tga, "
+               "tiff, tiff16, pdf (png16 / tiff16: 16 bit). Profil: srgb (varsayılan), p3, adobergb; png / jpeg / webp / tiff'e gömülür.",
+               "Saves the image. If the target is a folder the original file name is kept. Format: png, png16, jpeg, webp, webp-lossless, bmp, tga, "
+               "tiff, tiff16, pdf (png16 / tiff16: 16 bit). Profile: srgb (default), p3, adobergb; embedded in png / jpeg / webp / tiff."),
 
         // ---------------------------------------------------------------- ayarlar
         method(CommandId::ADJUST, C::ADJUSTMENT, T::IMAGE, "ayar", "adjust", {text("kimlik", "id"), values()}, T::IMAGE, true,

@@ -130,7 +130,7 @@ CudaVisionEngine/
 │   │   ├── StbImageSource.h, StbImageTarget.h
 │   │   ├── GlfwWindowTarget.h, GlfwInteropTarget.h # Pencere / PBO adaptörleri
 │   │   ├── NetworkStream.h
-│   │   ├── Export/             # ImageExporter.h (Kio: PNG/JPEG/BMP/TGA/PDF/PPTX/ODP yazıcıları)
+│   │   ├── Export/             # ImageExporter.h (Kio: PNG/JPEG/WebP/TIFF/BMP/TGA/PDF/PPTX/ODP yazıcıları)
 │   │   ├── Video/              # Demuxer.h (FFmpeg), NvDecoder.h (NVDEC)
 │   │   ├── kvlcm/              # KvlcmSceneParser.h, MaterialLoader.h, ObjLoader.h
 │   │   └── nv_sdk_interface/   # NVIDIA Video Codec SDK başlıkları (dokunulmaz)
@@ -709,13 +709,16 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   (`FileDialogs::pickFolder`), "kopyayla devam et". Kopya yeni kimlikle kaydedilip
   kütüphaneye eklenir.
 - Dışa aktar (`ExportDialog`, `ExclusiveEditor::EXPORT_SETTINGS`): görsel (PNG,
-  JPEG, BMP, TGA) ve belge / sunum (PDF, PPTX, ODP) formatları, kalite,
+  JPEG, WebP, TIFF, BMP, TGA) ve belge / sunum (PDF, PPTX, ODP) formatları, kalite,
   şeffaflık, ölçek (%25-%200) veya özel boyut. `Kio::ImageExporter`
   (kivilcim-io, `Export/`; arayüzden bağımsız, başsız motor da kullanır) birleşimi
   kırpar, sRGB yeniden örnekler, dosyayı yazar. PDF tek sayfa (JPEG gömülü);
   PPTX / ODP tek slaytlık sunum (slayt dpi'ye göre, 1-56 inç; şeffaflık varsa
   PNG, yoksa JPEG gömülü), paket sıkıştırmasız ZIP. ODP'de `styles.xml`
   `office:styles` içermezse Impress sayfa boyutunu yok sayar.
+- WebP `Kio::WebpCodec`'tedir (libwebp, kök CMake'te sürümü ve SHA256'sı sabit, statik): 8 bit, kayıplı ya da kayıpsız,
+  saydamlık ve ICC korunur. Bir kenarı en çok 16383 pikseldir, aşılırsa dışa aktarma hata verir. Hareketli dosyanın yalnızca
+  ilk karesi okunur. Betikte biçim adları `webp` ve `webp-kayipsiz` (`webp-lossless`).
 
 - İçe aktar (`ImportDialog`, `ExclusiveEditor::IMPORT_DIALOG`): önce dosya seçici, sonra "Katman /
   Yeni sayfa" sorusu. Katman kendi boyutunda ortalanır, sayfadan büyükse sığdırılır; adı dosyanınkidir.

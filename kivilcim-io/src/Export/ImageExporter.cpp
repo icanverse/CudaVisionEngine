@@ -1,6 +1,7 @@
 #include "Export/ImageExporter.h"
 
 #include "Codec/ImageCodecs.h"
+#include "Codec/WebpCodec.h"
 
 #include "stb_image_resize.h"
 #include "stb_image_write.h"
@@ -613,6 +614,7 @@ const char* ImageExporter::extension(ExportFormat format) {
         case ExportFormat::BMP: return ".bmp";
         case ExportFormat::TGA: return ".tga";
         case ExportFormat::TIFF: return ".tif";
+        case ExportFormat::WEBP: return ".webp";
         case ExportFormat::PDF: return ".pdf";
         case ExportFormat::PPTX: return ".pptx";
         case ExportFormat::ODP: return ".odp";
@@ -622,11 +624,12 @@ const char* ImageExporter::extension(ExportFormat format) {
 
 bool ImageExporter::supportsTransparency(ExportFormat format) {
     return format == ExportFormat::PNG || format == ExportFormat::TGA || format == ExportFormat::TIFF ||
-           format == ExportFormat::PPTX || format == ExportFormat::ODP;
+           format == ExportFormat::WEBP || format == ExportFormat::PPTX || format == ExportFormat::ODP;
 }
 
 bool ImageExporter::supportsIcc(ExportFormat format) {
-    return format == ExportFormat::PNG || format == ExportFormat::JPEG || format == ExportFormat::TIFF;
+    return format == ExportFormat::PNG || format == ExportFormat::JPEG || format == ExportFormat::TIFF ||
+           format == ExportFormat::WEBP;
 }
 
 bool ImageExporter::supportsHighBitDepth(ExportFormat format) {
@@ -801,7 +804,8 @@ bool DocumentWriter::finish(const std::string& pathUtf8, std::string& error) {
 bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sourceWidth, int sourceHeight,
                                 const CropRect& crop, ExportFormat format, int outputWidth, int outputHeight,
                                 int quality, bool keepTransparency, int dpi, const std::string& pathUtf8,
-                                std::string& error, int bitDepth, const std::vector<unsigned char>& iccProfile) {
+                                std::string& error, int bitDepth, const std::vector<unsigned char>& iccProfile,
+                                bool lossless) {
     if (sourceWidth <= 0 || sourceHeight <= 0 ||
         rgbaBottomUp.size() < static_cast<std::size_t>(sourceWidth) * sourceHeight * 4) {
         error = "Dışa aktarılacak görüntü hazır değil.";
@@ -809,6 +813,10 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
     }
     if (outputWidth <= 0 || outputHeight <= 0 || outputWidth > 30000 || outputHeight > 30000) {
         error = "Geçersiz çıktı boyutu.";
+        return false;
+    }
+    if (format == ExportFormat::WEBP && std::max(outputWidth, outputHeight) > WebpCodec::MAX_SIDE) {
+        error = "WebP'nin bir kenarı en çok 16383 piksel olabilir. Boyutu küçültün ya da başka bir biçim seçin.";
         return false;
     }
 
@@ -905,6 +913,10 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
             if (ok) bytes = buildDocument(format, {page}, dpi);
             break;
         }
+        case ExportFormat::WEBP:
+            bytes = WebpCodec::encode(pixels, outputWidth, outputHeight, components, quality, lossless, iccProfile);
+            ok = !bytes.empty();
+            break;
         case ExportFormat::TIFF:
             break;   // yukarıda yazıldı
     }

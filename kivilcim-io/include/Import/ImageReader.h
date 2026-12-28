@@ -18,7 +18,7 @@ namespace Kio {
 
     // Kaynak görselleri hassasiyet kaybı olmadan float olarak okur.
     //   PNG 16 bit, TIFF 8/16 bit (Kio::ImageCodecs) tam hassasiyetle; JPEG, BMP, TGA, PSD (birleşik),
-    //   GIF ve 8 bit PNG stb_image ile; RAW (CR2, NEF, ARW, DNG ...) Kio::RawDecoder (LibRaw) ile, 16 bit.
+    //   GIF ve 8 bit PNG stb_image ile; WebP Kio::WebpCodec ile (hareketlinin ilk karesi); RAW (CR2, NEF, ARW, DNG ...) Kio::RawDecoder (LibRaw) ile, 16 bit.
     //   RAW dosyası uzantısından tanınır.
     // Yol UTF-8'dir (Türkçe karakterli yollar Windows'ta da açılır); geçerli UTF-8 değilse sistem kod sayfası
     // (ANSI) kabul edilir. Hata istisna değil false + error ile döner. Gri görüntüler RGB'ye çoğaltılır,

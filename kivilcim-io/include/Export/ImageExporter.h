@@ -7,13 +7,14 @@
 namespace Kio {
 
     // Değerler projelerde saklanır: yeni biçim sona eklenir.
-    enum class ExportFormat { PNG = 0, JPEG = 1, BMP = 2, TGA = 3, PDF = 4, PPTX = 5, ODP = 6, TIFF = 7 };
+    enum class ExportFormat { PNG = 0, JPEG = 1, BMP = 2, TGA = 3, PDF = 4, PPTX = 5, ODP = 6, TIFF = 7, WEBP = 8 };
 
-    // Birleştirilmiş görüntüyü dosyaya yazar (CPU): PNG, JPEG, BMP, TGA, TIFF, PDF, PPTX, ODP.
+    // Birleştirilmiş görüntüyü dosyaya yazar (CPU): PNG, JPEG, WebP, BMP, TGA, TIFF, PDF, PPTX, ODP.
     //
     // Bit derinliği (bitDepth): PNG ve TIFF 8 ya da 16 bit yazılır; 16 bitte yeniden örnekleme ve
     // düzleştirme float'ta yapılır (8 bite hiç inilmez). Diğer biçimler her zaman 8 bittir.
-    // iccProfile verilirse PNG (iCCP), TIFF (34675) ve JPEG'e (APP2) gömülür.
+    // iccProfile verilirse PNG (iCCP), TIFF (34675), JPEG (APP2) ve WebP'ye (ICCP) gömülür.
+    // WebP: quality ile kayıplı ya da lossless ile kayıpsız; bir kenarı en çok 16383 piksel.
     //
     // Girdi birleştirme tamponudur: float RGBA (0-1), satır 0 ALT kenar. Önce
     // normalize kırpma bölgesi alınır, sonra hedef boyuta alfa ağırlıklı sRGB
@@ -38,7 +39,7 @@ namespace Kio {
                                 const CropRect& crop, ExportFormat format, int outputWidth, int outputHeight,
                                 int quality, bool keepTransparency, int dpi, const std::string& pathUtf8,
                                 std::string& error, int bitDepth = 8,
-                                const std::vector<unsigned char>& iccProfile = {});
+                                const std::vector<unsigned char>& iccProfile = {}, bool lossless = false);
 
         // Çok sayfalı belge (PDF, PPTX, ODP). Her sayfa kendi birleştirmesi, kırpması ve çıktı boyutuyla.
         struct Page {
@@ -52,7 +53,7 @@ namespace Kio {
         [[nodiscard]] static bool isDocumentFormat(ExportFormat format);
 
         [[nodiscard]] static const char* extension(ExportFormat format);
-        // Biçim ICC profili gömebiliyor mu (PNG, JPEG, TIFF).
+        // Biçim ICC profili gömebiliyor mu (PNG, JPEG, TIFF, WebP).
         [[nodiscard]] static bool supportsIcc(ExportFormat format);
         // Biçim 16 bit yazabiliyor mu (PNG, TIFF).
         [[nodiscard]] static bool supportsHighBitDepth(ExportFormat format);

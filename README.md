@@ -120,6 +120,7 @@ Configuration hedefi `CudaVisionEngine` olmalıdır.
 ## Third-party libraries
 
 - [stb](https://github.com/nothings/stb) — görüntü okuma/yazma
+- [libwebp](https://chromium.googlesource.com/webm/libwebp) — WebP okuma/yazma (BSD-3-Clause)
 - [GLFW](https://github.com/glfw/glfw) — pencere ve OpenGL context yönetimi
 - [Dear ImGui](https://github.com/ocornut/imgui) — kullanıcı arayüzü
 - [FFmpeg](https://ffmpeg.org/) — video demux ve medya altyapısı

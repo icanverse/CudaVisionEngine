@@ -79,11 +79,12 @@ const Kdata::Layer* background(const Kdata::WorkspaceStateData& state) {
     return nullptr;
 }
 
-const char* formatName(Kdata::ExportFormat format, int bitDepth) {
+const char* formatName(Kdata::ExportFormat format, int bitDepth, bool lossless) {
     switch (format) {
         case Kdata::ExportFormat::PNG: return bitDepth == 16 ? "png16" : "png";
         case Kdata::ExportFormat::TIFF: return bitDepth == 16 ? "tiff16" : "tiff";
         case Kdata::ExportFormat::JPEG: return "jpeg";
+        case Kdata::ExportFormat::WEBP: return lossless ? "webp-lossless" : "webp";
         case Kdata::ExportFormat::BMP: return "bmp";
         case Kdata::ExportFormat::TGA: return "tga";
         case Kdata::ExportFormat::PDF: return "pdf";
@@ -589,9 +590,10 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
 
     // Tek resim: projenin görseli
     const std::string save = name(CommandId::SAVE, language) + "(";
-    std::string saveArguments = "\"" + std::string(formatName(exportSettings.format, exportSettings.bitDepth)) + "\"";
+    std::string saveArguments = "\"" + std::string(formatName(exportSettings.format, exportSettings.bitDepth, exportSettings.lossless)) + "\"";
     const bool withProfile = exportSettings.outputProfile > 0 && Kio::ImageExporter::supportsIcc(exportSettings.format);
-    if (exportSettings.format == Kdata::ExportFormat::JPEG || exportSettings.format == Kdata::ExportFormat::PDF || withProfile) {
+    if (exportSettings.format == Kdata::ExportFormat::JPEG || exportSettings.format == Kdata::ExportFormat::PDF ||
+        (exportSettings.format == Kdata::ExportFormat::WEBP && !exportSettings.lossless) || withProfile) {
         saveArguments += ", " + std::to_string(exportSettings.quality);
     }
     if (withProfile) saveArguments += exportSettings.outputProfile == 1 ? ", \"p3\"" : ", \"adobergb\"";

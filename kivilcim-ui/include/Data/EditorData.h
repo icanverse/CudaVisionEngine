@@ -48,10 +48,11 @@ namespace Kdata {
 
     struct ExportContext {
         ExportFormat format = ExportFormat::PNG;
-        int quality = 92;               // JPEG / PDF (1-100)
-        bool keepTransparency = true;   // PNG / TGA / TIFF; diğerlerinde beyaz zemine düzleştirilir
+        int quality = 92;               // JPEG / WebP / PDF (1-100)
+        bool lossless = false;          // WebP: kayıpsız (quality kullanılmaz)
+        bool keepTransparency = true;   // PNG / TGA / TIFF / WebP; diğerlerinde beyaz zemine düzleştirilir
         int bitDepth = 8;               // PNG / TIFF: 8 ya da 16
-        int outputProfile = 0;          // Krender::ColorManagement::OutputProfile (PNG / JPEG / TIFF; diğerleri sRGB)
+        int outputProfile = 0;          // Krender::ColorManagement::OutputProfile (PNG / JPEG / TIFF / WebP; diğerleri sRGB)
         float scale = 1.0f;             // proje boyutuna göre (customSize kapalıyken)
         bool customSize = false;
         int customWidth = 0;

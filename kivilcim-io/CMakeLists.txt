@@ -50,6 +50,10 @@ if(KIVILCIM_RAW)
     target_compile_definitions(kivilcim-io PRIVATE KIVILCIM_RAW=1)
 endif()
 
+# WebP (libwebp, kök CMake)
+target_link_libraries(kivilcim-io PRIVATE webp webpdemux libwebpmux)
+target_include_directories(kivilcim-io PRIVATE "${libwebp_SOURCE_DIR}/src")
+
 # stb_image*.h (third_party/stb, public domain)
 target_include_directories(kivilcim-io PUBLIC "${CMAKE_SOURCE_DIR}/third_party/stb")
 

@@ -2,6 +2,7 @@
 
 #include "Codec/ImageCodecs.h"
 #include "Codec/RawDecoder.h"
+#include "Codec/WebpCodec.h"
 #include "stb_image.h"
 #include "stb_image_resize.h"
 
@@ -151,6 +152,8 @@ bool ImageReader::readInternal(const std::string& pathUtf8, int channels, bool b
         decoded = RawDecoder::decode(bytes, halfSizeRaw, raw, fullWidth, fullHeight, error);
         rawFullWidth = fullWidth;
         rawFullHeight = fullHeight;
+    } else if (WebpCodec::isWebp(bytes)) {
+        decoded = WebpCodec::decode(bytes, raw, error);
     } else {
         decoded = ImageCodecs::isTiff(bytes) ? ImageCodecs::decodeTiff(bytes, raw, error) : decodeWithStb(bytes, raw, error);
     }

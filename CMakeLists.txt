@@ -148,6 +148,21 @@ else()
     message(STATUS "Kivilcim: RAW okuma KAPALI")
 endif()
 
+# 4. libwebp (WebP okuma ve yazma). Google, BSD-3-Clause; kaynak koddan statik derlenir, araçları derlenmez.
+# Sürümü değiştirirken sürüm ve SHA256'yı birlikte güncelleyin.
+set(KIVILCIM_LIBWEBP_VERSION "1.6.0")
+set(KIVILCIM_LIBWEBP_SHA256 "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564")
+foreach(part ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO WEBPMUX EXTRAS)
+    set(WEBP_BUILD_${part} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(WEBP_BUILD_LIBWEBPMUX ON CACHE BOOL "" FORCE)   # renk profili (ICC)
+FetchContent_Declare(
+        libwebp
+        URL "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-${KIVILCIM_LIBWEBP_VERSION}.tar.gz"
+        URL_HASH SHA256=${KIVILCIM_LIBWEBP_SHA256}
+)
+FetchContent_MakeAvailable(libwebp)
+
 # =========================================================================
 # ÇALIŞMA ZAMANI VARLIKLARI
 # resources/ altındaki çalışma zamanı dosyalarını exe'nin yanına (resources/) kopyalar;

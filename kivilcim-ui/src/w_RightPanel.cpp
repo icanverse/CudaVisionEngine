@@ -78,7 +78,7 @@ const CanvasPreset PRESETS[] = {
 constexpr int PRESET_COUNT = static_cast<int>(sizeof(PRESETS) / sizeof(PRESETS[0]));
 constexpr int CUSTOM_PRESET = PRESET_COUNT - 1;
 
-const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".tif", ".tiff" };
+const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".tif", ".tiff" };
 
 std::string lowerExtension(const std::string& path) {
     const std::string extension8 = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).extension());
@@ -531,7 +531,7 @@ void RightPanel::renderDropZone() {
         centeredText(zoneMin.y + 66.0f, hovered ? col(pal().accentHover) : col(pal().text),
                      tr("Görseli pencereye sürükle ya da tıkla"));
         centeredText(zoneMin.y + 86.0f, col(pal().textMuted), tr("Bırakınca proje oluşur ve hemen açılır"));
-        centeredText(zoneMin.y + 106.0f, col(pal().textFaint), "PNG · JPG · TIFF · RAW · BMP · TGA");
+        centeredText(zoneMin.y + 106.0f, col(pal().textFaint), "PNG · JPG · WebP · TIFF · RAW · BMP · TGA");
     }
 
     if (!statusMessage.empty() && ImGui::GetTime() < statusUntil) {

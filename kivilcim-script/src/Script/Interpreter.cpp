@@ -37,7 +37,7 @@ bool hasExtension(const std::string& pathUtf8, const char* extension) {
 bool isImageFile(const fs::path& path) {
     const std::u8string raw = path.extension().u8string();   // string() Windows'ta istisna atabilir
     const std::string extension = lower(std::string(raw.begin(), raw.end()));
-    if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga" ||
+    if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".webp" || extension == ".bmp" || extension == ".tga" ||
         extension == ".tif" || extension == ".tiff") {
         return true;
     }
@@ -50,6 +50,7 @@ bool isImageFile(const fs::path& path) {
 std::string formatExtension(const std::string& format) {
     const std::string name = lower(format);
     if (name == "jpeg" || name == "jpg") return ".jpg";
+    if (name == "webp" || name == "webp-kayipsiz" || name == "webp-lossless") return ".webp";
     if (name == "bmp") return ".bmp";
     if (name == "tga") return ".tga";
     if (name == "pdf") return ".pdf";

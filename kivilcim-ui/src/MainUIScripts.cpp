@@ -55,6 +55,7 @@ bool formatFromName(const std::string& name, Kdata::ExportFormat& format) {
     else if (value == "pdf") format = Kdata::ExportFormat::PDF;
     else if (value == "pptx") format = Kdata::ExportFormat::PPTX;
     else if (value == "odp") format = Kdata::ExportFormat::ODP;
+    else if (value == "webp") format = Kdata::ExportFormat::WEBP;
     else if (value == "tif" || value == "tiff") format = Kdata::ExportFormat::TIFF;
     else return false;
     return true;
@@ -247,7 +248,7 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             Kdata::ExportFormat format = Kdata::ExportFormat::PDF;
             if (!formatFromName(change.extra.empty() ? extension : change.extra, format)) {
                 return failWith(tr("bilinmeyen biçim '") + (change.extra.empty() ? extension : change.extra) +
-                                "' (pdf, pptx, odp, png, jpg, tiff, bmp, tga)");
+                                "' (pdf, pptx, odp, png, jpg, webp, tiff, bmp, tga)");
             }
             // Betiğe izin verilen yol tam olarak yazılır: uzantı biçimle uyuşmalı. Belge biçimleri (pdf, pptx,
             // odp) tüm sayfaları, görsel biçimleri yalnızca etkin sayfayı yazar (sayfa başına dosya adları

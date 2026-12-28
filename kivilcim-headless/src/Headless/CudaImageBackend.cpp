@@ -54,14 +54,16 @@ std::filesystem::path fromUtf8(const std::string& text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
-// Biçim adı; "png16" ve "tiff16" 16 bit yazar (bitDepth).
-Kio::ExportFormat exportFormat(std::string name, int& bitDepth) {
+// Biçim adı; "png16" ve "tiff16" 16 bit yazar (bitDepth), "webp-kayipsiz" kayıpsız (lossless).
+Kio::ExportFormat exportFormat(std::string name, int& bitDepth, bool& lossless) {
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     bitDepth = 8;
     if (name == "png16") { bitDepth = 16; return Kio::ExportFormat::PNG; }
     if (name == "tiff16" || name == "tif16") { bitDepth = 16; return Kio::ExportFormat::TIFF; }
     if (name == "tiff" || name == "tif") return Kio::ExportFormat::TIFF;
     if (name == "jpeg" || name == "jpg") return Kio::ExportFormat::JPEG;
+    lossless = name == "webp-kayipsiz" || name == "webp-lossless";
+    if (name == "webp" || lossless) return Kio::ExportFormat::WEBP;
     if (name == "bmp") return Kio::ExportFormat::BMP;
     if (name == "tga") return Kio::ExportFormat::TGA;
     if (name == "pdf") return Kio::ExportFormat::PDF;
@@ -195,7 +197,8 @@ bool CudaImageBackend::save(ImageHandle handle, const std::string& pathUtf8, con
     std::error_code ignored;
     std::filesystem::create_directories(fromUtf8(pathUtf8).parent_path(), ignored);
     int bitDepth = 8;
-    const Kio::ExportFormat target = exportFormat(format, bitDepth);
+    bool lossless = false;
+    const Kio::ExportFormat target = exportFormat(format, bitDepth, lossless);
 
     // Renk: çalışma uzayından (sRGB) istenen profile; ICC taşımayan biçimler sRGB kalır.
     std::string profileName = profile;
@@ -212,7 +215,7 @@ bool CudaImageBackend::save(ImageHandle handle, const std::string& pathUtf8, con
     Krender::ColorManagement::toOutput(rgba.data(), static_cast<std::size_t>(image->width) * image->height, 4, output);
     const Krender::ColorProfile outputColor = Krender::ColorManagement::output(output);
     return Kio::ImageExporter::exportImage(rgba, image->width, image->height, {}, target, image->width,
-                                           image->height, quality, false, 72, pathUtf8, error, bitDepth, outputColor.iccBytes());
+                                           image->height, quality, false, 72, pathUtf8, error, bitDepth, outputColor.iccBytes(), lossless);
 }
 
 ImageHandle CudaImageBackend::copy(ImageHandle handle) {

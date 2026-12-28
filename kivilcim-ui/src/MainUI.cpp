@@ -839,7 +839,7 @@ bool MainUI::writeExport(std::string& message) {
         if (!Kio::ImageExporter::exportImage(composite, compositeWidth, compositeHeight, rect, context.format, width, height,
                                              context.quality, context.keepTransparency,
                                              std::max(1, appState.project.resolution), path, message, context.bitDepth,
-                                             outputIcc)) {
+                                             outputIcc, context.lossless)) {
             return false;
         }
         ++written;

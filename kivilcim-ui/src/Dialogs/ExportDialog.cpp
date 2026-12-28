@@ -146,10 +146,11 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
 
     // Format: üstte görsel, altta belge / sunum (seçili olmayan satırda seçim görünmez).
     DialogFrame::fieldLabel(tr("Görsel"));
-    static const char* const imageFormats[] = {"PNG", "JPEG", "BMP", "TGA", "TIFF"};
+    static const char* const imageFormats[] = {"PNG", "JPEG", "WebP", "TIFF", "BMP", "TGA"};
     static const Kdata::ExportFormat imageValues[] = {Kdata::ExportFormat::PNG, Kdata::ExportFormat::JPEG,
-                                                      Kdata::ExportFormat::BMP, Kdata::ExportFormat::TGA,
-                                                      Kdata::ExportFormat::TIFF};
+                                                      Kdata::ExportFormat::WEBP, Kdata::ExportFormat::TIFF,
+                                                      Kdata::ExportFormat::BMP, Kdata::ExportFormat::TGA};
+    constexpr int IMAGE_FORMATS = static_cast<int>(std::size(imageValues));
     static const char* const documentFormats[] = {"PDF", "PPTX", "ODP"};
     static const Kdata::ExportFormat documentValues[] = {Kdata::ExportFormat::PDF, Kdata::ExportFormat::PPTX,
                                                          Kdata::ExportFormat::ODP};
@@ -158,8 +159,8 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     const Kplugin::UiItem* pluginFormat = PluginUi::find(context.pluginFormat);
     if (pluginFormat == nullptr) context.pluginFormat.clear();
     int imageFormat = -1;
-    if (pluginFormat == nullptr) for (int i = 0; i < 5; ++i) if (context.format == imageValues[i]) imageFormat = i;
-    if (DialogFrame::segmented("##ExportImageFormat", &imageFormat, imageFormats, 5, fieldWidth)) {
+    if (pluginFormat == nullptr) for (int i = 0; i < IMAGE_FORMATS; ++i) if (context.format == imageValues[i]) imageFormat = i;
+    if (DialogFrame::segmented("##ExportImageFormat", &imageFormat, imageFormats, IMAGE_FORMATS, fieldWidth)) {
         context.format = imageValues[imageFormat];
         context.pluginFormat.clear();
         pluginFormat = nullptr;
@@ -273,7 +274,14 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         SircaTheme::popFont();
     }
 
-    const bool lossy = context.format == Kdata::ExportFormat::JPEG || context.format == Kdata::ExportFormat::PDF;
+    const bool webp = context.format == Kdata::ExportFormat::WEBP;
+    if (webp) {
+        DialogFrame::fieldLabel(tr("Sıkıştırma"));
+        const char* const modes[] = {tr("Kayıplı"), tr("Kayıpsız")};
+        int mode = context.lossless ? 1 : 0;
+        if (DialogFrame::segmented("##ExportCompression", &mode, modes, 2, fieldWidth)) context.lossless = mode == 1;
+    }
+    const bool lossy = context.format == Kdata::ExportFormat::JPEG || context.format == Kdata::ExportFormat::PDF || (webp && !context.lossless);
     if (lossy) {
         DialogFrame::fieldLabel(tr("Kalite"));
         float quality = static_cast<float>(context.quality);
@@ -281,9 +289,10 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         if (SircaWidgets::slider("##ExportQuality", &quality, 1.0f, 100.0f, "%.0f", SircaWidgets::SliderOptions{false, 92.0f})) {
             context.quality = static_cast<int>(std::lround(quality));
         }
-    } else if (Kio::ImageExporter::supportsTransparency(context.format)) {
+    }
+    if (Kio::ImageExporter::supportsTransparency(context.format)) {
         SircaWidgets::toggle(tr("Şeffaflığı koru"), &context.keepTransparency);
-    } else {
+    } else if (!lossy) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
         ImGui::TextUnformatted(tr("BMP şeffaflık taşımaz; beyaz zemine düzleştirilir."));
         ImGui::PopStyleColor();
@@ -349,7 +358,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
 
     // Dosya
     DialogFrame::fieldLabel(tr("Dosya adı"));
-    const float extensionWidth = ImGui::CalcTextSize(".jpeg").x + 8.0f;
+    const float extensionWidth = ImGui::CalcTextSize(".webp").x + 8.0f;
     ImGui::SetNextItemWidth(fieldWidth - extensionWidth);
     const bool enterPressed = ImGui::InputText("##ExportName", nameBuffer, sizeof(nameBuffer),
                                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
