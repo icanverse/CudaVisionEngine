@@ -38,6 +38,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 // kivilcim-core
 #include "Cuda/GpuCheck.h"
 #include "Platform/AppLog.h"
+#include "Platform/AppVersion.h"
 #include "Platform/Locale.h"
 #include "Platform/FatalDialog.h"
 #include "Platform/Resources.h"
@@ -155,7 +156,7 @@ void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
 
 int main() {
     // Konsol ciktisi gunluge de yazilir; yakalanmayan hatanin yeri gunlukte kalir.
-    Kcore::AppLog::start(Kui::AppPaths::logDirectory(), "Sirca (derleme " __DATE__ " " __TIME__ ")");
+    Kcore::AppLog::start(Kui::AppPaths::logDirectory(), "Sirca " KIVILCIM_VERSION_TEXT " (derleme " __DATE__ " " __TIME__ ")");
     // Tercihler okunana kadar iletiler Windows'un dilinde; sonra arayüzün dilinde (MainUI::applySettings).
     const bool systemEnglish = Kcore::Locale::systemLanguage() != "tr_TR";
     Kcore::AppLog::installCrashHandler(Kcore::FatalDialog::runtimeTitle(systemEnglish), Kcore::FatalDialog::crashMessage(systemEnglish));

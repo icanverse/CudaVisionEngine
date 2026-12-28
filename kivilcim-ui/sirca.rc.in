@@ -1,0 +1,32 @@
+// Program simgesi ve exe'nin sürüm bilgisi; CMake sürümü yazıp derleme klasörüne üretir.
+#pragma code_page(65001)
+#include <winver.h>
+
+// GLFW_ICON adını pencere ve görev çubuğu için GLFW arar (simge: tools/simge_uret.py).
+GLFW_ICON ICON "@CMAKE_SOURCE_DIR@/resources/simge/sirca.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @CudaVisionEngine_VERSION_MAJOR@,@CudaVisionEngine_VERSION_MINOR@,@CudaVisionEngine_VERSION_PATCH@,0
+PRODUCTVERSION @CudaVisionEngine_VERSION_MAJOR@,@CudaVisionEngine_VERSION_MINOR@,@CudaVisionEngine_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041F04B0"
+        BEGIN
+            VALUE "CompanyName", "Cengiz Can Yılmaz"
+            VALUE "FileDescription", "Sırça"
+            VALUE "FileVersion", "@KIVILCIM_SURUM_METNI@"
+            VALUE "InternalName", "Sirca"
+            VALUE "LegalCopyright", "© 2026 Cengiz Can Yılmaz. MPL-2.0"
+            VALUE "OriginalFilename", "CudaVisionEngine.exe"
+            VALUE "ProductName", "Sırça"
+            VALUE "ProductVersion", "@KIVILCIM_SURUM_METNI@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x041F, 1200
+    END
+END

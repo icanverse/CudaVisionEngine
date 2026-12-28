@@ -1,0 +1,6 @@
+#pragma once
+
+// Kök CMakeLists.txt'teki sürümden üretilir; elle değiştirme.
+#define KIVILCIM_VERSION "@CudaVisionEngine_VERSION@"
+#define KIVILCIM_VERSION_STAGE "@KIVILCIM_SURUM_ASAMASI@"   // "beta"; boşsa kararlı sürüm
+#define KIVILCIM_VERSION_TEXT "@KIVILCIM_SURUM_METNI@"      // "0.9.0 beta"

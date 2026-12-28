@@ -44,8 +44,12 @@ message(STATUS "Kivilcim: CUDA mimarileri = ${CMAKE_CUDA_ARCHITECTURES}")
 # PROJE
 # =========================================================================
 
+# Sürümün tek yeri: arayüz, exe bilgisi ve paket buradan okur (Platform/AppVersion.h, sirca.rc).
 project(CudaVisionEngine
+        VERSION 0.9.0
         LANGUAGES CXX CUDA)
+set(KIVILCIM_SURUM_ASAMASI "beta")   # kararlı sürümde boş
+string(STRIP "${CudaVisionEngine_VERSION} ${KIVILCIM_SURUM_ASAMASI}" KIVILCIM_SURUM_METNI)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -182,6 +186,9 @@ function(kivilcim_copy_resources target)
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/lensfun" "${dst}/lensfun"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/dil" "${dst}/dil"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/kus" "${dst}/kus"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/lisanslar" "${dst}/lisanslar"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${dst}/simge"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/simge/sirca_256.png" "${dst}/simge/"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/icons/sirca_icons_atlas.png" "${dst}/icons/"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/logo.png" "${src}/KAYNAKLAR.md" "${dst}/"
             COMMENT "Calisma zamani varliklari kopyalaniyor (${target})"

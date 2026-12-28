@@ -1,0 +1,8 @@
+NVIDIA CUDA Runtime and NVRTC
+
+This application includes the CUDA runtime library and distributes the NVRTC libraries
+(nvrtc64_*.dll, nvrtc-builtins64_*.dll) as redistributable portions of the NVIDIA CUDA Toolkit.
+They may only be accessed by this application and are governed by the CUDA Toolkit End User
+License Agreement: https://docs.nvidia.com/cuda/eula/
+
+NVIDIA, CUDA and GeForce RTX are trademarks and/or registered trademarks of NVIDIA Corporation.

@@ -84,6 +84,9 @@ target_link_libraries(CudaVisionEngine PRIVATE
 )
 if (WIN32)
     target_link_libraries(CudaVisionEngine PRIVATE dwmapi)   # çentik penceresinin saydamlığı
+    enable_language(RC)
+    configure_file(sirca.rc.in "${CMAKE_CURRENT_BINARY_DIR}/sirca.rc" @ONLY)
+    target_sources(CudaVisionEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/sirca.rc")   # program simgesi ve sürüm bilgisi
 endif ()
 
 # NVRTC DLL'leri (Materyal grafiği) programın yanına

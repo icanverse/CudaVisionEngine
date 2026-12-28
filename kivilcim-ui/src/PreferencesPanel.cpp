@@ -236,8 +236,8 @@ namespace Kivilcim {
                 isOpen = false;
             }
 
-            const char* const tabs[] = {tr("Merhaba"), tr("Genel"), tr("Performans"), tr("Konumlar"), tr("Eklentiler")};
-            Kui::DialogFrame::segmented("##PreferencesTabs", &activeTab, tabs, 5);
+            const char* const tabs[] = {tr("Merhaba"), tr("Genel"), tr("Performans"), tr("Konumlar"), tr("Eklentiler"), tr("Hakkında")};
+            Kui::DialogFrame::segmented("##PreferencesTabs", &activeTab, tabs, 6);
 
             // ==========================================
             // 2. SEKMELİ YAPI
@@ -251,7 +251,7 @@ namespace Kivilcim {
             {
 
                 // ------------------------------------------
-                // SEKME 0: MERHABA (Hakkında & Donanım & Optimize)
+                // SEKME 0: MERHABA (Tanıtım & Donanım & Optimize)
                 // ------------------------------------------
                 if (activeTab == 0) {
                     ImGui::Dummy(ImVec2(0.0f, 10.0f));
@@ -497,6 +497,11 @@ namespace Kivilcim {
                     ImGui::Dummy(ImVec2(0.0f, 6.0f));
                     plugins.render(ImGui::GetContentRegionAvail().x > 700.0f);
                 }
+
+                // ------------------------------------------
+                // SEKME 5: HAKKINDA (sürüm, lisanslar)
+                // ------------------------------------------
+                if (activeTab == ABOUT_TAB) about.render(userPrefs);
 
             }
 

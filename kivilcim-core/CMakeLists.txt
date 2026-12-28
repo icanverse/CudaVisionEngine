@@ -39,8 +39,11 @@ add_library(Kivilcim::Core ALIAS kivilcim-core)
 
 target_compile_features(kivilcim-core PUBLIC cxx_std_20)
 
+configure_file(AppVersion.h.in "${CMAKE_BINARY_DIR}/generated/Platform/AppVersion.h" @ONLY)
+
 target_include_directories(kivilcim-core
     PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/generated>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<INSTALL_INTERFACE:include>"
 )

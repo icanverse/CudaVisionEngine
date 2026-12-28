@@ -11,6 +11,8 @@ klasörlerinde kalır (ikisi de `.gitignore`'da).
 | `icons/` | Cam Tüy ikon seti; `sirca_icons*.py` + `build_icons.py` ile üretilir | Projeye ait |
 | `logo.png` | Sırça logosu, proje sahibi yapay zekâ aracıyla ürettirdi | Projeye ait; kullanılan aracın kullanım koşulları geçerli |
 | `cursor/classic20.png`, `cursor/classic32.png` | İmleç, proje sahibi yapay zekâ aracıyla ürettirdi | Projeye ait; kullanılan aracın kullanım koşulları geçerli |
+| `lisanslar/` | Üçüncü taraf lisans metinleri (`tools/lisans_topla.py` toplar) | Her dosya kendi lisansı |
+| `simge/` | Program simgesi ve mağaza logosu; `sirca_kus/referans/sirca_kus_gemini_169_kivilcim.jpg` görselinden kesildi (`tools/simge_uret.py`) | Projeye ait; Gemini koşulları geçerli |
 | `scenes/scene_ui.kvlcm` | Başlangıç ekranı sahnesi | Projeye ait |
 | `lensfun/*.xml` | Lensfun lens veritabanı, Lensfun katkıcıları; https://github.com/lensfun/lensfun, `data/db`, commit `4305b30012fc9fff7fe167dafd140116837be698` | CC BY-SA 3.0 (`lensfun/COPYING.CC_BY-SA_3.0`). Dosyalar değiştirilmedi. Yalnızca veri alındı, Lensfun kütüphanesinin kodu kullanılmıyor. Dosyalar değiştirilirse aynı lisansla ve değiştirildiği belirtilerek dağıtılmalıdır |
 | `eklentiler/kivilcim.lens/ikonlar/` | Perspektif, bozulma, lens profili ve gürültü ikonları | Projeye ait |

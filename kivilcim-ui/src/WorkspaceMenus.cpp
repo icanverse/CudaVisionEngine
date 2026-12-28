@@ -159,6 +159,10 @@ void edit(Kdata::WorkspaceStateData& state) {
     ImGui::Separator();
     // Ayarlar penceresini MainUI çizer; burada yalnızca bayrak kaldırılır.
     if (ImGui::MenuItem(tr("Ayarlar..."))) state.showPreferences = true;
+    if (ImGui::MenuItem(tr("Sırça hakkında"))) {
+        Kivilcim::UI::PreferencesPanel::requestTab(Kivilcim::UI::PreferencesPanel::ABOUT_TAB);
+        state.showPreferences = true;
+    }
 }
 
 void view(Kdata::WorkspaceStateData& state) {
