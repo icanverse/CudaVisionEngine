@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iostream>
@@ -147,10 +148,24 @@ Kdata::ProjectData inSlot(Kdata::ProjectData project, const char* slot) {
     return project;
 }
 
+// Daha yeni bir Sırça'nın kopyası: okunamaz ama silinmez de (o sürüm açılınca önerir).
+bool isNewerCopy(const std::filesystem::path& folder) {
+    constexpr const char* PREFIX = "KVLCM_KURTARMA ";
+    for (const char* name : {MARKER_FILE, WRITING_FILE}) {
+        std::ifstream file(folder / name, std::ios::binary);
+        std::string line;
+        if (file && std::getline(file, line) && line.rfind(PREFIX, 0) == 0 &&
+            std::atoi(line.c_str() + std::char_traits<char>::length(PREFIX)) > std::atoi(HEADER + std::char_traits<char>::length(PREFIX))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Yalnızca kurtarma klasörünün içindeki bir kopyayı siler. İşaret önce gider: yarım silinen kopya önerilmez.
 void removeCopy(const std::filesystem::path& folder) {
     std::error_code error;
-    if (!std::filesystem::exists(folder, error)) return;
+    if (!std::filesystem::exists(folder, error) || isNewerCopy(folder)) return;
     std::filesystem::remove(folder / MARKER_FILE, error);
     std::filesystem::remove_all(folder, error);
     if (error) std::cerr << "[Kurtarma] Kopya silinemedi: " << FileDialogs::toUtf8(folder) << "\n";
@@ -169,7 +184,7 @@ std::vector<RecoveryStore::Entry> RecoveryStore::scan() {
             if (item.is_directory(error) && AppPaths::utf8(item.path().filename()).rfind("kivilcim_", 0) == 0) folders.push_back(item.path());
         }
         for (const std::filesystem::path& folder : folders) {
-            if (isRunning(processOf(readFields(folder / WRITING_FILE)))) continue;
+            if (isNewerCopy(folder) || isRunning(processOf(readFields(folder / WRITING_FILE)))) continue;
             Entry entry;
             long long stamp = 0;
             ProcessTag process;
@@ -298,11 +313,13 @@ bool RecoveryStore::writeCopy(const Copy& copy) {
             target = 1 - i;
         }
     }
+    if (isNewerCopy(ProjectStore::projectFolder(inSlot(copy.project, SLOTS[target])))) target = 1 - target;
     const Kdata::ProjectData stored = inSlot(copy.project, SLOTS[target]);
     const std::filesystem::path folder = ProjectStore::projectFolder(stored);
     const std::filesystem::path previous = ProjectStore::projectFolder(inSlot(copy.project, SLOTS[1 - target]));
     const long long stamp = saveStamp(copy.project);
 
+    if (isNewerCopy(folder)) return false;   // iki yuvada da daha yeni sürümün kopyası var
     removeCopy(folder);
     std::error_code error;
     std::filesystem::create_directories(folder, error);

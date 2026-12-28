@@ -6,6 +6,7 @@
 #include <sstream>
 #include <iostream>
 #include <algorithm> // string temizliği için
+#include <cctype>
 #include <iomanip>
 
 #include "Data/LayerData.h"
@@ -408,6 +409,10 @@ namespace Kivilcim {
         // ayarının hemen ardından yazılır: id yumuşatma şekilSayısı {işlem noktaSayısı x y ...}.
         // Ayarlar (Faz 2a): L_ADJUST_V2: id görünür kimlik anahtar=değer ... ; eski L_ADJUSTMENT okunur.
         // Kullanılan eklentiler: PLUGIN: kimlik sürüm (layerData.usedPlugins).
+        //
+        // UYUMLULUK KURALI: 1.0'dan sonra eklenen her satır yeni bir "L_..." ya da "ANAHTAR:" adıyla yazılır; bu sürüm
+        // tanımadığı adı görünce belgeyi açmaz (LoadReport::newer) ve ezmez. Var olan satırın anlamı değişirse ya da
+        // sonuna atlanamayacak alan eklenirse KVLCM_V sayısı artırılır.
         static bool saveProjectData(const std::string& filepath, const Kdata::ProjectData& project,
                                     const Kdata::LayerData& layerData, const Kdata::AdjustmentContext& adjustments,
                                     const Kdata::CropData* crop = nullptr) {
@@ -530,7 +535,7 @@ namespace Kivilcim {
                          << lighting.ambientColor[2] << " " << lighting.ambientIntensity << " " << lighting.reliefHeight << " "
                          << lighting.specularStrength << " " << lighting.shininess << " " << lighting.shadows << " "
                          << lighting.shadowStrength << " " << lighting.shadowSoftness << " "
-                         << lighting.surfaceSmoothing << "\n";
+                         << lighting.surfaceSmoothing << " " << lighting.portrait << "\n";
                     for (const Klight::LightSource& light : lighting.lights) {
                         meta << "L_LIGHT_SOURCE: " << static_cast<int>(light.type) << " " << light.enabled << " "
                              << light.color[0] << " " << light.color[1] << " " << light.color[2] << " " << light.intensity << " "
@@ -601,23 +606,58 @@ namespace Kivilcim {
                 }
             }
             file.close();
-            return true;
+            return static_cast<bool>(file);   // disk dolduysa false
+        }
+
+        // newer: daha yeni bir sürümün yazdığı içerik var (kayıt okunmaz). damaged: eksik ya da bozuk satır var;
+        // loadProject true dönerse okunabilen kısım yüklenmiştir.
+        struct LoadReport {
+            bool newer = false;
+            bool damaged = false;
+        };
+
+        // "ANAHTAR: değer" satırının anahtarı; satır o biçimde değilse boş (ör. satır sonu içeren katman adının devamı).
+        static std::string lineKey(const std::string& line) {
+            const std::size_t colon = line.find(':');
+            if (colon == std::string::npos || colon < 2 || line[0] < 'A' || line[0] > 'Z') return {};
+            for (std::size_t i = 0; i < colon; ++i) {
+                const char c = line[i];
+                if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return {};
+            }
+            return line.substr(0, colon);
         }
 
         // V1 ve V2 okunur. outAdjustments verilirse V2'deki ayarlar yazılır.
         static bool loadProject(const std::string& filepath, Kdata::ProjectData& outProject, Kdata::LayerData& outLayerData,
                                 Kdata::AdjustmentContext* outAdjustments = nullptr,
-                                Kdata::CropData* outCrop = nullptr) {
+                                Kdata::CropData* outCrop = nullptr, LoadReport* outReport = nullptr) {
+            LoadReport localReport;
+            LoadReport& report = outReport != nullptr ? *outReport : localReport;
+            report = LoadReport{};
+            report.damaged = true;   // sonuna kadar okununca netleşir
             std::ifstream file(toPath(filepath), std::ios::binary | std::ios::in);
             if (!file.is_open()) return false;
 
-            char magic[8];
+            char magic[8] = {};
             file.read(magic, 8);
             const std::string version(magic, 8);
-            if (version != "KVLCM_V1" && version != "KVLCM_V2") return false;
+            if (version != "KVLCM_V1" && version != "KVLCM_V2") {
+                // Sonraki sürümler: KVLCM_V3 ... KVLCM_V9, KVLCM_VA ...
+                if (version.compare(0, 7, "KVLCM_V") == 0 && std::isalnum(static_cast<unsigned char>(version[7])) && version[7] > '2') {
+                    report.newer = true;
+                    report.damaged = false;
+                }
+                return false;
+            }
+            const bool checkKeys = version == "KVLCM_V2";
 
             uint32_t metaSize = 0;
             file.read(reinterpret_cast<char*>(&metaSize), sizeof(uint32_t));
+            const std::streamoff metaStart = file.tellg();
+            file.seekg(0, std::ios::end);
+            const std::streamoff fileSize = file.tellg();
+            if (!file || metaStart < 0 || static_cast<std::streamoff>(metaSize) > fileSize - metaStart) return false;   // yarım dosya
+            file.seekg(metaStart);
 
             std::string metaStr;
             metaStr.resize(metaSize);
@@ -629,11 +669,17 @@ namespace Kivilcim {
             Kdata::Layer tempLayer;
             outLayerData.layers.clear();
             outLayerData.usedPlugins.clear();
+            bool broken = false;
+            long long layerCount = -1;
+            // Bilinen en büyük numaradan büyüğü sonraki sürümlerin türüdür.
+            const auto knownNumber = [&report](int value, int last) { if (value > last) report.newer = true; };
 
             while (std::getline(metaParser, line)) {
                 trimLine(line);
                 if(line.empty()) continue;
 
+                // Tek bozuk satır belgenin kalanını okutmazlık etmez.
+                try {
                 if (line.find("ADJUSTMENTS: ") == 0 && outAdjustments != nullptr) {
                     std::istringstream values(line.substr(13));
                     Kdata::AdjustmentContext& a = *outAdjustments;
@@ -655,8 +701,10 @@ namespace Kivilcim {
                 }
                 else if (line.find("CANVAS_W: ") == 0) outProject.projectWidth = std::stoi(line.substr(10));
                 else if (line.find("CANVAS_H: ") == 0) outProject.projectHeight = std::stoi(line.substr(10));
+                else if (line.find("LAYER_COUNT: ") == 0) layerCount = std::stoll(line.substr(13));
 
                 else if (line == "LAYER_BEGIN") {
+                    if (inLayer) broken = true;
                     inLayer = true;
                     tempLayer = Kdata::Layer();
                 }
@@ -668,8 +716,16 @@ namespace Kivilcim {
                     if (line.find("L_ID: ") == 0) tempLayer.id = std::stoi(line.substr(6));
                     else if (line.find("L_NAME: ") == 0) tempLayer.name = line.substr(8);
                     else if (line.find("L_OPACITY: ") == 0) tempLayer.opacity = std::stof(line.substr(11));
-                    else if (line.find("L_TYPE: ") == 0) tempLayer.type = static_cast<Kdata::LayerType>(std::stoi(line.substr(8)));
-                    else if (line.find("L_BLEND: ") == 0) tempLayer.blendMode = static_cast<Kdata::BlendMode>(std::clamp(std::stoi(line.substr(9)), 0, Kdata::BLEND_MODE_COUNT - 1));
+                    else if (line.find("L_TYPE: ") == 0) {
+                        const int type = std::stoi(line.substr(8));
+                        knownNumber(type, static_cast<int>(Kdata::LayerType::SHAPE));
+                        tempLayer.type = static_cast<Kdata::LayerType>(type);
+                    }
+                    else if (line.find("L_BLEND: ") == 0) {
+                        const int mode = std::stoi(line.substr(9));
+                        knownNumber(mode, Kdata::BLEND_MODE_COUNT - 1);
+                        tempLayer.blendMode = static_cast<Kdata::BlendMode>(std::clamp(mode, 0, Kdata::BLEND_MODE_COUNT - 1));
+                    }
                     else if (line.find("L_PARENT: ") == 0) tempLayer.parentId = std::stoi(line.substr(10));
                     else if (line.find("L_EXPANDED: ") == 0) tempLayer.isExpanded = (line.substr(12) == "1");
                     else if (line.find("L_RETOUCH: ") == 0) tempLayer.isRetouch = (line.substr(11) == "1");
@@ -758,6 +814,8 @@ namespace Kivilcim {
                                >> lighting.shininess >> shadows >> lighting.shadowStrength >> lighting.shadowSoftness;
                         values >> lighting.surfaceSmoothing;   // eski dosyalarda yok: varsayılan kalır
                         lighting.shadows = shadows != 0;
+                        int portrait = 0;
+                        lighting.portrait = (values >> portrait) && portrait != 0;
                     }
                     else if (line.find("L_LIGHT_SOURCE: ") == 0) {
                         std::istringstream values(line.substr(16));
@@ -766,6 +824,7 @@ namespace Kivilcim {
                         values >> type >> enabled >> light.color[0] >> light.color[1] >> light.color[2] >> light.intensity
                                >> light.x >> light.y >> light.height >> light.radius >> light.azimuth >> light.elevation
                                >> light.targetX >> light.targetY >> light.coneAngle >> light.coneSoftness;
+                        knownNumber(type, static_cast<int>(Klight::LightType::SPOT));
                         light.type = static_cast<Klight::LightType>(type);
                         light.enabled = enabled != 0;
                         if (values || values.eof()) tempLayer.lighting.lights.push_back(light);
@@ -777,6 +836,7 @@ namespace Kivilcim {
                         int type = 0, mode = 0, smooth = 0, closed = 0;
                         values >> type >> mode >> style.thickness >> style.cornerRadius >> smooth >> closed
                                >> style.color[0] >> style.color[1] >> style.color[2] >> style.color[3];
+                        knownNumber(type, 3);
                         shape.type = static_cast<Kdata::ShapeType>(std::clamp(type, 0, 3));
                         style.drawMode = mode != 0 ? Kdata::ShapeDrawMode::FILL : Kdata::ShapeDrawMode::STROKE;
                         style.smooth = smooth != 0;
@@ -852,6 +912,7 @@ namespace Kivilcim {
                         Kdata::MaterialLayerSettings& m = tempLayer.material;
                         int projection = 0;
                         values >> projection >> m.depthLayerId >> m.relief >> m.scale >> m.rotation >> m.offsetX >> m.offsetY >> m.time;
+                        knownNumber(projection, static_cast<int>(Kdata::MaterialProjection::DEPTH));
                         m.projection = static_cast<Kdata::MaterialProjection>(projection);
                     }
                     else if (line.find("L_MAT_MASK: ") == 0) {
@@ -921,13 +982,38 @@ namespace Kivilcim {
                         std::istringstream boundsStream(line.substr(13));
                         boundsStream >> tempLayer.layerMask.boundsWidth >> tempLayer.layerMask.boundsHeight;
                     }
+                    else if (checkKeys && line.compare(0, 2, "L_") == 0 && !lineKey(line).empty() && line.find("L_TEXT_FONT:") != 0 &&
+                             line.find("L_TEXT_CONTENT:") != 0 && line.find("L_MAT_GRAPH:") != 0 && line.find("L_NAME:") != 0) {
+                        std::cerr << "[KvlcmSerializer] Taninmayan katman satiri: " << lineKey(line) << "\n";
+                        report.newer = true;
+                    }
+                }
+                else if (checkKeys) {
+                    const std::string key = lineKey(line);
+                    const bool known = key.empty() || key == "ID" || key == "CANVAS_RES" || key == "BG_MODE" || key == "ADJUSTMENTS" || key == "CROP";
+                    if (!known) {
+                        std::cerr << "[KvlcmSerializer] Taninmayan belge satiri: " << key << "\n";
+                        report.newer = true;
+                    }
+                }
+                } catch (const std::exception&) {
+                    std::cerr << "[KvlcmSerializer] Bozuk satir atlandi: " << line.substr(0, 60) << "\n";
+                    broken = true;
                 }
             }
+            if (inLayer || (layerCount >= 0 && layerCount != static_cast<long long>(outLayerData.layers.size()))) broken = true;
+            report.damaged = broken && !report.newer;
+            if (report.newer) return false;
 
             for (auto& layer : outLayerData.layers) {
                 if (layer.layerMask.isActive) {
                     uint32_t pixelDataSize = 0;
                     file.read(reinterpret_cast<char*>(&pixelDataSize), sizeof(uint32_t));
+                    if (!file || static_cast<std::streamoff>(pixelDataSize) > fileSize - static_cast<std::streamoff>(file.tellg())) {
+                        layer.layerMask.isActive = false;
+                        report.damaged = true;
+                        break;
+                    }
 
                     if (pixelDataSize > 0) {
                         layer.layerMask.d_maskData = new unsigned char[pixelDataSize];

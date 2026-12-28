@@ -31,6 +31,8 @@ public:
     int addProjectToStack(Kdata::ProjectData newProject);
     void loadWorkspace();
     void saveWorkspace();
+    // Kütüphanenin üstünde, "Tamam" denene kadar duran uyarı.
+    void showNotice(std::string text) { libraryNotice = std::move(text); }
 
     const std::vector<Kdata::ProjectData>& getProjectStack() const { return projectStack; }
 

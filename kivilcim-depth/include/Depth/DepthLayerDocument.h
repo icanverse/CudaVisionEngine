@@ -118,6 +118,10 @@ namespace Kdepth {
         bool save(std::ostream& stream) const;
         bool load(std::istream& stream);
 
+        // Yalnızca dosya başlığına bakar. NEWER: daha yeni bir sürümün biçimi.
+        enum class FileState { OK, INVALID, NEWER };
+        [[nodiscard]] static FileState checkFile(std::istream& stream);
+
         // Sonucu RGB float önizlemeye boyar (width * height * 3).
         void colorize(float* d_rgbOut) const;
 

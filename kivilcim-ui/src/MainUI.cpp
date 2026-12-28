@@ -245,6 +245,18 @@ void MainUI::openProject(int projectId) {
         }
     }
 
+    // Daha yeni bir Sırça'nın belgesi açılmaz: tanınmayan içerik düşer, ilk kayıtta da kaybolurdu.
+    const Kui::DocumentState projectState = Kui::ProjectStore::inspect(*project);
+    const Kui::DocumentState recoveredState =
+        openingRecovery != nullptr ? Kui::ProjectStore::inspect(openingRecovery->stored) : Kui::DocumentState::OK;
+    if (projectState == Kui::DocumentState::NEWER || recoveredState == Kui::DocumentState::NEWER) {
+        const std::string text = "“" + project->name +
+            tr("” daha yeni bir Sırça sürümüyle kaydedilmiş. Belge açılmadı ve değiştirilmedi; açmak için programı güncelleyin.");
+        leftPanel.showNotice(text);
+        showDocumentMessage(text, true);
+        return;
+    }
+
     // Beklenmedik kapanistan kalan kopyasi varsa once hangisinin acilacagi sorulur.
     if (openingRecovery == nullptr && offerRecovery(projectId)) return;
 
@@ -268,6 +280,7 @@ void MainUI::openProject(int projectId) {
     appState.resetState();
     appState.tools.adjustmentCtx = Kdata::AdjustmentContext{};   // eski genel ayar alani; ayarlar artik katmanlarda
     documentProject = *project;
+    documentDamaged = false;
     appState.project = *project;
 
     // Sayfalar: kayıtlı liste, yoksa projenin kendisi tek sayfa. Yalnızca etkin sayfa GPU'ya yüklenir.
@@ -281,7 +294,8 @@ void MainUI::openProject(int projectId) {
         pendingPresentation = false;
     }
     // Başka belgelerden bağlantılı aktarılan içerik: kaynak o zamandan beri kaydedildiyse yenilenir.
-    if (openingRecovery == nullptr) {
+    // Hasarlı belgeye açılışta yazılmaz.
+    if (openingRecovery == nullptr && projectState == Kui::DocumentState::OK) {
         for (Kdata::PageData& page : appState.pages.pages) refreshPageLinks(page);
     }
     loadPageThumbnails();
@@ -293,6 +307,7 @@ void MainUI::openProject(int projectId) {
         if (found != pageMemory.end()) recovered = found->second.get();
     }
     loadActivePage(recovered);
+    if (projectState == Kui::DocumentState::DAMAGED || recoveredState == Kui::DocumentState::DAMAGED) reportDamagedDocument();
 
     // Birlikte açılan / bırakılan diğer görseller sayfa olarak eklenir.
     if (!pendingPageImages.empty()) {
@@ -642,6 +657,17 @@ void MainUI::toggleTheme() {
 
 void MainUI::saveWorkspaceProject() {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return;
+    std::string backupName;
+    if (documentDamaged && Kui::ProjectStore::exists(documentProject)) {
+        const std::filesystem::path backup = Kui::ProjectStore::backup(documentProject);
+        if (backup.empty()) {
+            showDocumentMessage(tr("Kaydedilmedi: hasarlı belgenin yedeği alınamadı. Diskte yer açın ya da Farklı kaydet'i kullanın."), true);
+            return;
+        }
+        backupName = Kui::FileDialogs::toUtf8(backup.filename());
+    }
+    documentDamaged = false;
+    if (!backupName.empty()) showDocumentMessage(tr("Belgenin hasarlı hâli yedeklendi: ") + backupName, false);
     if (savePages(documentProject, false)) {
         workspaceHistory.markSaved();
         recoveryStore.discard(documentProject.id);   // kayit kurtarma kopyasindan yeni
@@ -698,6 +724,7 @@ void MainUI::saveProjectAs() {
             if (tab.projectId == documentProject.id) tab = Kdata::DocumentTab{copy.id, copy.name};
         }
         documentProject = copy;
+        documentDamaged = false;   // özgün belgeye artık yazılmaz
         appState.project.id = copy.id;
         appState.project.name = copy.name;
         appState.project.kvlcmDir = copy.kvlcmDir;

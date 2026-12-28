@@ -473,6 +473,15 @@ bool DepthLayerDocument::save(std::ostream& stream) const {
     return static_cast<bool>(stream);
 }
 
+DepthLayerDocument::FileState DepthLayerDocument::checkFile(std::istream& stream) {
+    std::uint32_t magic = 0;
+    std::uint32_t version = 0;
+    if (!readValue(stream, magic) || magic != FILE_MAGIC || !readValue(stream, version) || version < FILE_VERSION) {
+        return FileState::INVALID;
+    }
+    return version > FILE_VERSION_PAINT ? FileState::NEWER : FileState::OK;
+}
+
 bool DepthLayerDocument::load(std::istream& stream) {
     std::uint32_t magic = 0;
     std::uint32_t version = 0;

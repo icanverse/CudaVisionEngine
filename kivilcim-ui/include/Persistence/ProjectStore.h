@@ -29,6 +29,7 @@ namespace Kui {
         std::unordered_map<int, Pixels> pixels;         // piksel katmanları (katman kimliği)
         std::unordered_map<int, Pixels> masks;          // piksel maskeleri (Kdata::PixelMask::id; rgba yerine tek kanal)
         std::unordered_map<int, std::string> depth;     // fiziksel katmanlar (DepthLayerDocument::save çıktısı)
+        bool incomplete = false;                        // kayıttan okunurken bir parçası okunamadı
 
         [[nodiscard]] std::size_t byteSize() const;
     };
@@ -41,6 +42,10 @@ namespace Kui {
         int sourcePage = 0;
         long long revision = 0;   // kaynak sayfanın son kaydının zamanı (aktarıldığı / yenilendiği an)
     };
+
+    // Belgenin diskteki hali. DAMAGED: bir kısmı okunamıyor, kalanı açılır; ezilmeden önce yedeklenir.
+    // NEWER: daha yeni bir Sırça yazmış; açılmaz ve üzerine yazılmaz.
+    enum class DocumentState { OK, DAMAGED, NEWER };
 
     // Çalışma alanının diske kaydı.
     //
@@ -59,11 +64,19 @@ namespace Kui {
         [[nodiscard]] static std::filesystem::path pageFolder(const Kdata::ProjectData& project, int pageId);
         [[nodiscard]] static bool exists(const Kdata::ProjectData& project);
 
+        // Bütün sayfaların tanımlarını ve içerik dosyalarının başlıklarını okur (görüntüler çözülmez).
+        // Üzerine yazılacak her belge önce buradan geçer.
+        [[nodiscard]] static DocumentState inspect(const Kdata::ProjectData& project);
+        // Proje klasörünü yanına, tarihli adla kopyalar; kopyanın yolu. Kopyalanamazsa boş.
+        [[nodiscard]] static std::filesystem::path backup(const Kdata::ProjectData& project);
+
         // Etkin sayfayı (state.pages; liste boşsa kimlik 0) kaydeder.
         static bool save(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack);
 
         // pipeline hazır ve layerStack initialize edilmiş olmalıdır. Etkin sayfanın kaydını yükler; kayıt yoksa false.
-        static bool load(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline);
+        // incomplete: kayıt var ama tamamı yüklenemedi.
+        static bool load(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
+                         bool* incomplete = nullptr);
 
         // --- Sayfa kopyaları ---
         // Etkin sayfanın içeriğini indirir (piksel ve fiziksel katmanlar, tanımlar, kırpma, seçim).
@@ -73,14 +86,15 @@ namespace Kui {
         // Klasördeki kaydı okur; kayıt yoksa false.
         static bool read(const std::filesystem::path& folder, PageSnapshot& out);
         // Kopyayı etkin sayfaya kurar (load'ın ikinci yarısı). pipeline ve layerStack hazır olmalı.
-        static void restore(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
+        // Bir katman ya da maske kurulamadıysa false (kalanı kurulmuştur).
+        static bool restore(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
                             const PageSnapshot& snapshot);
 
         // --- Sayfa listesi ---
         // Listeyi yazar (tek sayfalık listede de yazılır). Listede olmayan sayfa_<id> klasörleri silinir.
         static bool savePages(const Kdata::ProjectData& project, const Kdata::PagesData& pages);
         // Listeyi okur; dosya yoksa projenin kendisinden tek sayfa kurar (eski kayıtlar).
-        static void loadPages(const Kdata::ProjectData& project, Kdata::PagesData& pages);
+        static void loadPages(const Kdata::ProjectData& project, Kdata::PagesData& pages, DocumentState* state = nullptr);
         // Ses dosyasını projenin sesler/ klasörüne kopyalar; kopyanın yolu (UTF-8). Hata: boş + ileti.
         static std::string importAudio(const Kdata::ProjectData& project, const std::string& sourceUtf8, std::string& error);
 

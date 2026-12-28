@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -33,6 +34,8 @@ constexpr const char* PROJECT_FILE = "proje.kvlcm";
 constexpr const char* PAGES_FILE = "sayfalar.kvlcm";
 constexpr const char* PREVIEW_FILE = "onizleme.png";
 constexpr const char* PAGES_HEADER = "KVLCM_SAYFALAR 1";
+constexpr const char* LINKS_FILE = "baglantilar.kvlcm";
+constexpr const char* LINKS_HEADER = "KVLCM_BAGLANTILAR 1";
 constexpr int UNLIMITED_SIDE = 1 << 20;
 
 std::filesystem::path pixelFile(const std::filesystem::path& folder, int layerId) {
@@ -136,6 +139,19 @@ std::vector<std::string> tokens(const std::string& line) {
     return result;
 }
 
+// "KVLCM_X 1" başlığının daha büyük numaralısı mı?
+bool isNewerHeader(const std::string& line, const std::string& known) {
+    const std::size_t space = known.find(' ');
+    if (line.compare(0, space + 1, known, 0, space + 1) != 0) return false;
+    return std::atoi(line.c_str() + space + 1) > std::atoi(known.c_str() + space + 1);
+}
+
+bool isPng(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    char signature[8] = {};
+    return file.read(signature, 8) && std::memcmp(signature, "\x89PNG\r\n\x1a\n", 8) == 0;
+}
+
 int activePageId(const Kdata::PagesData& pages) {
     return pages.valid(pages.activeIndex) ? pages.pages[pages.activeIndex].id : 0;
 }
@@ -166,6 +182,81 @@ bool ProjectStore::exists(const Kdata::ProjectData& project) {
     std::error_code error;
     return std::filesystem::exists(projectFolder(project) / PROJECT_FILE, error) ||
            std::filesystem::exists(projectFolder(project) / PAGES_FILE, error);
+}
+
+DocumentState ProjectStore::inspect(const Kdata::ProjectData& project) {
+    DocumentState state = DocumentState::OK;
+    Kdata::PagesData pages;
+    loadPages(project, pages, &state);
+    if (state == DocumentState::NEWER) return state;
+    bool damaged = state == DocumentState::DAMAGED;
+
+    for (const Kdata::PageData& page : pages.pages) {
+        const std::filesystem::path folder = pageFolder(project, page.id);
+        std::error_code error;
+        std::string header;
+        if (std::ifstream links(folder / LINKS_FILE); links && std::getline(links, header) && isNewerHeader(header, LINKS_HEADER)) {
+            return DocumentState::NEWER;
+        }
+        if (!std::filesystem::exists(folder / PROJECT_FILE, error)) {
+            // Hiç düzenlenmemiş sayfanın kaydı yoktur; içerik dosyası varsa tanımları kaybolmuştur.
+            for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+                const std::string name = FileDialogs::toUtf8(entry.path().filename());
+                if (name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0 || name.rfind("maske_", 0) == 0) damaged = true;
+            }
+            continue;
+        }
+        Kdata::ProjectData saved(0, "");
+        Kdata::LayerData layers;
+        Kivilcim::KvlcmSerializer::LoadReport report;
+        const bool loaded = Kivilcim::KvlcmSerializer::loadProject(FileDialogs::toUtf8(folder / PROJECT_FILE), saved, layers,
+                                                                   nullptr, nullptr, &report);
+        if (report.newer) return DocumentState::NEWER;
+        if (!loaded || report.damaged) damaged = true;
+        if (!loaded) continue;
+        for (const Kdata::Layer& layer : layers.layers) {
+            if (layer.type == Kdata::LayerType::PIXEL && !layer.isBackground) {
+                if (!isPng(pixelFile(folder, layer.id))) damaged = true;
+            } else if (layer.type == Kdata::LayerType::DEPTH) {
+                std::ifstream stream(depthFile(folder, layer.id), std::ios::binary);
+                const Kdepth::DepthLayerDocument::FileState file = Kdepth::DepthLayerDocument::checkFile(stream);
+                if (file == Kdepth::DepthLayerDocument::FileState::NEWER) return DocumentState::NEWER;
+                if (file == Kdepth::DepthLayerDocument::FileState::INVALID) damaged = true;
+            }
+        }
+        for (const int id : masksInUse(layers)) {
+            if (!isPng(maskFile(folder, id))) damaged = true;
+        }
+    }
+    return damaged ? DocumentState::DAMAGED : DocumentState::OK;
+}
+
+std::filesystem::path ProjectStore::backup(const Kdata::ProjectData& project) {
+    const std::filesystem::path source = projectFolder(project);
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char stamp[32];
+    std::strftime(stamp, sizeof(stamp), "_yedek_%Y%m%d_%H%M%S", &local);
+    const std::string name = FileDialogs::toUtf8(source.filename()) + stamp;
+
+    std::error_code error;
+    std::filesystem::path target = source.parent_path() / name;
+    for (int n = 2; std::filesystem::exists(target, error); ++n) target = source.parent_path() / (name + "_" + std::to_string(n));
+    if (!std::filesystem::create_directory(target, error) || error) return {};
+    std::filesystem::copy(source, target, std::filesystem::copy_options::recursive, error);
+    if (error) {
+        std::cerr << "[ProjectStore] Yedek alinamadi: " << error.message() << "\n";
+        std::error_code ignored;
+        std::filesystem::remove_all(target, ignored);   // az önce açılan yarım kopya
+        return {};
+    }
+    std::cout << "[ProjectStore] Yedeklendi: " << FileDialogs::toUtf8(target) << "\n";
+    return target;
 }
 
 bool ProjectStore::capture(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack, PageSnapshot& out) {
@@ -218,8 +309,14 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
         return false;
     }
 
+    // Önce geçici dosyaya: yarıda kalan yazım eski tanımları bozmaz.
+    const std::filesystem::path temporary = folder / "proje.kvlcm.yaziliyor";
     bool success = Kivilcim::KvlcmSerializer::saveProjectData(
-        FileDialogs::toUtf8(folder / PROJECT_FILE), page, snapshot.layers, snapshot.legacyAdjustments, &snapshot.crop);
+        FileDialogs::toUtf8(temporary), page, snapshot.layers, snapshot.legacyAdjustments, &snapshot.crop);
+    if (success) {
+        std::filesystem::rename(temporary, folder / PROJECT_FILE, error);
+        success = !error;
+    }
 
     std::set<std::string> keep;
     for (const Kdata::Layer& layer : snapshot.layers.layers) {
@@ -259,7 +356,7 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
         }
     }
 
-    removeStaleFiles(folder, keep);
+    if (success) removeStaleFiles(folder, keep);   // eksik kayıtta eski dosyalar kalır
     std::cout << "[ProjectStore] " << (success ? "Kaydedildi: " : "Kayit eksik: ") << FileDialogs::toUtf8(folder) << "\n";
     return success;
 }
@@ -278,8 +375,11 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
     if (!std::filesystem::exists(projectPath, error)) return false;
 
     Kdata::ProjectData savedProject(0, "");
-    if (!Kivilcim::KvlcmSerializer::loadProject(FileDialogs::toUtf8(projectPath), savedProject, out.layers,
-                                                &out.legacyAdjustments, &out.crop)) {
+    Kivilcim::KvlcmSerializer::LoadReport report;
+    const bool loaded = Kivilcim::KvlcmSerializer::loadProject(FileDialogs::toUtf8(projectPath), savedProject, out.layers,
+                                                               &out.legacyAdjustments, &out.crop, &report);
+    out.incomplete = !loaded || report.damaged;
+    if (!loaded) {
         std::cerr << "[ProjectStore] Proje dosyasi okunamadi: " << FileDialogs::toUtf8(projectPath) << "\n";
         return false;
     }
@@ -290,7 +390,10 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
             int width = 0, height = 0, sourceWidth = 0, sourceHeight = 0;
             unsigned char* pixels = TextureUtility::loadFittedPixels(
                 FileDialogs::toUtf8(pixelFile(folder, saved.id)), UNLIMITED_SIDE, 4, width, height, sourceWidth, sourceHeight);
-            if (pixels == nullptr) continue;
+            if (pixels == nullptr) {
+                out.incomplete = true;
+                continue;
+            }
             PageSnapshot::Pixels image;
             image.rgba.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
             image.width = width;
@@ -299,7 +402,10 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
             out.pixels.emplace(saved.id, std::move(image));
         } else if (saved.type == Kdata::LayerType::DEPTH) {
             std::ifstream stream(depthFile(folder, saved.id), std::ios::binary);
-            if (!stream) continue;
+            if (!stream) {
+                out.incomplete = true;
+                continue;
+            }
             std::ostringstream bytes(std::ios::binary);
             bytes << stream.rdbuf();
             out.depth.emplace(saved.id, bytes.str());
@@ -309,7 +415,10 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
         int width = 0, height = 0, sourceWidth = 0, sourceHeight = 0;
         unsigned char* pixels = TextureUtility::loadFittedPixels(
             FileDialogs::toUtf8(maskFile(folder, id)), UNLIMITED_SIDE, 4, width, height, sourceWidth, sourceHeight);
-        if (pixels == nullptr) continue;
+        if (pixels == nullptr) {
+            out.incomplete = true;
+            continue;
+        }
         PageSnapshot::Pixels mask;
         mask.rgba.resize(static_cast<std::size_t>(width) * height);
         for (std::size_t i = 0; i < mask.rgba.size(); ++i) mask.rgba[i] = pixels[i * 4];   // gri: kırmızı kanal yeter
@@ -321,15 +430,18 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
     return true;
 }
 
-bool ProjectStore::load(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline) {
+bool ProjectStore::load(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
+                        bool* incomplete) {
     PageSnapshot snapshot;
-    if (!read(pageFolder(state.project, activePageId(state.pages)), snapshot)) return false;
-    restore(state, layerStack, pipeline, snapshot);
-    return true;
+    const bool found = read(pageFolder(state.project, activePageId(state.pages)), snapshot);
+    const bool complete = (!found || restore(state, layerStack, pipeline, snapshot)) && !snapshot.incomplete;
+    if (incomplete != nullptr) *incomplete = !complete;
+    return found;
 }
 
-void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
+bool ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
                            const PageSnapshot& snapshot) {
+    bool complete = true;
     const Kdata::LayerData& savedLayers = snapshot.layers;
     state.crop = snapshot.crop;
     state.selection.shapes = snapshot.selection;
@@ -359,9 +471,12 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
 
         if (saved.type == Kdata::LayerType::PIXEL) {
             const auto found = snapshot.pixels.find(saved.id);
-            if (found == snapshot.pixels.end()) continue;
-            if (layerStack.attachPixelLayer(saved.id, found->second.rgba.data(), found->second.width, found->second.height)) {
+            if (found != snapshot.pixels.end() &&
+                layerStack.attachPixelLayer(saved.id, found->second.rgba.data(), found->second.width, found->second.height)) {
                 layers.layers.push_back(saved);
+            } else {
+                std::cerr << "[ProjectStore] Piksel katmani yuklenemedi: " << saved.name << "\n";
+                complete = false;
             }
         } else if (saved.type == Kdata::LayerType::DEPTH) {
             const auto found = snapshot.depth.find(saved.id);
@@ -371,6 +486,7 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
                 !document->initialize(pipeline.getSourcePixels(), pipeline.getProxyWidth(), pipeline.getProxyHeight()) ||
                 !document->load(stream)) {
                 std::cerr << "[ProjectStore] Fiziksel katman yuklenemedi: " << saved.name << "\n";
+                complete = false;
                 continue;
             }
             layerStack.attachDepthLayer(saved.id, std::move(document));
@@ -427,6 +543,7 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             !layerStack.attachMask(mask.id, found->second.rgba.data(), found->second.width, found->second.height)) {
             std::cerr << "[ProjectStore] Maske yuklenemedi: " << mask.id << "\n";
             mask = {};
+            complete = false;
         }
     };
     for (Kdata::Layer& layer : layers.layers) {
@@ -443,6 +560,7 @@ void ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     layerStack.markContentChanged();
 
     std::cout << "[ProjectStore] Yuklendi: " << layers.layers.size() << " katman\n";
+    return complete;
 }
 
 namespace {
@@ -536,7 +654,8 @@ bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::Pag
     return true;
 }
 
-void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData& pages) {
+void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData& pages, DocumentState* state) {
+    bool newer = false, damaged = false;
     pages.pages.clear();
     pages.activeIndex = 0;
     pages.nextPageId = 1;
@@ -551,10 +670,14 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
     std::vector<AudioLine> audioLines;   // SES satırları sayfa satırlarından sonra gelir
     std::map<int, Kdata::PageTransition> transitions;   // GECIS satırları (sayfa kimliğiyle)
 
-    std::ifstream file(projectFolder(project) / PAGES_FILE, std::ios::binary);
+    std::error_code existsError;
+    const std::filesystem::path pagesPath = projectFolder(project) / PAGES_FILE;
+    const bool listExists = std::filesystem::exists(pagesPath, existsError);
+    std::ifstream file(pagesPath, std::ios::binary);
     std::string line;
     if (file && std::getline(file, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
+        newer = isNewerHeader(line, PAGES_HEADER);
         if (line == PAGES_HEADER) {
             while (std::getline(file, line)) {
                 const std::vector<std::string> words = tokens(line);
@@ -601,13 +724,21 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
                         const bool duplicate = std::any_of(pages.pages.begin(), pages.pages.end(),
                                                            [&](const Kdata::PageData& other) { return other.id == page.id; });
                         if (page.id >= 0 && !duplicate) pages.pages.push_back(page);
+                        else damaged = true;
+                    } else {
+                        static const std::set<std::string> KNOWN = {"SONRAKI", "ETKIN", "SUNUM", "MUZIK", "GOSTERIM", "SLAYT", "SES", "GECIS", "SAYFA"};
+                        (KNOWN.count(words[0]) != 0 ? damaged : newer) = true;   // eksik satır / sonraki sürümün satırı
                     }
                 } catch (const std::exception&) {
+                    damaged = true;
                     std::cerr << "[ProjectStore] Sayfa satiri okunamadi: " << line << "\n";
                 }
             }
         }
     }
+
+    if (listExists && pages.pages.empty()) damaged = true;
+    if (state != nullptr) *state = newer ? DocumentState::NEWER : damaged ? DocumentState::DAMAGED : DocumentState::OK;
 
     if (pages.pages.empty()) {
         // Eski kayıt (ya da yeni proje): projenin kendisi tek sayfadır.
@@ -682,11 +813,6 @@ std::string ProjectStore::importAudio(const Kdata::ProjectData& project, const s
 }
 
 // ---------------------------------------------------------------- bağlantılar
-namespace {
-constexpr const char* LINKS_FILE = "baglantilar.kvlcm";
-constexpr const char* LINKS_HEADER = "KVLCM_BAGLANTILAR 1";
-} // namespace
-
 std::vector<PageLink> ProjectStore::loadLinks(const std::filesystem::path& folder) {
     std::vector<PageLink> links;
     std::ifstream stream(folder / LINKS_FILE);

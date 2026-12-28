@@ -279,9 +279,13 @@ void MainUI::loadActivePage(const Kui::PageSnapshot* snapshot) {
 
         // Daha once kaydedilmis katmanlar, fiziksel katmanlar ve ayarlar geri yuklenir.
         if (snapshot != nullptr) {
-            Kui::ProjectStore::restore(appState, layerStack, adjustmentPipeline, *snapshot);
+            if (!Kui::ProjectStore::restore(appState, layerStack, adjustmentPipeline, *snapshot) || snapshot->incomplete) {
+                reportDamagedDocument();
+            }
         } else {
-            Kui::ProjectStore::load(appState, layerStack, adjustmentPipeline);
+            bool incomplete = false;
+            Kui::ProjectStore::load(appState, layerStack, adjustmentPipeline, &incomplete);
+            if (incomplete) reportDamagedDocument();
         }
 
         // Seçim maskesi katmanlarla aynı (belge) boyutta: fırça ve pano onu katman pikseline uygular.
@@ -826,6 +830,12 @@ void MainUI::showDocumentMessage(const std::string& text, bool error) {
     appState.documents.messageUntil = ImGui::GetTime() + 5.0;
 }
 
+void MainUI::reportDamagedDocument() {
+    documentDamaged = true;
+    showDocumentMessage(tr("Belgenin bir kısmı okunamadı, eksik açıldı. Kaydederseniz önce şimdiki hâli yedeklenir."), true);
+    appState.documents.messageUntil = ImGui::GetTime() + 15.0;
+}
+
 // =====================================================================
 // BELGEDEN BELGEYE AKTARMA VE BAĞLANTILAR
 // =====================================================================
@@ -884,6 +894,7 @@ bool MainUI::renderStoredPage(const Kdata::ProjectData& document, const Kdata::P
 bool MainUI::renderSourcePage(int projectId, int pageId, std::vector<unsigned char>& rgba, int& width, int& height) {
     const Kdata::ProjectData* source = leftPanel.getProjectByID(projectId);
     if (source == nullptr || source->isTrashed) return false;
+    if (Kui::ProjectStore::inspect(*source) != Kui::DocumentState::OK) return false;   // eksik çizim bağlantıya yazılmaz
     Kdata::PagesData list;
     Kui::ProjectStore::loadPages(*source, list);
     const auto page = std::find_if(list.pages.begin(), list.pages.end(),
@@ -907,6 +918,10 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
     }
     if (!appState.pages.valid(request.pageIndex)) {
         message = tr("Aktarılacak sayfa bulunamadı.");
+        return false;
+    }
+    if (Kui::ProjectStore::inspect(*target) != Kui::DocumentState::OK) {
+        message = tr("Hedef belge hasarlı ya da daha yeni bir sürümle kaydedilmiş; içine yazılmadı.");
         return false;
     }
 

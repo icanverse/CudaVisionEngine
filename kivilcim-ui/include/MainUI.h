@@ -102,6 +102,8 @@ private:
     // --- Sayfalar (MainUIPages.cpp) ---
     // appState.project etkin sayfayı gösterir (görsel, boyut, renk); kütüphanedeki proje burada durur.
     Kdata::ProjectData documentProject{0, ""};
+    // Açık belgenin kaydı kısmen okunamadı: üzerine ilk yazmadan önce klasörü yedeklenir (saveWorkspaceProject).
+    bool documentDamaged = false;
     // Etkin olmayan, kaydedilmemiş değişikliği olan sayfaların RAM kopyası (sayfa kimliği).
     std::unordered_map<int, std::shared_ptr<Kui::PageSnapshot>> pageMemory;
     // Sayfa küçük resimlerinin CPU kopyası (satır 0 alt kenar) ve diske yazılmamış olanlar.
@@ -137,6 +139,7 @@ private:
     // Sunum şablonundan yeni proje (kütüphanede "Hazır şablonlar"); başarılıysa proje kimliği, değilse -1.
     int createFromTemplate(const std::string& templateId);
     void showDocumentMessage(const std::string& text, bool error);
+    void reportDamagedDocument();   // documentDamaged'ı işaretler ve kullanıcıya söyler
     void rememberOpenDocument();
     void loadPageThumbnails();
     void releasePageThumbnails();
