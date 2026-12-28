@@ -6,6 +6,7 @@
 #define CUDAVISIONENGINE_TONEADJUSTMENT_CUH
 
 
+// HSV: doygunluk çarpanı. < 1 iken Rec.709 parlaklığı korunur (0: doğru tonlu siyah beyaz).
 __global__ void saturationAdjustment(float* d_hsv, int width, int height, int channels, float value);
 __global__ void brightnessAdjustment(float* d_hsv, int width, int height, int channels, float value);
 __global__ void contrastAdjustment(float* d_hsv, int width, int height, int channels, float contrastFactor, float midpoint);

@@ -508,6 +508,7 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                 }
                 const float shadow = lighting.shadows ? lighting.shadowStrength : 0.0f;
                 if (differs(shadow, defaults.shadowStrength)) line += "." + call(CommandId::SHADOW_STRENGTH, language, {number(shadow)});
+                if (lighting.portrait) line += "." + call(CommandId::PORTRAIT_LIGHT, language, {});
                 block += line + "\n";
 
                 if (differs(lighting.reliefHeight, defaults.reliefHeight) || differs(lighting.surfaceSmoothing, defaults.surfaceSmoothing) ||

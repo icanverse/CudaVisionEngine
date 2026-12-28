@@ -29,7 +29,7 @@ namespace Kscript {
         // Birleştirme ve geometri
         BLEND, LAYER, CROP, RESIZE,
         // Katmanlar: metin ekleme, ışıklandırma
-        ADD_TEXT, ILLUMINATE, AMBIENT, SHADOW_STRENGTH,
+        ADD_TEXT, ILLUMINATE, AMBIENT, SHADOW_STRENGTH, PORTRAIT_LIGHT,
         // Katman dönüşümü: yalnızca katman(…) ve ekle(…) zincirinde, yazıldığı sırayla
         TRANSFORM, WARP, WARP_POINTS,
         // Lens; rötuş (maskenin gösterdiği yerde) ve görüntüden maske
@@ -55,6 +55,11 @@ namespace Kscript {
         // Eklenti ayarları ve bildirim
         SETTING, SETTING_WRITE, NOTIFY, PICK_OPEN, PICK_SAVE
     };
+
+    // yak(…) ardından gelen ışık ayarları (ortam, golge, portre)
+    [[nodiscard]] constexpr bool isLightingOption(CommandId id) {
+        return id == CommandId::AMBIENT || id == CommandId::SHADOW_STRENGTH || id == CommandId::PORTRAIT_LIGHT;
+    }
 
     // Katman zinciri: foto.katman("a.png").buk("yay", 0.4).donustur(0.1, 0, 0.5)
     [[nodiscard]] constexpr bool isLayerTransform(CommandId id) {

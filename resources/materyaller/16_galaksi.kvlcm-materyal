@@ -1,0 +1,74 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Galaksi
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakAdim 500 0
+NODE 5 yumusakGurultu 250 230
+NODE 6 yumusakAdim 500 230
+NODE 7 karistir 750 0
+NODE 8 yumusakGurultu 250 460
+NODE 9 yumusakAdim 500 460
+NODE 10 karistir 1000 0
+NODE 11 karistir 750 230
+NODE 12 carp 1250 0
+NODE 13 hucre 250 690
+NODE 14 yumusakAdim 500 690
+NODE 15 us 500 920
+NODE 16 carp 750 460
+NODE 17 carp 1000 230
+NODE 18 topla 1500 0
+NODE 19 cikis 1750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 alt 0.02
+VALUE 4 ust 0.75
+VALUE 5 olcek 5
+VALUE 5 ayrinti 6
+VALUE 6 alt 0.38
+VALUE 6 ust 0.72
+VALUE 7 a 0.03 0.04 0.2
+VALUE 7 b 0.62 0.12 0.72
+VALUE 8 olcek 3
+VALUE 8 ayrinti 5
+VALUE 9 alt 0.55
+VALUE 9 ust 0.8
+VALUE 10 b 0.15 0.75 1
+VALUE 11 a 0.3 0.3 0.36
+VALUE 11 b 1.25 1.25 1.25
+VALUE 13 olcek 90
+VALUE 14 alt 0.18
+VALUE 14 ust 0.02
+VALUE 15 us 5
+VALUE 17 b 2.2 2.2 2.2
+
+LINK 1 renk 3 a
+LINK 3 deger 4 x
+LINK 2 konum 5 konum
+LINK 5 deger 6 x
+LINK 6 deger 7 t
+LINK 2 konum 8 konum
+LINK 8 deger 9 x
+LINK 7 sonuc 10 a
+LINK 9 deger 10 t
+LINK 4 deger 11 t
+LINK 10 sonuc 12 a
+LINK 11 sonuc 12 b
+LINK 2 konum 13 konum
+LINK 13 uzaklik 14 x
+LINK 13 rastgele 15 taban
+LINK 14 deger 16 a
+LINK 15 deger 16 b
+LINK 16 sonuc 17 a
+LINK 12 sonuc 18 a
+LINK 17 sonuc 18 b
+LINK 18 sonuc 19 renk
+
+EXPOSE 5 olcek 1 14 Bulutsu boyutu
+EXPOSE 13 olcek 30 220 Yıldız sıklığı
+EXPOSE 17 b 0 0 Yıldız rengi
+EXPOSE 7 b 0 0 Bulutsu rengi
+EXPOSE 10 b 0 0 İkinci renk
+EXPOSE 4 ust 0.2 1.5 Işık aralığı

@@ -1,0 +1,50 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Hologram ipek
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakAdim 500 0
+NODE 5 yumusakGurultu 250 230
+NODE 6 noktaCarpim 500 230
+NODE 7 noktaCarpim 750 0
+NODE 8 topla 1000 0
+NODE 9 noktaCarpim 1250 0
+NODE 10 kesir 1500 0
+NODE 11 hsvRenk 1750 0
+NODE 12 karistir 750 230
+NODE 13 carp 2000 0
+NODE 14 cikis 2250 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 alt 0.02
+VALUE 4 ust 0.75
+VALUE 5 olcek 2.2
+VALUE 5 ayrinti 2
+VALUE 6 b 1.6 0 0
+VALUE 7 b 0.9 0 0
+VALUE 9 b 1 0 0
+VALUE 11 doygunluk 0.5
+VALUE 11 parlaklik 1
+VALUE 12 a 0.2 0.18 0.3
+VALUE 12 b 1.12 1.12 1.12
+
+LINK 1 renk 3 a
+LINK 3 deger 4 x
+LINK 2 konum 5 konum
+LINK 5 deger 6 a
+LINK 4 deger 7 a
+LINK 6 deger 8 a
+LINK 7 deger 8 b
+LINK 8 sonuc 9 a
+LINK 9 deger 10 x
+LINK 10 deger 11 ton
+LINK 4 deger 12 t
+LINK 11 renk 13 a
+LINK 12 sonuc 13 b
+LINK 13 sonuc 14 renk
+
+EXPOSE 5 olcek 0.5 8 Desen boyutu
+EXPOSE 11 doygunluk 0 1 Doygunluk
+EXPOSE 4 ust 0.2 1.5 Işık aralığı

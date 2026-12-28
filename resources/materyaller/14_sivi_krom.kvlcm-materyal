@@ -1,0 +1,81 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Sıvı krom
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakAdim 500 0
+NODE 5 yumusakGurultu 250 230
+NODE 6 noktaCarpim 500 230
+NODE 7 noktaCarpim 750 0
+NODE 8 topla 1000 0
+NODE 9 noktaCarpim 1250 0
+NODE 10 sinus 1500 0
+NODE 11 yumusakAdim 1750 0
+NODE 12 karistir 2000 0
+NODE 13 noktaCarpim 500 460
+NODE 14 noktaCarpim 750 230
+NODE 15 topla 1000 230
+NODE 16 noktaCarpim 1250 230
+NODE 17 sinus 1500 230
+NODE 18 yumusakAdim 1750 230
+NODE 19 karistir 2250 0
+NODE 20 karistir 750 460
+NODE 21 carp 2500 0
+NODE 22 cikis 2750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 alt 0.02
+VALUE 4 ust 0.75
+VALUE 5 olcek 2.2
+VALUE 5 ayrinti 2
+VALUE 6 b 4 0 0
+VALUE 7 b 5 0 0
+VALUE 9 b 1 0 0
+VALUE 10 frekans 1.0
+VALUE 11 alt -0.9
+VALUE 11 ust 1.0
+VALUE 12 a 0.16 0.18 0.26
+VALUE 12 b 0.7 0.75 0.86
+VALUE 13 b 6 0 0
+VALUE 14 b 6 0 0
+VALUE 16 b 1 0 0
+VALUE 17 frekans 1.0
+VALUE 18 alt 0.45
+VALUE 18 ust 1.0
+VALUE 19 b 1 0.92 0.84
+VALUE 20 a 0.35 0.35 0.38
+VALUE 20 b 1.25 1.25 1.25
+
+LINK 1 renk 3 a
+LINK 3 deger 4 x
+LINK 2 konum 5 konum
+LINK 5 deger 6 a
+LINK 4 deger 7 a
+LINK 6 deger 8 a
+LINK 7 deger 8 b
+LINK 8 sonuc 9 a
+LINK 9 deger 10 x
+LINK 10 deger 11 x
+LINK 11 deger 12 t
+LINK 5 deger 13 a
+LINK 4 deger 14 a
+LINK 13 deger 15 a
+LINK 14 deger 15 b
+LINK 15 sonuc 16 a
+LINK 16 deger 17 x
+LINK 17 deger 18 x
+LINK 12 sonuc 19 a
+LINK 18 deger 19 t
+LINK 4 deger 20 t
+LINK 19 sonuc 21 a
+LINK 20 sonuc 21 b
+LINK 21 sonuc 22 renk
+
+EXPOSE 5 olcek 0.5 10 Desen boyutu
+EXPOSE 10 frekans 0.2 3 Yansıma sıklığı
+EXPOSE 12 a 0 0 Koyu ton
+EXPOSE 12 b 0 0 Açık ton
+EXPOSE 19 b 0 0 Yansıma rengi
+EXPOSE 4 ust 0.2 1.5 Işık aralığı

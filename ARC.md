@@ -538,6 +538,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   yapılır. HSV sürümleri yalnızca V'yi değiştirdiği için siyaha yakın
   piksellerde kararsız S/H değerlerini renkli gürültüye çevirir; HSV yalnızca
   ton ve doygunluk gibi renk işlemleri için kullanılır.
+  Doygunluk azaltılırken Rec.709 parlaklığı korunur (0: doğru tonlu siyah beyaz); yalnızca S
+  küçültülseydi gri en parlak kanala eşitlenir, kırmızı beyaza dönerdi. Artırma yalnızca S'yi değiştirir.
 - Tuval `ProjectData::proxyID` dokusunu, yoksa kütüphane dokusunu gösterir.
   Dışa aktarma aynı zinciri tam çözünürlükte çalıştırır.
 - **Yakınlaşınca keskin görünüm** (`Kui::DetailPreview`): proxy ekranda 1,2 kattan çok
@@ -921,7 +923,7 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   - Metin: `metin y = "MERHABA"`, `konum`, `boyut` (resim pikseli), `font`, `renk` (0-255), `kalin`,
     `italik`, `hiza`, `genislik`, `kontur`, `golge`; `foto.ekle(y)` resme çizer.
   - Işık: `nokta(x, y)`, `paralel(azimut, açı)`, `spot(x, y, hedefX, hedefY)`; `renk`, `guc`,
-    `yukseklik`, `erisim`, `koni`. `foto.yak(fiziksel, ışık…).ortam(x).golge(x)`: `ortam` ve `golge`
+    `yukseklik`, `erisim`, `koni`. `foto.yak(fiziksel, ışık…).ortam(x).golge(x).portre()`: `ortam`, `golge` ve `portre`
     yalnızca bu zincirde geçerlidir ve tek ışıklandırmanın ayarı olarak toplanır.
   - Çok satırlı yazı üç tırnakla (`"""`) yazılır. Açılıştan hemen sonraki satır sonu yazıya girmez; kapanış kendi
     satırındaysa önceki satır sonu ve her satırdan kapanışın girintisi atılır. Kaçışlar tek tırnaktaki gibidir
@@ -1095,6 +1097,8 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   çarpanı + parlama). Birleştirmede ışık katmanı o ana kadarki birleşimi
   (altındaki her şeyi) `applyLightingRgba` ile aydınlatır: c · gölgelendirme +
   parlama, "Etki" (opaklık) kadar. Fiziksel katman silinirse ışık etkisizleşir.
+- Portre (`LightingSettings::portrait`): Gauss yüz ayrıntısından geniştir (genişliğin %3'ü), eğim ~24°'de
+  sınırlanır (siluette hale olmaz), ışık yüzeyin arkasına sarar, gölge en yumuşak halindedir.
 - Yüzey: derinlik önce ayrılabilir Gauss ile yumuşatılır ("Yüzey yumuşatma",
   sigma genişliğin en çok %1.2'si); fiziksel katmanın Laplace dolgusunun hat
   üzerinde bıraktığı kırışıklar ve silüet sıçramaları ışıkta dalga / benek

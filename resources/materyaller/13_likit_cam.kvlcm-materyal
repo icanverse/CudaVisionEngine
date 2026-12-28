@@ -1,0 +1,84 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Likit cam
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakAdim 500 0
+NODE 5 yumusakGurultu 250 230
+NODE 6 karistir 750 0
+NODE 7 noktaCarpim 500 230
+NODE 8 noktaCarpim 750 230
+NODE 9 topla 1000 0
+NODE 10 noktaCarpim 1250 0
+NODE 11 sinus 1500 0
+NODE 12 yumusakAdim 1750 0
+NODE 13 noktaCarpim 500 460
+NODE 14 noktaCarpim 750 460
+NODE 15 topla 1000 230
+NODE 16 noktaCarpim 1250 230
+NODE 17 sinus 1500 230
+NODE 18 yumusakAdim 1750 230
+NODE 19 noktaCarpim 2000 0
+NODE 20 karistir 2250 0
+NODE 21 noktaCarpim 2000 230
+NODE 22 karistir 2500 0
+NODE 23 cikis 2750 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 alt 0.02
+VALUE 4 ust 0.75
+VALUE 5 olcek 2.4
+VALUE 5 ayrinti 2
+VALUE 6 a 0.01 0.12 0.23
+VALUE 6 b 0.42 0.93 1.0
+VALUE 7 b 4 0 0
+VALUE 8 b 5 0 0
+VALUE 10 b 1 0 0
+VALUE 11 frekans 1.0
+VALUE 12 alt -0.2
+VALUE 12 ust 1.0
+VALUE 13 b 6 0 0
+VALUE 14 b 7 0 0
+VALUE 16 b 1 0 0
+VALUE 17 frekans 1.0
+VALUE 18 alt 0.5
+VALUE 18 ust 1.0
+VALUE 19 b 0.5 0 0
+VALUE 20 b 0.5 0.42 0.98
+VALUE 21 b 0.85 0 0
+VALUE 22 b 0.95 1 1
+
+LINK 1 renk 3 a
+LINK 3 deger 4 x
+LINK 2 konum 5 konum
+LINK 4 deger 6 t
+LINK 5 deger 7 a
+LINK 4 deger 8 a
+LINK 7 deger 9 a
+LINK 8 deger 9 b
+LINK 9 sonuc 10 a
+LINK 10 deger 11 x
+LINK 11 deger 12 x
+LINK 5 deger 13 a
+LINK 4 deger 14 a
+LINK 13 deger 15 a
+LINK 14 deger 15 b
+LINK 15 sonuc 16 a
+LINK 16 deger 17 x
+LINK 17 deger 18 x
+LINK 12 deger 19 a
+LINK 6 sonuc 20 a
+LINK 19 deger 20 t
+LINK 18 deger 21 a
+LINK 20 sonuc 22 a
+LINK 21 deger 22 t
+LINK 22 sonuc 23 renk
+
+EXPOSE 5 olcek 0.5 10 Desen boyutu
+EXPOSE 17 frekans 0.2 3 Yansıma sıklığı
+EXPOSE 6 a 0 0 Koyu ton
+EXPOSE 6 b 0 0 Açık ton
+EXPOSE 20 b 0 0 Yansıma rengi
+EXPOSE 4 ust 0.2 1.5 Işık aralığı

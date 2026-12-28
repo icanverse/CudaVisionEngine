@@ -405,12 +405,11 @@ private:
                 expression.command = command;
                 checkArguments(expression, *command);
 
-                // ortam / golge yalnızca yak zincirinde
-                if (command->id == CommandId::AMBIENT || command->id == CommandId::SHADOW_STRENGTH) {
+                // ortam / golge / portre yalnızca yak zincirinde
+                if (isLightingOption(command->id)) {
                     const Expression& previous = *expression.target;
                     const bool afterIlluminate = previous.kind == Expression::Kind::METHOD && previous.command != nullptr &&
-                                                 (previous.command->id == CommandId::ILLUMINATE || previous.command->id == CommandId::AMBIENT ||
-                                                  previous.command->id == CommandId::SHADOW_STRENGTH);
+                                                 (previous.command->id == CommandId::ILLUMINATE || isLightingOption(previous.command->id));
                     if (!afterIlluminate) {
                         report(expression.nameRange, std::string("'") + expression.text + "' yalnızca yak(…) zincirinde kullanılır: foto.yak(d, i1)." +
                                                          expression.text + "(…)");

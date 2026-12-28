@@ -270,6 +270,9 @@ std::vector<Command> buildCommands() {
         method(CommandId::SHADOW_STRENGTH, C::LIGHT, T::IMAGE, "golge", "shadowStrength", {number("koyuluk", "strength", 0.8, false)},
                T::IMAGE, true, "Derinlikten düşen gölgenin koyuluğu (yak'tan hemen sonra; 0 gölge yok).",
                "Strength of depth shadows (right after illuminate; 0 = none)."),
+        method(CommandId::PORTRAIT_LIGHT, C::LIGHT, T::IMAGE, "portre", "portrait", {number("acik", "on", 1.0)}, T::IMAGE, true,
+               "Yüz için yumuşak ışık (yak'tan hemen sonra): küçük girinti çıkıntılar yok sayılır. 0 kapatır.",
+               "Soft light for faces (right after illuminate): small bumps are ignored. 0 turns it off."),
 
         // ---------------------------------------------------------------- metin
         method(CommandId::TEXT_POSITION, C::TEXT, T::TEXT, "konum", "position", {number("x", "x", 0.1, false), number("y", "y", 0.1, false)},

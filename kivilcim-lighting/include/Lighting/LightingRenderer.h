@@ -43,7 +43,7 @@ namespace Klight {
         Kivilcim::Core::Cuda::CudaBuffer<float> kernelBuffer;          // Gauss ağırlıkları
 
         // Derinliği yumuşatır; yumuşatma kapalıysa d_depth'i döndürür.
-        const float* smoothSurface(const float* d_depth, float smoothing);
+        const float* smoothSurface(const float* d_depth, float sigmaRatio);   // sigma = oran × genişlik
     };
 
 } // namespace Klight

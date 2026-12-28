@@ -451,11 +451,10 @@ bool Interpreter::evaluate(const Expression& expression, Value& out) {
             if (command == nullptr) return fail(expression.nameRange, "Bilinmeyen komut '" + expression.text + "'.");
 
             // yak(…).ortam(…).golge(…) zinciri tek ışıklandırma olarak yürür.
-            if (command->id == CommandId::ILLUMINATE || command->id == CommandId::AMBIENT ||
-                command->id == CommandId::SHADOW_STRENGTH) {
+            if (command->id == CommandId::ILLUMINATE || isLightingOption(command->id)) {
                 const Expression* node = &expression;
                 while (node->kind == Expression::Kind::METHOD && node->command != nullptr &&
-                       (node->command->id == CommandId::AMBIENT || node->command->id == CommandId::SHADOW_STRENGTH)) {
+                       isLightingOption(node->command->id)) {
                     node = node->target.get();
                 }
                 if (node->kind == Expression::Kind::METHOD && node->command != nullptr && node->command->id == CommandId::ILLUMINATE) {
@@ -784,7 +783,9 @@ bool Interpreter::illuminate(const Expression& expression, Value& out) {
             return false;
         }
         if (amount.type != ValueType::NUMBER) return fail(node->nameRange, "Sayı bekleniyor.");
-        float& slot = node->command->id == CommandId::AMBIENT ? settings.ambient : settings.shadowStrength;
+        float& slot = node->command->id == CommandId::AMBIENT           ? settings.ambient
+                      : node->command->id == CommandId::SHADOW_STRENGTH ? settings.shadowStrength
+                                                                        : settings.portrait;
         if (slot < 0.0f) slot = static_cast<float>(std::max(0.0, amount.number));
         node = node->target.get();
     }
@@ -1228,6 +1229,7 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
         case CommandId::ILLUMINATE:
         case CommandId::AMBIENT:
         case CommandId::SHADOW_STRENGTH:
+        case CommandId::PORTRAIT_LIGHT:
             return fail(expression.nameRange, "'" + expression.text + "' yalnızca yak(…) zincirinde kullanılır.");
         default:
             break;

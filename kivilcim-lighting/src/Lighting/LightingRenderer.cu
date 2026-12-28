@@ -17,7 +17,8 @@ constexpr float DEGREES_TO_RADIANS = 3.14159265358979f / 180.0f;
 constexpr float HARD_SHADOW = 64.0f;     // shadowSoftness 0
 constexpr float SOFT_SHADOW = 5.0f;      // shadowSoftness 1
 constexpr float MAX_SMOOTH_SIGMA = 0.012f;  // surfaceSmoothing 1 → genişliğin %1.2'si (piksel sigma)
-constexpr int MAX_SMOOTH_RADIUS = 64;
+constexpr float PORTRAIT_SIGMA = 0.030f;     // portre: yüz ayrıntısından geniş, baştan dar
+constexpr int MAX_SMOOTH_RADIUS = 160;
 
 // Ayrılabilir Gauss: horizontal = 1 yatay, 0 dikey geçiş. Kenarlar kenetlenir.
 __global__ void gaussianPassKernel(const float* input, float* output, int width, int height,
@@ -91,8 +92,8 @@ LightingMath::GpuLight prepare(const LightSource& source, int width, int height)
 
 } // namespace
 
-const float* LightingRenderer::smoothSurface(const float* d_depth, float smoothing) {
-    const float sigma = std::clamp(smoothing, 0.0f, 1.0f) * MAX_SMOOTH_SIGMA * static_cast<float>(width);
+const float* LightingRenderer::smoothSurface(const float* d_depth, float sigmaRatio) {
+    const float sigma = sigmaRatio * static_cast<float>(width);
     if (sigma < 0.5f) return d_depth;
 
     const int radius = std::min(MAX_SMOOTH_RADIUS, static_cast<int>(std::ceil(sigma * 3.0f)));
@@ -160,10 +161,12 @@ bool LightingRenderer::render(const float* d_depth, int newWidth, int newHeight,
         params.shininess = std::max(settings.shininess, 1.0f);
         params.shadows = settings.shadows ? 1 : 0;
         params.shadowStrength = std::clamp(settings.shadowStrength, 0.0f, 1.0f);
-        const float softness = std::clamp(settings.shadowSoftness, 0.0f, 1.0f);
+        params.portrait = settings.portrait ? 1 : 0;
+        const float softness = settings.portrait ? 1.0f : std::clamp(settings.shadowSoftness, 0.0f, 1.0f);
         params.shadowHardness = HARD_SHADOW + (SOFT_SHADOW - HARD_SHADOW) * softness;
 
-        const float* surface = smoothSurface(d_depth, settings.surfaceSmoothing);
+        const float smoothing = std::clamp(settings.surfaceSmoothing, 0.0f, 1.0f) * MAX_SMOOTH_SIGMA;
+        const float* surface = smoothSurface(d_depth, settings.portrait ? PORTRAIT_SIGMA + smoothing : smoothing);
 
         const dim3 block(16, 16);
         const dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);

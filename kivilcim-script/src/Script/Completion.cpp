@@ -227,13 +227,12 @@ CompletionResult Completion::complete(std::string_view source, int line, int byt
     if (result.memberContext) {
         const Command* last = nullptr;
         const ValueType target = receiverType(plain, line, probe, analysis, &last);
-        const bool inIlluminateChain = last != nullptr && (last->id == CommandId::ILLUMINATE || last->id == CommandId::AMBIENT ||
-                                                           last->id == CommandId::SHADOW_STRENGTH);
+        const bool inIlluminateChain = last != nullptr && (last->id == CommandId::ILLUMINATE || isLightingOption(last->id));
         std::set<std::string> names;
         for (const Command& command : CommandRegistry::all()) {
             if (command.kind != CommandKind::METHOD) continue;
             if (target != ValueType::ANY && command.target != target) continue;
-            const bool chainOnly = command.id == CommandId::AMBIENT || command.id == CommandId::SHADOW_STRENGTH;
+            const bool chainOnly = isLightingOption(command.id);
             if (chainOnly && !inIlluminateChain) continue;
             if (isLayerTransform(command.id) && (last == nullptr || !(isTransformable(last->id) || isLayerTransform(last->id)))) continue;
             if (!names.insert(command.name(language)).second) continue;   // tür bilinmiyorsa aynı ad bir kez

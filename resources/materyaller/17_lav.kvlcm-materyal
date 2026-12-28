@@ -1,0 +1,61 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Lav
+CONTEXT gorsel
+
+NODE 1 girdiRenk 0 0
+NODE 2 konum 0 230
+NODE 3 noktaCarpim 250 0
+NODE 4 yumusakAdim 500 0
+NODE 5 yumusakGurultu 250 230
+NODE 6 sinus 500 230
+NODE 7 yumusakAdim 750 0
+NODE 8 yumusakAdim 750 230
+NODE 9 yumusakAdim 750 460
+NODE 10 karistir 750 690
+NODE 11 noktaCarpim 1000 0
+NODE 12 karistir 1250 0
+NODE 13 karistir 1500 0
+NODE 14 karistir 1750 0
+NODE 15 cikis 2000 0
+VALUE 3 b 0.2126 0.7152 0.0722
+VALUE 4 alt 0.02
+VALUE 4 ust 0.75
+VALUE 5 olcek 4
+VALUE 5 ayrinti 5
+VALUE 6 frekans 44
+VALUE 7 alt -0.3
+VALUE 7 ust 1.0
+VALUE 8 alt 0.72
+VALUE 8 ust 1.0
+VALUE 9 alt 0.95
+VALUE 9 ust 1.0
+VALUE 10 a 0.03 0.012 0.012
+VALUE 10 b 0.62 0.3 0.23
+VALUE 11 b 0.45 0 0
+VALUE 12 b 0.55 0.05 0.01
+VALUE 13 b 1 0.3 0.03
+VALUE 14 b 1 0.86 0.4
+
+LINK 1 renk 3 a
+LINK 3 deger 4 x
+LINK 2 konum 5 konum
+LINK 5 deger 6 x
+LINK 6 deger 7 x
+LINK 6 deger 8 x
+LINK 6 deger 9 x
+LINK 4 deger 10 t
+LINK 7 deger 11 a
+LINK 10 sonuc 12 a
+LINK 11 deger 12 t
+LINK 12 sonuc 13 a
+LINK 8 deger 13 t
+LINK 13 sonuc 14 a
+LINK 9 deger 14 t
+LINK 14 sonuc 15 renk
+
+EXPOSE 5 olcek 1 12 Damar boyutu
+EXPOSE 6 frekans 10 90 Damar sıklığı
+EXPOSE 13 b 0 0 Ateş rengi
+EXPOSE 10 b 0 0 Taş rengi
+EXPOSE 4 ust 0.2 1.5 Işık aralığı

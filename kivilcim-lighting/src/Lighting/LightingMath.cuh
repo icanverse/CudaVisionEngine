@@ -23,6 +23,8 @@ namespace LightingMath {
     constexpr int MAX_SHADOW_STEPS = 192;
     constexpr float SHADOW_BIAS = 0.0015f;
     constexpr float MAX_SLOPE = 2.0f;   // yüzey eğimi bu değere yumuşakça sınırlanır (~63°)
+    constexpr float PORTRAIT_SLOPE = 0.45f;   // portre: ~24°, siluette hale oluşmaz
+    constexpr float PORTRAIT_WRAP = 0.45f;    // portre: ışık yüzeyin arkasına bu kadar sarar
 
     // CPU'da hazırlanmış ışık (tampon uzayında).
     struct GpuLight {
@@ -43,6 +45,7 @@ namespace LightingMath {
         int shadows;
         float shadowStrength;
         float shadowHardness;   // yumuşak gölge katsayısı (büyük = keskin)
+        int portrait;           // yumuşak yüzey: düşük eğim sınırı ve saran ışık
     };
 
     KLIGHT_HD inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
@@ -97,9 +100,10 @@ namespace LightingMath {
                             heightAt(depth, width, height, x, y - 1, params.relief)) / (2.0f * texel);
         // Eğim sınırı: g → MAX_SLOPE·tanh(g / MAX_SLOPE). Küçük eğimler değişmez, derinlik
         // sıçramaları (siluet) dik duvar yerine yumuşak bir kenar olur.
+        const float maxSlope = params.portrait ? PORTRAIT_SLOPE : MAX_SLOPE;
         float slopeScale = 1.0f;
         const float gradient = sqrtf(dhdx * dhdx + dhdy * dhdy);
-        if (gradient > 1e-6f) slopeScale = MAX_SLOPE * tanhf(gradient / MAX_SLOPE) / gradient;
+        if (gradient > 1e-6f) slopeScale = maxSlope * tanhf(gradient / maxSlope) / gradient;
         float nx = -dhdx * slopeScale, ny = -dhdy * slopeScale, nz = 1.0f;
         const float nLength = sqrtf(nx * nx + ny * ny + nz * nz);
         nx /= nLength; ny /= nLength; nz /= nLength;
@@ -141,7 +145,8 @@ namespace LightingMath {
             }
             if (attenuation <= 0.0f) continue;
 
-            const float diffuse = nx * lx + ny * ly + nz * lz;
+            float diffuse = nx * lx + ny * ly + nz * lz;
+            if (params.portrait) diffuse = (diffuse + PORTRAIT_WRAP) / (1.0f + PORTRAIT_WRAP);
             if (diffuse <= 0.0f) continue;
 
             float visibility = 1.0f;

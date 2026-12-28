@@ -32,6 +32,7 @@ std::uint64_t LightingPipeline::settingsHash(const Klight::LightingSettings& set
                              settings.surfaceSmoothing};
     mix(globals, sizeof(globals));
     mix(&settings.shadows, sizeof(settings.shadows));
+    mix(&settings.portrait, sizeof(settings.portrait));
     const std::size_t count = settings.lights.size();
     mix(&count, sizeof(count));
     return hash;

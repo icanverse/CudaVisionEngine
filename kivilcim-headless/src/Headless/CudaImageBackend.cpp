@@ -1251,6 +1251,7 @@ bool CudaImageBackend::illuminate(ImageHandle handle, const Kscript::DepthSpec& 
             lighting.shadowStrength = std::min(settings.shadowStrength, 1.0f);
             lighting.shadows = settings.shadowStrength > 0.0f;
         }
+        lighting.portrait = settings.portrait > 0.0f;
 
         Klight::LightingRenderer renderer;
         const Kdepth::DepthMap& map = document->getDepth();

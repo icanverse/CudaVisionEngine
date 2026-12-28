@@ -38,6 +38,7 @@ namespace Kscript {
     struct IlluminateSettings {
         float ambient = -1.0f;
         float shadowStrength = -1.0f;
+        float portrait = -1.0f;         // > 0: portre (yumuşak ışık)
     };
 
     // Görüntüden renge göre maske (benzerRenk, renkMaskesi).

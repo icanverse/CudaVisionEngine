@@ -364,6 +364,11 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
         }
     }
 
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    Kui::SircaWidgets::toggle(tr("Portre (yumuşak ışık)"), &settings.portrait);
+    ImGui::SetItemTooltip(tr("Yüze ışık verirken açın: göz çukuru ve alın gibi küçük girinti\n"
+                          "çıkıntılar yok sayılır, ışık ve gölge yumuşak yayılır."));
+
     // ------------------------------------------------ ışıklar
     sectionTitle(tr("Işıklar"));
     const auto addLight = [&](Klight::LightType type) {

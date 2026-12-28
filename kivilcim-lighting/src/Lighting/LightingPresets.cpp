@@ -86,9 +86,11 @@ const LightingPreset* LightingPresets::find(std::string_view id) {
 void LightingPresets::apply(const LightingPreset& preset, LightingSettings& target) {
     const float relief = target.reliefHeight;
     const float smoothing = target.surfaceSmoothing;
+    const bool portrait = target.portrait;
     target = preset.settings;
     target.reliefHeight = relief;
     target.surfaceSmoothing = smoothing;
+    target.portrait = portrait;
 }
 
 } // namespace Klight

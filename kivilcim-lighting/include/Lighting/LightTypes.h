@@ -49,6 +49,8 @@ namespace Klight {
         // Yüzey yumuşatma (0-1): normal ve gölgeden önce derinlik Gauss ile yumuşatılır.
         // Fiziksel katmanın hat üzerindeki kırışıklarını ve siluet sıçramalarını giderir.
         float surfaceSmoothing = 0.5f;
+        // Portre: yüzdeki küçük girinti çıkıntılar (göz çukuru, alın) yok sayılır, ışık ve gölge yumuşak yayılır.
+        bool portrait = false;
         float specularStrength = 0.25f;
         float shininess = 24.0f;
 

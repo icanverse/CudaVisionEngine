@@ -11,11 +11,29 @@ __global__ void saturationAdjustment(float* d_hsv, int width, int height, int ch
     if (dx < width && dy < height) {
         unsigned int index = (dx + dy * width) * channels;
 
-        float saturation = d_hsv[index + 1];
+        const float saturation = d_hsv[index + 1];
 
-        float new_saturation = fminf(1.0f, fmaxf(0.0f, saturation * value));
+        if (value >= 1.0f) {
+            d_hsv[index + 1] = fminf(1.0f, fmaxf(0.0f, saturation * value));
+            return;
+        }
 
-        d_hsv[index + 1] = new_saturation;
+        // Azaltırken renk kendi parlaklığındaki griye yaklaşır. Yalnızca S'yi küçültmek griyi en parlak
+        // kanala eşitler: kırmızı beyaza döner. Ton değişmez, bu yüzden yeni S ve V doğrudan hesaplanır.
+        const float amount = fmaxf(value, 0.0f);
+        const float hue = d_hsv[index] / 60.0f;
+        const float high = d_hsv[index + 2];
+        const float chroma = high * saturation;
+        const float weights[3] = {0.2126f, 0.7152f, 0.0722f};
+        const float offsets[3] = {5.0f, 3.0f, 1.0f};
+        float luma = high;
+        for (int i = 0; i < 3; ++i) {
+            const float k = fmodf(offsets[i] + hue, 6.0f);
+            luma -= weights[i] * chroma * fmaxf(0.0f, fminf(fminf(k, 4.0f - k), 1.0f));
+        }
+        const float new_high = luma + (high - luma) * amount;
+        d_hsv[index + 1] = new_high > 0.0f ? chroma * amount / new_high : 0.0f;
+        d_hsv[index + 2] = new_high;
     }
 }
 
