@@ -55,7 +55,10 @@ namespace Kcore {
             if (!error && accept(cwd / "resources")) return cwd / "resources";
 
             std::cerr << "[Kivilcim] UYARI: resources klasoru bulunamadi. Denenen yerler:\n";
-            for (const fs::path& candidate : tried) std::cerr << "  " << candidate.string() << "\n";
+            for (const fs::path& candidate : tried) {
+                const std::u8string text = candidate.u8string();   // string() kod sayfasında olmayan harfte hata fırlatır
+                std::cerr << "  " << std::string(text.begin(), text.end()) << "\n";
+            }
             std::cerr << "  (KIVILCIM_RESOURCES ortam degiskeniyle belirtilebilir.)\n";
             return {};
         }

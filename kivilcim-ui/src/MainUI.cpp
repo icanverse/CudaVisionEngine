@@ -1273,6 +1273,7 @@ void MainUI::renderPanels() {
 
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
         appState.editors.script.language = userPrefs.scriptLanguage;   // betik dili Ayarlar'dan
+        layerThumbnails.update(appState.layers, layerStack, ImGui::GetTime());
         workspaceUI.render(&appState, io.DisplaySize.x, io.DisplaySize.y);
         updateWorkspaceFade(io.DeltaTime);
 

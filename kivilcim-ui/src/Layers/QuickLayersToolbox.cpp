@@ -487,7 +487,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
                         : layer.shape.type == Kdata::ShapeType::SQUARE ? Icon::Square : Icon::Vector;
         ToolboxUI::drawIcon(drawList, icon, ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f), ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f),
                             ImGui::ColorConvertFloat4ToU32(ImVec4(color[0], color[1], color[2], 1.0f)));
-    } else if (layer.thumbnailTextureID != 0) {
+    } else if (layer.isBackground && layer.thumbnailTextureID != 0) {
         drawList->AddImage(
             (ImTextureID)(intptr_t)layer.thumbnailTextureID,
             thumbMin, thumbMax,
@@ -495,7 +495,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             ImVec2(1.0f, 0.0f)
         );
     } else {
-        // Saydam katman: küçük dama deseni
+        // Dama deseninin üstünde katmanın kendisi (Kui::LayerThumbnails), belgenin en boy oranıyla
         drawList->AddRectFilled(thumbMin, thumbMax, Kui::SircaTheme::u32(palette.thumbnailBg), 4.0f);
         const float cell = thumbSide / 4.0f;
         for (int y = 0; y < 4; ++y) {
@@ -504,6 +504,15 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
                                         ImVec2(thumbMin.x + (x + 1) * cell, thumbMin.y + (y + 1) * cell),
                                         Kui::SircaTheme::u32(palette.border));
             }
+        }
+        if (layer.thumbnailTextureID != 0) {
+            const float width = static_cast<float>(std::max(state->project.projectWidth, 1));
+            const float height = static_cast<float>(std::max(state->project.projectHeight, 1));
+            const float scale = thumbSide / std::max(width, height);
+            const ImVec2 inset((thumbSide - width * scale) * 0.5f, (thumbSide - height * scale) * 0.5f);
+            drawList->AddImage((ImTextureID)(intptr_t)layer.thumbnailTextureID,
+                               ImVec2(thumbMin.x + inset.x, thumbMin.y + inset.y), ImVec2(thumbMax.x - inset.x, thumbMax.y - inset.y),
+                               ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
         }
     }
     drawList->AddRect(thumbMin, thumbMax, Kui::SircaTheme::u32(palette.border), 4.0f);

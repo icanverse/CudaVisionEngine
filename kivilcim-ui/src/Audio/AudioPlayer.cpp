@@ -24,7 +24,7 @@ constexpr float DUCK_LEVEL = 0.25f;     // sayfa sesi çalarken müziğin oranı
 constexpr const char* EXTENSIONS[] = {"wav", "mp3", "flac", nullptr};
 
 std::string lowerExtension(const std::string& pathUtf8) {
-    const std::string extension = FileDialogs::fromUtf8(pathUtf8).extension().string();
+    const std::string extension = FileDialogs::toUtf8(FileDialogs::fromUtf8(pathUtf8).extension());
     std::string lower;
     for (const char c : extension) {
         if (c != '.') lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

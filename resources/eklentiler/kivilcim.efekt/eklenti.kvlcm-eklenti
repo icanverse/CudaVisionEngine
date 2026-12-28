@@ -1,0 +1,20 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.efekt
+AD "Efektler" "Effects"
+ACIKLAMA "Kabartma" "Emboss"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME cekirdek
+ARKA_UC cuda
+YAYINCI "Kıvılcım"
+LISANS MPL-2.0
+
+AYAR kabartma "Kabartma" "Emboss"
+  ACIKLAMA "Kenarları seçilen yönden ışık alan bir yüzey gibi kabartır." "Raises the edges like a surface lit from the chosen direction."
+  KAYNAK kernels/kabartma.cu
+  GIRIS kabartma
+  PARAMETRE miktar "Miktar" "Amount" 0 0 4 "%.2f"
+  PARAMETRE yon "Işık yönü" "Light angle" 135 0 360 "%.0f°"
+  PARAMETRE kalinlik "Kalınlık" "Thickness" 1.5 0.5 12 "%.1f px"
+  PARAMETRE gri "Gri zemin" "Gray relief" 0 0 1 "%.0f"
+SON

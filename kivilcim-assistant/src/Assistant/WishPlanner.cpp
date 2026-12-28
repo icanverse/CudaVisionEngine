@@ -17,6 +17,7 @@ namespace {
 namespace Ids = Krender::AdjustmentIds;
 using Result = Plan::Result;
 
+constexpr const char* REPLACE_COLOR = "kivilcim.renk/renk_degistir";
 constexpr float COLOR_STEP = 35.0f;         // renk aralığının doygunluğu, orta güç
 constexpr float MEDIUM_PERCENT = 30.0f;     // yüzdesi verilen isteğin gücü bu orana göredir
 
@@ -109,6 +110,24 @@ Result adjustment(Plan& plan, std::istringstream& action, const Wish& wish) {
     return Result::OPENED;
 }
 
+// Cümledeki ilk renk ikincisine çevrilir; iki renk yoksa ayar açılır, kullanıcı seçer.
+Result replaceColor(Plan& plan, const Wish& wish, const FeatureCatalog& catalog) {
+    if (Krender::AdjustmentRegistry::find(REPLACE_COLOR) == nullptr) return Result::UNAVAILABLE;
+    const std::vector<FeatureCatalog::Paint> paints = catalog.paints(FeatureCatalog::split(wish.text));
+    if (paints.size() < 2) {
+        plan.openAdjustment = REPLACE_COLOR;
+        return Result::OPENED;
+    }
+    Plan::Step step;
+    step.adjustment.id = REPLACE_COLOR;
+    step.adjustment.values.push_back({"kaynak", 0.0f, paints[0].code});
+    step.adjustment.values.push_back({"hedef", 0.0f, paints[1].code});
+    step.adjustment.values.push_back({"tolerans", paints[0].tolerance, ""});
+    step.scalable = false;
+    plan.steps.push_back(std::move(step));
+    return Result::APPLIED;
+}
+
 Wish suggestion(const char* feature, int direction) {
     Wish wish;
     wish.feature = feature;
@@ -142,6 +161,12 @@ Plan WishPlanner::plan(const std::vector<Wish>& wishes, const FeatureCatalog& ca
                 result = preset(plan, argument);
             } else if (kind == "ayar") {
                 result = adjustment(plan, action, wish);
+            } else if (kind == "renk_degistir") {
+                result = replaceColor(plan, wish, catalog);
+            } else if (kind == "isik") {
+                plan.tool = "isik";
+                plan.toolOption = feature->option(FeatureCatalog::split(wish.text));
+                result = Result::OPENED;
             } else if (kind == "arac" && action >> argument) {
                 plan.tool = argument;
                 result = Result::OPENED;

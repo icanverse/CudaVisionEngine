@@ -134,7 +134,7 @@ namespace Kcore {
             std::vector<std::filesystem::path> files;
             for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
                 const std::filesystem::path& path = entry.path();
-                if (path.extension() == extension && path.filename().string().rfind("sirca_", 0) == 0) files.push_back(path);
+                if (path.extension() == extension && path.filename().native().starts_with(std::filesystem::path("sirca_").native())) files.push_back(path);
             }
             if (files.size() <= kept) return;
             std::sort(files.begin(), files.end());

@@ -151,6 +151,8 @@ void toggleMaximize(GLFWwindow* window) {
 }
 } // namespace
 
+bool WorkspaceTopPanel::windowMaximized(GLFWwindow* window) { return window != nullptr && isMaximized(window); }
+
 void WorkspaceTopPanel::drawBottomFade(ImDrawList* drawList, float left, float right, float top) {
     if (drawList == nullptr) return;
 

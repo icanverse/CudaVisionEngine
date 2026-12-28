@@ -16,6 +16,7 @@ using Result = Kassist::Plan::Result;
 struct Phrase {
     const char* option = nullptr;   // "Aydınlat"
     const char* done = nullptr;     // "görüntüyü aydınlattım"
+    const char* opened = nullptr;   // hem uygulanabilen hem yalnızca açılabilen özellikte: açılınca söylenen
 };
 
 Phrase phrase(const std::string& feature, int direction) {
@@ -42,6 +43,9 @@ Phrase phrase(const std::string& feature, int direction) {
     if (feature == "kirp") return {tr("Görüntüyü kırp"), tr("Kırpma aracını açtım, çerçeveyi sürükleyebilirsin.")};
     if (feature == "metin") return {tr("Yazı ekle"), tr("Metin aracını açtım, yazmak için görüntüye tıkla.")};
     if (feature == "leke_sil") return {tr("Leke sil"), tr("İyileştirme fırçasını açtım, lekenin üstünden geç.")};
+    if (feature == "renk_degistir") return {tr("Bir rengi değiştir"), tr("rengi değiştirdim"), tr("Renk değiştirme ayarını açtım, renkleri Özellikler'den seçebilirsin.")};
+    if (feature == "kabartma") return {tr("Kabartma ekle"), tr("kabartma ekledim")};
+    if (feature == "sanal_isik") return {tr("Sanal ışık ekle"), tr("Sanal ışığı açtım, ışığı görüntünün üstünde sürükleyebilirsin.")};
     if (feature == "lut") return {tr("LUT uygula"), tr("LUT galerisini açtım.")};
     return {};
 }
@@ -56,12 +60,21 @@ std::string lowered(const char* name) {
     return Kassist::FeatureCatalog::lower(name);
 }
 
-std::string done(const Kassist::Wish& wish) {
+const std::string& featureName(const Kassist::FeatureCatalog& catalog, const std::string& id) {
+    const Kassist::Feature* feature = catalog.find(id);
+    if (feature == nullptr) return id;
+    return Kcore::Locale::english() ? feature->nameEn : feature->nameTr;
+}
+
+std::string done(const Kassist::Wish& wish, const Kassist::FeatureCatalog& catalog, bool opened) {
     if (wish.feature == "renk_araligi") {
         return fill(wish.direction >= 0 ? tr("{} tonlarını güçlendirdim") : tr("{} tonlarını azalttım"), lowered(colorName(wish.color)));
     }
     const Phrase found = phrase(wish.feature, wish.direction);
-    return found.done != nullptr ? found.done : fill(tr("{} ayarını ekledim"), wish.feature);
+    if (opened && found.opened != nullptr) return found.opened;
+    if (found.done != nullptr) return found.done;
+    // Eklentinin özelliği
+    return fill(opened ? tr("{} ayarını açtım, değerleri Özellikler'den seçebilirsin.") : tr("{} ayarını ekledim"), featureName(catalog, wish.feature));
 }
 
 std::string capitalized(std::string text) {
@@ -108,10 +121,10 @@ std::string summary(const Kassist::Plan& plan, const Kassist::FeatureCatalog& ca
         const Kassist::Wish& wish = outcome.wish;
         switch (outcome.result) {
             case Result::APPLIED:
-                applied += (applied.empty() ? "" : ", ") + done(wish);
+                applied += (applied.empty() ? "" : ", ") + done(wish, catalog, false);
                 break;
             case Result::OPENED:
-                sentence(done(wish));
+                sentence(done(wish, catalog, true));
                 break;
             case Result::NOT_NEEDED:
                 sentence(wish.feature == "ufuk" ? tr("Eğikliği ölçecek belirgin bir çizgi bulamadım.") : tr("Ölçüme göre düzeltilecek belirgin bir kusur yok."));

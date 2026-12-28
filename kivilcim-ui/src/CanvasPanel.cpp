@@ -157,7 +157,7 @@ void CanvasPanel::render(
     ImGui::SetCursorScreenPos(contentMin);
     ImGui::InvisibleButton("CanvasInteraction", contentSize);
     const bool hovered = ImGui::IsItemHovered();      // araç kutularının üstünde false
-    const bool activated = ImGui::IsItemActivated();
+    bool activated = ImGui::IsItemActivated();
     const bool active = ImGui::IsItemActive();
     const bool released = ImGui::IsItemDeactivated();
 
@@ -216,6 +216,7 @@ void CanvasPanel::render(
     if (hasImage) {
         const Kutil::CanvasTransform fullTransform = makeTransform(state, fitMin, fitSize, true);
         const Kutil::CanvasTransform croppedTransform = makeTransform(state, fitMin, fitSize, false);
+        if (Kui::ColorRangeTool::pickParameter(*state, croppedTransform, hovered, activated)) activated = false;
 
         if (isSelectionTool(tool)) {
             selectionTool.update(*state, croppedTransform, activated, active, released);

@@ -207,7 +207,7 @@ SON
 ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak ton" "Warm tone"
 ```
 
-İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`. Bu sürümde arayüze bağlı olanlar:
+İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`, `sunum_sablonu`, `kus`. Bu sürümde arayüze bağlı olanlar:
 
 - `on_ayar`: Filtreler › Ön ayarlar.
 - `lut`: LUT galerisinde "Eklentilerden" başlığı altında. Dosya `.cube` olmalıdır:
@@ -227,6 +227,33 @@ AYAR com.ornek.renkli/renkli_egri renk=#ffcc88
 Eğri, renk ve LUT değerleri tırnaksız yazılır; boşluk içeriyorsa çiftin tamamı tırnağa alınır: `"lut=kullanici/yaz akşamı.cube"`.
 
 Kurulu olmayan bir eklentinin ayarı ön ayarda atlanır.
+
+#### Kuş sözleri (her kademede)
+
+Kuş yardımcının eklentinizi tanıması için:
+
+```text
+ICERIK kus sozler kar.kvlcm-kus "Kar sözleri" "Snow phrases"
+```
+
+```text
+KVLCM_KUS 1
+OZELLIK kar "Kar yağışı" "Snowfall"
+  EYLEM ayar kar miktar=1
+  YON 1
+  TERIM "kar yağ*" "snow*"
+  ORNEK "kar yağdır" "kar yağsın" "kar efekti ekle" "kar taneleri olsun"
+  ORNEK "make it snow" "add snow" "falling snow effect" "snowflakes"
+SON
+```
+
+- `EYLEM`: `ayar <kimlik> [anahtar=değer ...]` ya da `onayar <kimlik>`. Kendi ayarınız kısa adıyla yazılabilir. Değerler
+  orta güçteki istek içindir; değer yazılmazsa ayar yalnızca açılır.
+- `ORNEK`: kullanıcının yazabileceği cümleler, özellik başına 8-100. Türkçe ve İngilizce karışık verin.
+- `TERIM`: geçince özelliği kesinleştiren sözler (`*` ek alabilir). Genel sözcük koymayın, başka istekleri de kapar.
+- `YON`: 1 ya da -1; "daha çok / daha az" sorulmadan uygulanır.
+- Dosya başına en çok 16 özellik. Hatalı dosyadan hiçbir şey alınmaz, nedeni günlüğe yazılır.
+- Deneme: `KivilcimHeadless --istek <kus.kvlcm-model> "kar yağdır"`.
 
 ### Betik (KADEME betik)
 

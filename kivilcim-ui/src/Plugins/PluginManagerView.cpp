@@ -84,6 +84,7 @@ const char* contentKindName(const std::string& kind) {
     if (kind == "betik") return tr("Betik");
     if (kind == "materyal") return tr("Materyal");
     if (kind == "firca") return tr("Fırça ucu");
+    if (kind == Kplugin::ContentKinds::ASSISTANT) return tr("Sırça sözleri");
     if (kind == Kplugin::ContentKinds::PRESENTATION_TEMPLATE) return tr("Sunum şablonu");
     return tr("İçerik");
 }

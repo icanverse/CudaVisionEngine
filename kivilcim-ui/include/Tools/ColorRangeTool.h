@@ -21,6 +21,9 @@ namespace Kui {
         void update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform, bool hovered, bool activated, bool active);
         void draw(ImDrawList* drawList) const;
 
+        // Renk parametresini görüntüden seçme (Özellikler'deki damlalık). Açıkken true: tıklama başka araca gitmez.
+        static bool pickParameter(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform, bool hovered, bool activated);
+
     private:
         bool dragging = false;
         ImVec2 start;

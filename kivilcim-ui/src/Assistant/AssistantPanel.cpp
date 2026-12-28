@@ -125,9 +125,9 @@ void AssistantPanel::submit(Kdata::WorkspaceStateData& state, const std::string&
     think(state, {});
     answer = std::async(std::launch::async, [core = core, text]() -> Answer {
         try {
-            if (!core->model.loaded() && core->error.empty() &&
-                !core->model.load(Kcore::Resources::path("kus/kus.kvlcm-model"), core->error)) {
-                std::cerr << "[Kus] " << core->error << "\n";
+            if (!core->model.loaded() && core->error.empty()) {
+                if (core->model.load(Kcore::Resources::path("kus/kus.kvlcm-model"), core->error)) core->model.learn(core->catalog.pluginExamples());
+                else std::cerr << "[Kus] " << core->error << "\n";
             }
             if (!core->error.empty()) return {{}, core->error};
             return {core->parser.parse(text), ""};
@@ -207,7 +207,11 @@ void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
             state.colorTools.galleryKey = "lut";
         }
     }
-    if (!plan.tool.empty()) {
+    if (plan.tool == "isik") {
+        state.editors.lightingCtx.editingLayerId = -1;
+        state.editors.lightingCtx.preset = plan.toolOption;
+        state.editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
+    } else if (!plan.tool.empty()) {
         LayerAdjustments::deselect(state);   // aracın değerleri Özellikler'de görünsün
         state.tools.activeCanvasTool = plan.tool == "kirp" ? Kdata::CanvasTool::CROP
                                      : plan.tool == "metin" ? Kdata::CanvasTool::TEXT : Kdata::CanvasTool::HEAL;
@@ -288,6 +292,7 @@ void AssistantPanel::update(Kdata::WorkspaceStateData& state) {
     if (core == nullptr) {
         core = std::make_shared<Core>();
         if (!core->catalog.load(Kcore::Resources::path("kus/ozellikler.kvlcm-kus"), core->error)) std::cerr << "[Kus] " << core->error << "\n";
+        else core->catalog.loadPlugins();
         reducedMotion = animationsDisabled();
     }
     if (state.assistant.openRequested) {
@@ -556,7 +561,7 @@ void AssistantPanel::renderBird(const ImVec2& areaMax) {
     ImGui::BeginChild("Kus_Bas", ImVec2(BIRD_SIDE, BIRD_SIDE), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (ImGui::InvisibleButton("##Kus", ImVec2(BIRD_SIDE, BIRD_SIDE))) setOpen(!open);
     const bool hovered = ImGui::IsItemHovered();
-    ImGui::SetItemTooltip("%s", open ? tr("Kapat") : tr("Kuşa sor: ne istediğini yaz, uygulasın."));
+    ImGui::SetItemTooltip("%s", open ? tr("Kapat") : tr("Sırça'ya sor: ne istediğini yaz, uygulasın."));
 
     const bool thinking = mood == Mood::THINKING;
     const double now = reducedMotion ? 0.0 : ImGui::GetTime();

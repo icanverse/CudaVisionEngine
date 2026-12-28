@@ -135,6 +135,7 @@ TextEditor::LanguageDefinition makeLanguage(Language language) {
     // Çok satırlı yorum ve önişlemci yok: hiç geçmeyecek işaretler verilir (boş dize her yerde eşleşirdi).
     definition.mCommentStart = "\x7f\x7f";
     definition.mCommentEnd = "\x7f\x7e";
+    definition.mMultiLineString = std::string(Kscript::Lexer::BLOCK_QUOTE);
     definition.mPreprocChar = '\x01';
     definition.mAutoIndentation = true;
     definition.mCaseSensitive = true;
@@ -160,7 +161,7 @@ TextEditor::Palette makePalette() {
     set(P::Preprocessor, SircaTheme::u32(palette.textMuted));
     set(P::PreprocIdentifier, SircaTheme::u32(palette.textMuted));
     set(P::Comment, SircaTheme::u32(palette.textFaint));
-    set(P::MultiLineComment, SircaTheme::u32(palette.textFaint));
+    set(P::MultiLineComment, colors[static_cast<unsigned>(P::String)]);   // üç tırnaklı metin
     set(P::Background, IM_COL32(0, 0, 0, 0));
     set(P::Cursor, SircaTheme::u32(palette.accent));
     set(P::Selection, SircaTheme::u32(SircaTheme::withAlpha(palette.accent, 0.30f)));

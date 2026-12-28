@@ -25,6 +25,10 @@ namespace Kdata {
         bool rangeDrag = false;
         int rangeGroup = 0;
 
+        // Ayarın renk parametresini görüntüden seçme: tuvaldeki sonraki tıklama rengi bu parametreye yazar.
+        int pickAdjustmentId = -1;
+        std::string pickKey;                  // boş: kapalı
+
         // LUT galerisi: bu ayarın bu parametresini seçer.
         bool galleryOpen = false;
         int galleryAdjustmentId = -1;

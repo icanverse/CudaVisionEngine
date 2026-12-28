@@ -45,6 +45,7 @@ namespace Kscript {
         std::vector<std::unique_ptr<Statement>> body;      // LOOP / PROCEDURE / EVENT / IF (koşul doğruysa)
         std::vector<std::unique_ptr<Statement>> elseBody;  // IF: degilse kolu (degilse eger: tek bir IF)
         SourceRange range;
+        int lastLine = 0;                                  // ASSIGN / EXPRESSION: bittiği satır (zincir ve üç tırnaklı metin sürebilir)
     };
 
     struct Program {

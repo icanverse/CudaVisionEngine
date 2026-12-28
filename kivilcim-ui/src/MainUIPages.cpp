@@ -226,6 +226,7 @@ void MainUI::applyPageToProject() {
 void MainUI::releasePageContent() {
     depthLayerEditor.close();
     layerStack.release();
+    layerThumbnails.release();
     detailPreview.release();
     appState.viewport.detailTexture = 0;
     adjustmentPipeline.release();
@@ -1156,7 +1157,7 @@ int MainUI::createFromTemplate(const std::string& templateId) {
         std::error_code error;
         std::filesystem::create_directories(folder, error);
         if (!templatePage.image.empty()) {
-            const std::filesystem::path target = folder / ("sablon_zemin" + templatePage.image.extension().string());
+            const std::filesystem::path target = folder / ("sablon_zemin" + Kui::FileDialogs::toUtf8(templatePage.image.extension()));
             std::filesystem::copy_file(templatePage.image, target, std::filesystem::copy_options::overwrite_existing, error);
             if (!error) page.imagePath = Kui::FileDialogs::toUtf8(target);
         }

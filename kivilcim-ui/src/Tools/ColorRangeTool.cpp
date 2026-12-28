@@ -25,7 +25,49 @@ std::vector<const Krender::ParameterDefinition*> rangeParameters(const Krender::
     return result;
 }
 
+// Ayarın girişinde (uygulanmadan önceki görüntü) imlecin altındaki renk. 3×3 ortalama: gürültü yanlış renk seçmesin.
+bool sampleInput(const Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform, float (&color)[3]) {
+    const Kdata::AdjustmentInput* input = state.colorTools.input;
+    if (input == nullptr || input->image.width <= 0) return false;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
+    if (point.x < 0.0f || point.x >= 1.0f || point.y < 0.0f || point.y >= 1.0f) return false;
+    const Krender::SmallCopy& image = input->image;   // satır 0 alt kenar
+    const int x = static_cast<int>(point.x * static_cast<float>(image.width));
+    const int y = static_cast<int>((1.0f - point.y) * static_cast<float>(image.height));
+    float sum[3] = {0.0f, 0.0f, 0.0f};
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int sx = std::clamp(x + dx, 0, image.width - 1);
+            const int sy = std::clamp(y + dy, 0, image.height - 1);
+            for (int c = 0; c < 3; ++c) sum[c] += image.rgb[(static_cast<std::size_t>(sy) * image.width + sx) * 3 + c];
+        }
+    }
+    for (int c = 0; c < 3; ++c) color[c] = sum[c] / 9.0f;
+    return true;
+}
+
 } // namespace
+
+bool ColorRangeTool::pickParameter(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform, bool hovered, bool activated) {
+    std::string& key = state.colorTools.pickKey;
+    if (key.empty()) return false;
+    Kdata::LayerAdjustment* adjustment = LayerAdjustments::findActive(state.layers);
+    if (adjustment == nullptr || adjustment->id != state.colorTools.pickAdjustmentId || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        key.clear();
+        return false;
+    }
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    float picked[3];
+    if (activated && sampleInput(state, transform, picked)) {
+        const auto byte = [](float channel) { return static_cast<int>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f)); };
+        char code[8];
+        std::snprintf(code, sizeof(code), "#%02x%02x%02x", byte(picked[0]), byte(picked[1]), byte(picked[2]));
+        adjustment->setText(key, code);
+        key.clear();
+    }
+    return true;
+}
 
 bool ColorRangeTool::enabled(const Kdata::WorkspaceStateData& state) {
     if (!state.colorTools.rangeDrag || !state.layers.hasActiveLayer() || state.tools.activeCanvasTool != Kdata::CanvasTool::NONE) return false;
@@ -50,23 +92,8 @@ void ColorRangeTool::update(Kdata::WorkspaceStateData& state, const Kutil::Canva
     if (parameters.empty()) return;
     const ImVec2 mouse = ImGui::GetIO().MousePos;
 
-    const Kdata::AdjustmentInput* input = state.colorTools.input;
-    if (activated && input != nullptr && input->image.width > 0) {
-        const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
-        if (point.x < 0.0f || point.x >= 1.0f || point.y < 0.0f || point.y >= 1.0f) return;
-        // Küçük kopyada satır 0 alt kenardır. 3×3 ortalama: gürültü yanlış aralığı seçmesin.
-        const Krender::SmallCopy& image = input->image;
-        const int x = static_cast<int>(point.x * static_cast<float>(image.width));
-        const int y = static_cast<int>((1.0f - point.y) * static_cast<float>(image.height));
-        float sum[3] = {0.0f, 0.0f, 0.0f};
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                const int sx = std::clamp(x + dx, 0, image.width - 1);
-                const int sy = std::clamp(y + dy, 0, image.height - 1);
-                for (int c = 0; c < 3; ++c) sum[c] += image.rgb[(static_cast<std::size_t>(sy) * image.width + sx) * 3 + c];
-            }
-        }
-        for (int c = 0; c < 3; ++c) color[c] = sum[c] / 9.0f;
+    if (activated && state.colorTools.input != nullptr) {
+        if (!sampleInput(state, transform, color)) return;
         dragging = true;
         start = mouse;
         const float hue = Krender::ColorRanges::hueOf(color[0], color[1], color[2]);

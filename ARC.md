@@ -920,6 +920,9 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   - Işık: `nokta(x, y)`, `paralel(azimut, açı)`, `spot(x, y, hedefX, hedefY)`; `renk`, `guc`,
     `yukseklik`, `erisim`, `koni`. `foto.yak(fiziksel, ışık…).ortam(x).golge(x)`: `ortam` ve `golge`
     yalnızca bu zincirde geçerlidir ve tek ışıklandırmanın ayarı olarak toplanır.
+  - Çok satırlı yazı üç tırnakla (`"""`) yazılır. Açılıştan hemen sonraki satır sonu yazıya girmez; kapanış kendi
+    satırındaysa önceki satır sonu ve her satırdan kapanışın girintisi atılır. Kaçışlar tek tırnaktaki gibidir
+    (yalnızca `\"` ve `\\`; `"C:\new"` olduğu gibi kalır).
   - Fiziksel katman: `oku("x.kdepth")` (kayıtlı katman), `foto.mesafeHarita()` (tahmin);
     `.hat(seviye, x1, y1, …)` izohips, `.alan(seviye, x1, y1, …)` sabit derinlikli alan ekler.
 - Her komutun Türkçe ve İngilizce adı vardır (`CommandRegistry`; hedef türü, değişken sayıda

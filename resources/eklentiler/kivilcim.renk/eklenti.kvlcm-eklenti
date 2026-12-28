@@ -1,7 +1,7 @@
 KVLCM_EKLENTI 1
 KIMLIK kivilcim.renk
 AD "Renk araçları" "Color tools"
-ACIKLAMA "Seviyeler, eğriler, renk aralıkları ve LUT" "Levels, curves, color ranges and LUTs"
+ACIKLAMA "Seviyeler, eğriler, renk aralıkları, renk değiştirme ve LUT" "Levels, curves, color ranges, color replacement and LUTs"
 SURUM 1.0.0
 MOTOR_API 1
 KADEME cekirdek
@@ -107,4 +107,16 @@ AYAR lut "LUT" "LUT"
   NOKTASAL
   LUT lut "LUT" "LUT"
   PARAMETRE yogunluk "Yoğunluk" "Strength" 1 0 1 "%.2f"
+SON
+
+AYAR renk_degistir "Renk değiştirme" "Replace color"
+  ACIKLAMA "Seçilen rengi başka bir renge çevirir; gölge ve doku kalır." "Turns the chosen color into another one; shadows and texture stay."
+  KAYNAK kernels/renk_degistir.cu
+  GIRIS renkDegistir
+  NOKTASAL
+  RENK kaynak "Bu renk" "From" "#d3262b"
+  RENK hedef "Şu renge" "To" "#d3262b"
+  PARAMETRE tolerans "Tolerans" "Tolerance" 40 2 120 "%.0f"
+  PARAMETRE yumusaklik "Geçiş" "Falloff" 0.5 0 1 "%.2f"
+  PARAMETRE guc "Güç" "Strength" 1 0 1 "%.2f"
 SON

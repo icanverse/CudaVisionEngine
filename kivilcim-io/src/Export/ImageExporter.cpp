@@ -763,7 +763,8 @@ bool DocumentWriter::finish(const std::string& pathUtf8, std::string& error) {
             MediaFile item;
             item.bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
             if (item.bytes.empty()) return -1;
-            std::string extension = path.extension().string();
+            const std::u8string extension8 = path.extension().u8string();
+            std::string extension(extension8.begin(), extension8.end());
             for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             item.name = "media" + std::to_string(media.size() + 1) + (extension.empty() ? std::string(".bin") : extension);
             media.push_back(std::move(item));

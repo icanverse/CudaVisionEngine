@@ -166,7 +166,7 @@ std::vector<RecoveryStore::Entry> RecoveryStore::scan() {
         std::error_code error;
         std::vector<std::filesystem::path> folders;
         for (const auto& item : std::filesystem::directory_iterator(root() / slot, error)) {
-            if (item.is_directory(error) && item.path().filename().string().rfind("kivilcim_", 0) == 0) folders.push_back(item.path());
+            if (item.is_directory(error) && AppPaths::utf8(item.path().filename()).rfind("kivilcim_", 0) == 0) folders.push_back(item.path());
         }
         for (const std::filesystem::path& folder : folders) {
             if (isRunning(processOf(readFields(folder / WRITING_FILE)))) continue;

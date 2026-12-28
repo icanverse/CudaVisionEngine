@@ -34,11 +34,9 @@ std::string defaultExportFolder(const Kdata::ProjectData& project) {
     std::error_code preferredError;
     if (!preferredFolder.empty() && std::filesystem::is_directory(FileDialogs::fromUtf8(preferredFolder), preferredError)) return preferredFolder;
 #ifdef _WIN32
-    if (const char* profile = std::getenv("USERPROFILE")) {
-        const std::filesystem::path pictures = std::filesystem::path(profile) / "Pictures";
-        std::error_code error;
-        if (std::filesystem::is_directory(pictures, error)) return FileDialogs::toUtf8(pictures);
-    }
+    const std::filesystem::path pictures = AppPaths::homeDirectory() / "Pictures";
+    std::error_code error;
+    if (std::filesystem::is_directory(pictures, error)) return FileDialogs::toUtf8(pictures);
 #endif
     return FileDialogs::toUtf8(project.kvlcmDir.empty() ? FileDialogs::fromUtf8(AppPaths::defaultProjectsDirectory())
                                                         : FileDialogs::fromUtf8(project.kvlcmDir));

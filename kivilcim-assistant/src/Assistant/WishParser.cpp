@@ -9,6 +9,7 @@ namespace Kassist {
 namespace {
 
 constexpr float TERM_BONUS = 0.6f;       // terim geçince özelliğin olasılığına eklenir
+constexpr float TWO_COLORS_BONUS = 0.3f; // cümlede iki renk adı: renk değiştirme
 constexpr std::size_t CANDIDATES = 3;
 constexpr const char* AUTOMATIC = "otomatik";
 
@@ -176,6 +177,13 @@ Wish WishParser::understand(const std::string& part) const {
     for (LanguageModel::Score& score : scores) {
         if (std::find(terms.begin(), terms.end(), score.feature) != terms.end()) {
             score.probability += TERM_BONUS / static_cast<float>(terms.size());
+        }
+    }
+    // İki ayrı renk adı ("beyazı mor yap") renk değiştirmeyi güçlendirir; "siyah beyaz" gibi terimler önceliklidir.
+    if (terms.empty() && catalog.paints(words).size() >= 2) {
+        for (LanguageModel::Score& score : scores) {
+            const Feature* feature = catalog.find(score.feature);
+            if (feature != nullptr && feature->action == "renk_degistir") score.probability += TWO_COLORS_BONUS;
         }
     }
     std::stable_sort(scores.begin(), scores.end(), [](const auto& a, const auto& b) { return a.probability > b.probability; });

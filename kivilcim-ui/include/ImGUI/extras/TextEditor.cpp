@@ -2287,6 +2287,7 @@ void TextEditor::ColorizeInternal()
 		auto commentStartLine = endLine;
 		auto commentStartIndex = endIndex;
 		auto withinString = false;
+		auto withinMultiLineString = false;	// Kivilcim
 		auto withinSingleLineComment = false;
 		auto withinPreproc = false;
 		auto firstChar = true;			// there is no other non-whitespace characters in the line before
@@ -2302,6 +2303,8 @@ void TextEditor::ColorizeInternal()
 				withinSingleLineComment = false;
 				withinPreproc = false;
 				firstChar = true;
+				if (!mLanguageDefinition.mMultiLineString.empty())
+					withinString = false;	// Kivilcim: ordinary strings end with the line
 			}
 
 			concatenate = false;
@@ -2310,6 +2313,41 @@ void TextEditor::ColorizeInternal()
 			{
 				auto& g = line[currentIndex];
 				auto c = g.mChar;
+
+				// Kivilcim: multi-line strings, drawn with the MultiLineComment color
+				const auto& quote = mLanguageDefinition.mMultiLineString;
+				if (!quote.empty() && !withinSingleLineComment && !withinString)
+				{
+					int length = 0;
+					if (currentIndex + quote.size() <= line.size() &&
+						std::equal(quote.begin(), quote.end(), line.begin() + currentIndex, [](char a, const Glyph& b) { return (Char)a == b.mChar; }))
+					{
+						withinMultiLineString = !withinMultiLineString;
+						length = (int)quote.size();
+					}
+					else if (withinMultiLineString)
+					{
+						const bool escape = c == '\\' && currentIndex + 1 < (int)line.size() &&
+							(line[currentIndex + 1].mChar == '"' || line[currentIndex + 1].mChar == '\\');
+						length = escape ? 2 : UTF8CharLength(c);
+					}
+					if (length > 0)
+					{
+						for (int k = 0; k < length && currentIndex < (int)line.size(); ++k, ++currentIndex)
+						{
+							line[currentIndex].mComment = false;
+							line[currentIndex].mMultiLineComment = true;
+							line[currentIndex].mPreprocessor = false;
+						}
+						firstChar = false;
+						if (currentIndex >= (int)line.size())
+						{
+							currentIndex = 0;
+							++currentLine;
+						}
+						continue;
+					}
+				}
 
 				if (c != mLanguageDefinition.mPreprocChar && !isspace(c))
 					firstChar = false;

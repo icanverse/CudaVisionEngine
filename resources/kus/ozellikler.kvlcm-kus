@@ -21,6 +21,21 @@ RENK mavi "mavi*" "blue*" "gökyüzü*" "sky" "deniz*" "sea"
 RENK mor "mor" "moru" "morları" "mor tonlar*" "purple*" "violet"
 RENK macenta "macenta*" "pembe*" "pink*" "magenta"
 
+# Renk değiştirmede sözcüğün renk kodu ve bu renk değiştirilirken kullanılan tolerans
+BOYA "#d3262b" 30 "kırmızı*" "red" "reds" "crimson" "scarlet"
+BOYA "#e8791c" 28 "turuncu*" "orange*"
+BOYA "#ecc81e" 30 "sarı*" "yellow*" "altın*" "gold*"
+BOYA "#3da052" 60 "yeşil*" "green*" "çimen*" "grass" "yaprak*" "leaves"
+BOYA "#1fb3b0" 35 "turkuaz*" "aqua" "teal" "cyan" "turquoise"
+BOYA "#22356f" 45 "lacivert*" "navy"
+BOYA "#2f76d2" 50 "mavi*" "blue*" "gökyüzü*" "sky" "deniz*" "sea"
+BOYA "#7a3fb0" 35 "mor" "moru" "mora" "morları" "morlar" "purple*" "violet"
+BOYA "#e0559f" 35 "macenta*" "pembe*" "pink*" "magenta"
+BOYA "#7a4a2b" 25 "kahverengi*" "kahve" "brown*"
+BOYA "#f0f0f0" 35 "beyaz*" "white*"
+BOYA "#808080" 30 "gri" "griye" "griyi" "griler*" "gray*" "grey*"
+BOYA "#1e1e1e" 35 "siyah*" "black*"
+
 OZELLIK pozlama "Pozlama" "Exposure"
   EYLEM olcum
   ARTIR "aydınlat*" "brighten*" "lighten*" "ışık ver*" "gıdım ışık" "biraz ışık" "ışık ekle" "more light" "add some light" "up the light"
@@ -309,6 +324,48 @@ OZELLIK ton_kaydir "Renk tonu" "Hue"
   ORNEK "renk çarkını çevir" "renkleri başka tona kaydır" "hue shift" "shift colors around the wheel"
 SON
 
+OZELLIK renk_degistir "Renk değiştirme" "Replace color"
+  EYLEM renk_degistir
+  ORNEK "kırmızıyı mavi yap" "kırmızı arabayı mavi yap" "sarı elbiseyi yeşile çevir" "mavileri mora çevir"
+  ORNEK "make the red car blue" "change red to blue" "turn the yellow dress green" "replace the green with orange"
+  ORNEK "yeşili sarıya dönüştür" "pembe çiçekleri beyaz yap" "turuncu tişörtü siyah yap" "beyaz duvarı mavi yap"
+  ORNEK "turn the blue door red" "make the pink flowers white" "make the orange shirt black" "change the white wall to blue"
+  ORNEK "arabanın rengini değiştir" "elbisenin rengini değiştir" "bir rengi başka renge çevir" "rengi değiştir"
+  ORNEK "change the color of the car" "change the color of the dress" "replace a color" "swap one color for another"
+  ORNEK "kırmızı yerine mavi olsun" "mor yerine yeşil koy" "red into green" "recolor the jacket"
+  ORNEK "gri kazağı kırmızı yap" "siyah koltuğu kahverengi yap" "lacivert ceketi bordo yap" "yeşil yaprakları turuncuya boya"
+  ORNEK "paint the green leaves orange" "make the gray sweater red" "the brown bag should be black" "blue to purple"
+SON
+
+OZELLIK kabartma "Kabartma" "Emboss"
+  EYLEM ayar kivilcim.efekt/kabartma miktar=2
+  YON 1
+  TERIM "kabart*" "emboss*" "relief"
+  ORNEK "kabartma yap" "kabartma efekti" "görüntüyü kabart" "kabartmalı görünsün"
+  ORNEK "emboss" "emboss effect" "make it look embossed" "relief effect"
+  ORNEK "taşa oyulmuş gibi olsun" "metal levhaya basılmış gibi" "madeni para gibi yap" "rölyef gibi olsun"
+  ORNEK "like carved in stone" "stamped metal look" "like a coin" "raised edges look"
+SON
+
+OZELLIK sanal_isik "Sanal ışık" "Virtual light"
+  EYLEM isik
+  TERIM "sanal ışı*" "virtual light*" "stüdyo ışı*" "studio light*" "neon*" "mum ışı*" "candle*" "ay ışı*" "moonlight" "spot*" "sahne ışı*" "stage light*" "pencere ışı*" "window light*"
+  SECENEK gun_batimi "gün batım*" "günbatım*" "sunset" "golden hour" "akşam güneş*"
+  SECENEK studyo "stüdyo*" "studio" "softbox"
+  SECENEK pencere "pencere*" "window"
+  SECENEK ay_isigi "ay ışı*" "mehtap*" "moon*"
+  SECENEK mum_isigi "mum*" "candle*" "şömine*" "fireplace"
+  SECENEK neon "neon*" "cyberpunk"
+  SECENEK sahne "sahne*" "spot*" "stage" "konser*" "concert"
+  ORNEK "sanal ışık ekle" "stüdyo ışığı ver" "neon ışık ekle" "gün batımı ışığı ekle"
+  ORNEK "add a virtual light" "studio lighting" "add neon lights" "add sunset lighting"
+  ORNEK "mum ışığında gibi olsun" "ay ışığı vursun" "pencereden ışık gelsin" "sahne ışığı koy"
+  ORNEK "candle light look" "moonlight on the scene" "light coming from a window" "put a spotlight on it"
+  ORNEK "soldan ışık vursun" "yandan aydınlat" "sahneyi yeniden ışıklandır" "arkadan ışık gelsin"
+  ORNEK "light it from the left" "relight the scene" "side lighting" "rim light"
+  ORNEK "spot ışığı tut" "konser ışıkları gibi" "cyberpunk ışıklar" "lamba koy"
+SON
+
 OZELLIK kirp "Kırp" "Crop"
   EYLEM arac kirp
   TERIM "kırp*" "crop*"
@@ -375,11 +432,13 @@ KAPSAM_DISI
   ORNEK "eski sevgilimi çıkar" "arkadaki çocuğu yok et" "turistleri kaldır" "yoldaki arabayı sil"
   ORNEK "tabelayı kaldır" "takım elbise giydir" "şapka tak" "gözlük ekle"
   ORNEK "beni gençleştir" "boyumu uzat" "kilo ver" "araba ferrari olsun"
-  ORNEK "arabanın rengini değiştir" "arka plan paris olsun" "kaç yaşındasın" "en sevdiğin renk"
+  ORNEK "arka plan paris olsun" "kaç yaşındasın" "en sevdiğin renk"
   ORNEK "günaydın" "ödevimi yap" "fıkra anlat" "kimi seviyorsun"
   ORNEK "canım sıkıldı" "delete the people in the back" "remove the tourists" "take the car out"
   ORNEK "erase the sign" "put a hat on" "change my clothes" "make her younger"
   ORNEK "make me thinner" "make me taller" "background to a beach" "good morning"
   ORNEK "good night" "how old are you" "do my homework" "what is your name"
   ORNEK "who made you" "sing a song" "remove the watermark"
+  ORNEK "ceketimi montla değiştir" "bana yeni bir kıyafet giydir" "gökyüzüne yıldız ekle" "gökkuşağı koy"
+  ORNEK "swap my jacket for a coat" "give me a new outfit" "add stars to the sky" "put a rainbow in the sky"
 SON

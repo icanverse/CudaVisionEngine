@@ -185,9 +185,9 @@ void scanFile(const fs::path& path, std::vector<FaceInfo>& faces) {
 std::vector<fs::path> fontDirectories() {
     std::vector<fs::path> directories;
 #ifdef _WIN32
-    if (const char* windows = std::getenv("WINDIR")) directories.emplace_back(fs::path(windows) / "Fonts");
+    if (const wchar_t* windows = _wgetenv(L"WINDIR")) directories.emplace_back(fs::path(windows) / "Fonts");
     else directories.emplace_back("C:\\Windows\\Fonts");
-    if (const char* local = std::getenv("LOCALAPPDATA")) directories.emplace_back(fs::path(local) / "Microsoft" / "Windows" / "Fonts");
+    if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) directories.emplace_back(fs::path(local) / "Microsoft" / "Windows" / "Fonts");
 #else
     directories.emplace_back("/usr/share/fonts");
     directories.emplace_back("/usr/local/share/fonts");

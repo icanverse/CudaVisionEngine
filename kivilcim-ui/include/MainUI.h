@@ -21,6 +21,7 @@
 #include "Processing/AdjustmentPipeline.h"
 #include "Processing/DetailPreview.h"
 #include "Processing/LayerStack.h"
+#include "Processing/LayerThumbnails.h"
 #include "Processing/SelectionPipeline.h"
 #include "Processing/PaintPipeline.h"
 #include "Processing/TextPipeline.h"
@@ -174,6 +175,7 @@ private:
 
     // Katmanların GPU içeriği ve yapısal işlemleri; Fiziksel Katman editörü.
     Kui::LayerStack layerStack;
+    Kui::LayerThumbnails layerThumbnails;   // Katmanlar panelindeki küçük resimler
     Kui::SelectionPipeline selectionPipeline;
     Kui::PaintPipeline paintPipeline;
     Kui::TransformPipeline transformPipeline;

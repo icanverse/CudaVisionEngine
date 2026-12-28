@@ -14,6 +14,8 @@ public:
     bool render(Kdata::WorkspaceStateData* state, GLFWwindow* window, float displayWidth, unsigned int logoTextureId = 0);
 
     static float getPanelHeight();
+    // Pencere, barın büyütme düğmesiyle çalışma alanına yayılmış mı.
+    static bool windowMaximized(GLFWwindow* window);
 
     // Barın sıcak alt tonu çizgisiz biçimde içeriğe erir. İçeriğin (tuvalin)
     // üstüne, araç kutularının altına çizilir: top = içeriğin üst kenarı.

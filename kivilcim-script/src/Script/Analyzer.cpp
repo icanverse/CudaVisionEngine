@@ -19,7 +19,7 @@ bool endsWith(const std::string& text, const char* suffix) {
 }
 
 int lastLine(const Statement& statement) {
-    int line = statement.range.line;
+    int line = std::max(statement.range.line, statement.lastLine);
     for (const auto& inner : statement.body) line = std::max(line, lastLine(*inner) + 1);
     for (const auto& inner : statement.elseBody) line = std::max(line, lastLine(*inner) + 1);
     return line;

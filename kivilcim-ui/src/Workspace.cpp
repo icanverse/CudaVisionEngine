@@ -1,6 +1,7 @@
 #include "Workspace.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Platform/UiScale.h"
 #include "Theme/SircaTheme.h"
@@ -38,6 +39,24 @@ namespace {
         const ImVec2 size(Kui::UiScale::toLogical(width), Kui::UiScale::toLogical(height));
         workspaceViewport->Size = size;
         ImGui::SetWindowSize(size, ImGuiCond_Always);
+    }
+
+    // Kare başında ImGui penceresi ile işletim sistemi penceresi aynı boyutta olmalıdır: ImGui'nin kenardan
+    // boyutlaması kare sonunda GLFW'ye yazılır. Yazılmadıysa (pencere isteği almadı) içerik tek başına küçülür;
+    // bu durumda işletim sistemi penceresinin boyutu geçerlidir.
+    void followPlatformSize(const ImGuiWindow* window) {
+        GLFWwindow* handle = window != nullptr && window->ViewportOwned && window->Viewport != nullptr
+            ? static_cast<GLFWwindow*>(window->Viewport->PlatformHandle) : nullptr;
+        if (handle == nullptr || glfwGetWindowAttrib(handle, GLFW_ICONIFIED) != 0) return;
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(handle, &width, &height);
+        if (width <= 0 || height <= 0) return;
+        const ImVec2 size(Kui::UiScale::toLogical(width), Kui::UiScale::toLogical(height));
+        const float tolerance = Kui::UiScale::value() != 1.0f ? 1.01f : 0.5f;   // ImGui boyutu tam sayıya keser
+        if (std::abs(window->Size.x - size.x) > tolerance || std::abs(window->Size.y - size.y) > tolerance) {
+            ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+        }
     }
 
     // Açılış dikdörtgeni ekranın kullanılabilir alanına sığdırılır (büyük ölçekte ekran, mantıksal birimle küçüktür).
@@ -78,7 +97,7 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
     ImGui::SetNextWindowPos(openPosition, ImGuiCond_Appearing);
     ImGui::SetNextWindowSize(openSize, ImGuiCond_Appearing);
 
-    const ImGuiWindowFlags workspaceFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse;
+    ImGuiWindowFlags workspaceFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse;
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -89,6 +108,15 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
     const std::string windowTitle = "Kivilcim Editor - " + state->project.name + "###Workspace_Main";
 
     bool closeWorkspace = false;
+
+    if (const ImGuiWindow* previous = ImGui::FindWindowByName(windowTitle.c_str()); previous != nullptr && previous->WasActive) {
+        followPlatformSize(previous);
+        // Büyütülmüş pencere kenarından boyutlanmaz.
+        if (previous->Viewport != nullptr &&
+            WorkspaceTopPanel::windowMaximized(static_cast<GLFWwindow*>(previous->Viewport->PlatformHandle))) {
+            workspaceFlags |= ImGuiWindowFlags_NoResize;
+        }
+    }
 
     if (ImGui::Begin(windowTitle.c_str(), nullptr, workspaceFlags)) {
         ImGuiViewport* workspaceViewport = ImGui::GetWindowViewport();

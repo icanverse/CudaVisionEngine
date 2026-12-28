@@ -333,6 +333,7 @@ int measureImage(const std::vector<std::string>& arguments) {
 }
 
 int understandWishes(const std::string& modelPath, const std::string& textOrFile) {
+    Krender::loadPlugins();
     const auto milliseconds = [](std::chrono::steady_clock::time_point start) {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     };
@@ -345,6 +346,8 @@ int understandWishes(const std::string& modelPath, const std::string& textOrFile
         std::cerr << error << "\n";
         return 2;
     }
+    catalog.loadPlugins();
+    model.learn(catalog.pluginExamples());
     const double loading = milliseconds(loadStart);
     const Kassist::WishParser parser(catalog, model);
     std::vector<std::string> lines;
@@ -380,6 +383,8 @@ int applyWishes(const std::string& modelPath, const std::string& imagePath, cons
         std::cerr << error << "\n";
         return 2;
     }
+    catalog.loadPlugins();
+    model.learn(catalog.pluginExamples());
     EngineFactory engine(image.width, image.height, 3);
     engine.uploadFrameFloat(image.pixels.data());
     const auto measure = [&] { return Krender::ImageAnalysis::compute(engine.getDeviceData(), image.width, image.height, 3); };

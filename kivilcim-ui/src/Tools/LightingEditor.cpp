@@ -4,6 +4,7 @@
 #include "Theme/SircaWidgets.h"
 
 #include "Layers/ToolboxIconButton.h"
+#include "Lighting/LightingPresets.h"
 #include "Lighting/LightingRenderer.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
@@ -99,6 +100,10 @@ bool LightingEditor::open(Kdata::WorkspaceStateData& state, LayerStack& layerSta
         light.x = 0.3f;
         light.y = 0.28f;
         settings.lights.push_back(light);
+        if (const Klight::LightingPreset* preset = Klight::LightingPresets::find(state.editors.lightingCtx.preset)) {
+            Klight::LightingPresets::apply(*preset, settings);
+        }
+        state.editors.lightingCtx.preset.clear();
 
         editingLayerId = layerStack.addLightLayer(state.layers, depthLayerId, settings);
         LayerAdjustments::selectLayer(state, state.layers.activeLayerIndex);
@@ -115,6 +120,7 @@ void LightingEditor::close(Kdata::WorkspaceStateData& state) {
     editingLayerId = -1;
     draggingHandle = -1;
     state.editors.lightingCtx.editingLayerId = -1;
+    state.editors.lightingCtx.preset.clear();
     state.editors.activeEditor = Kdata::ExclusiveEditor::NONE;
 }
 
@@ -343,6 +349,19 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
             ImGui::PopID();
         }
         ImGui::EndCombo();
+    }
+
+    // ------------------------------------------------ hazır düzenler
+    sectionTitle(tr("Hazır ışıklar"));
+    const float presetWidth = (ImGui::GetContentRegionAvail().x - 6.0f) * 0.5f;
+    int column = 0;
+    for (const Klight::LightingPreset& preset : Klight::LightingPresets::all()) {
+        if (column++ % 2 == 1) ImGui::SameLine(0.0f, 6.0f);
+        if (Kui::DialogFrame::secondaryButton((std::string(tr(preset.name)) + "##" + preset.id).c_str(), ImVec2(presetWidth, 0.0f))) {
+            Klight::LightingPresets::apply(preset, settings);
+            selectedLight = 0;
+            draggingHandle = -1;
+        }
     }
 
     // ------------------------------------------------ ışıklar

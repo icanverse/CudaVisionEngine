@@ -50,21 +50,42 @@ CompletionItem commandItem(const Command& command, Language language) {
     return item;
 }
 
-// Satırın başından imlece kadar metin bir metin değişmezinin ya da yorumun içinde mi?
-bool insideStringOrComment(std::string_view beforeCursor) {
-    bool inString = false;
-    for (std::size_t i = 0; i < beforeCursor.size(); ++i) {
-        const char c = beforeCursor[i];
-        if (inString) {
-            if (c == '\\' && i + 1 < beforeCursor.size()) ++i;
-            else if (c == '"') inString = false;
-        } else if (c == '"') {
-            inString = true;
-        } else if (c == '#') {
-            return true;
-        }
+// Üç tırnaklı metinlerin içi boşluğa çevrilmiş kaynak: satır ve sütunlar aynı kalır, satır satır çalışan kod
+// içlerindeki tırnak, parantez ve '#' işaretlerine takılmaz. insideText: imleç metnin ya da yorumun içinde mi.
+std::string withoutBlockTexts(std::string_view source, int cursorLine, int cursorColumn, bool& insideText) {
+    std::string result(source);
+    std::size_t cursor = 0;
+    for (int i = 0; i < cursorLine && cursor < source.size(); ++i) {
+        const std::size_t next = source.find('\n', cursor);
+        cursor = next == std::string_view::npos ? source.size() : next + 1;
     }
-    return inString;
+    cursor += static_cast<std::size_t>(cursorColumn);
+
+    insideText = false;
+    std::size_t i = 0;
+    while (i < source.size()) {
+        const std::size_t start = i;
+        bool closed = false;
+        if (const Lexer::BlockText block = Lexer::readBlockText(source, i); block.found) {
+            i = block.end;
+            closed = block.closed;
+            for (std::size_t k = start; k < i; ++k) {
+                if (result[k] != '\n') result[k] = ' ';
+            }
+        } else if (source[i] == '"') {
+            for (++i; i < source.size() && source[i] != '\n' && !closed; ++i) {
+                if (source[i] == '\\' && i + 1 < source.size() && (source[i + 1] == '"' || source[i + 1] == '\\')) ++i;
+                else if (source[i] == '"') closed = true;
+            }
+        } else if (source[i] == '#') {
+            i = std::min(source.find('\n', i), source.size());
+        } else {
+            ++i;
+            continue;
+        }
+        if (cursor > start && (cursor < i || (cursor == i && !closed))) insideText = true;
+    }
+    return result;
 }
 
 // İmleçteki '.' öncesindeki zincirin türü: değişken / işlev çağrısı ile başlayıp
@@ -174,10 +195,11 @@ ValueType receiverType(std::string_view source, int line, int dotColumn, const A
 
 CompletionResult Completion::complete(std::string_view source, int line, int byteColumn, Language language, bool force) {
     CompletionResult result;
-    const std::string_view text = lineAt(source, line);
-    const int column = std::clamp(byteColumn, 0, static_cast<int>(text.size()));
-    const std::string_view before = text.substr(0, column);
-    if (insideStringOrComment(before)) return result;
+    const int column = std::clamp(byteColumn, 0, static_cast<int>(lineAt(source, line).size()));
+    bool insideText = false;
+    const std::string plain = withoutBlockTexts(source, line, column, insideText);
+    if (insideText) return result;
+    const std::string_view text = lineAt(plain, line);
 
     int start = column;
     while (start > 0 && Lexer::isIdentifierPart(static_cast<unsigned char>(text[start - 1]))) --start;
@@ -204,7 +226,7 @@ CompletionResult Completion::complete(std::string_view source, int line, int byt
     const Analysis analysis = Analyzer::analyze(source, language);
     if (result.memberContext) {
         const Command* last = nullptr;
-        const ValueType target = receiverType(source, line, probe, analysis, &last);
+        const ValueType target = receiverType(plain, line, probe, analysis, &last);
         const bool inIlluminateChain = last != nullptr && (last->id == CommandId::ILLUMINATE || last->id == CommandId::AMBIENT ||
                                                            last->id == CommandId::SHADOW_STRENGTH);
         std::set<std::string> names;
@@ -341,10 +363,11 @@ CompletionResult Completion::complete(std::string_view source, int line, int byt
 
 SignatureHelp Completion::signature(std::string_view source, int line, int byteColumn, Language language) {
     SignatureHelp help;
-    const std::string_view text = lineAt(source, line);
-    const int column = std::clamp(byteColumn, 0, static_cast<int>(text.size()));
-    const std::string_view before = text.substr(0, column);
-    if (insideStringOrComment(before)) return help;
+    const int column = std::clamp(byteColumn, 0, static_cast<int>(lineAt(source, line).size()));
+    bool insideText = false;
+    const std::string plain = withoutBlockTexts(source, line, column, insideText);
+    if (insideText) return help;
+    const std::string_view text = lineAt(plain, line);
 
     // İmleçten geriye: kapanmamış '(' ve virgül sayısı (metinler atlanır).
     int depth = 0;
@@ -367,7 +390,7 @@ SignatureHelp Completion::signature(std::string_view source, int line, int byteC
                 const Command* command = nullptr;
                 if (dot >= 0 && text[dot] == '.') {
                     const Analysis analysis = Analyzer::analyze(source, language);
-                    command = CommandRegistry::findMethod(name, receiverType(source, line, dot, analysis, nullptr));
+                    command = CommandRegistry::findMethod(name, receiverType(plain, line, dot, analysis, nullptr));
                     if (command == nullptr) command = CommandRegistry::findMethod(name, ValueType::ANY);
                 } else {
                     command = CommandRegistry::findFunction(name);

@@ -39,6 +39,7 @@ namespace Kdata {
     // Sanal ışık editörü: düzenlenen ışık katmanı (-1 = yeni katman)
     struct LightingContext {
         int editingLayerId = -1;
+        std::string preset;          // yeni ışık katmanının hazır ayarı (Klight::LightingPresets); boş: tek nokta ışık
     };
 
     // Dışa aktarma (Dosya › Dışa aktar...). Klasör / ad boşsa pencere açılışta doldurur.

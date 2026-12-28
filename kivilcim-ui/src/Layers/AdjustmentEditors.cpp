@@ -2,6 +2,7 @@
 #include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
+#include "Layers/ToolboxIconButton.h"
 #include "Render/ColorRanges.h"
 #include "Import/PhotoInfo.h"
 #include "Render/LensLibrary.h"
@@ -541,7 +542,7 @@ void lutRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment
     }
 }
 
-void colorRow(Kdata::LayerAdjustment& adjustment, const Krender::ParameterDefinition& parameter) {
+void colorRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment, const Krender::ParameterDefinition& parameter) {
     const std::string* stored = adjustment.text(parameter.key);
     const std::string& text = stored != nullptr && !stored->empty() ? *stored : parameter.neutralText;
     unsigned value = 0;
@@ -553,13 +554,24 @@ void colorRow(Kdata::LayerAdjustment& adjustment, const Krender::ParameterDefini
     ImGui::TextUnformatted(parameter.displayName().c_str());
     ImGui::PopStyleColor();
     ImGui::SameLine(SircaWidgets::LABEL_COLUMN);
-    ImGui::SetNextItemWidth(-FLT_MIN);
+    const float pickSide = ImGui::GetFrameHeight();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - pickSide - 6.0f);
     if (ImGui::ColorEdit3(("##Adj_" + parameter.key).c_str(), color, ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_NoOptions)) {
         const auto byte = [](float channel) { return static_cast<int>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f)); };
         char buffer[8];
         std::snprintf(buffer, sizeof(buffer), "#%02x%02x%02x", byte(color[0]), byte(color[1]), byte(color[2]));
         adjustment.setText(parameter.key, buffer);
     }
+    ImGui::SameLine(0.0f, 6.0f);
+    Kdata::ColorToolData& tools = state.colorTools;
+    const bool picking = tools.pickKey == parameter.key && tools.pickAdjustmentId == adjustment.id;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f, 3.0f));
+    if (ToolboxUI::toolButton(("Damlalik##" + parameter.key).c_str(), Icon::Color, pickSide - 6.0f, picking,
+                              tr("Görüntüden seç: düğmeye, sonra görüntüdeki renge tıkla"))) {
+        tools.pickKey = picking ? "" : parameter.key;
+        tools.pickAdjustmentId = adjustment.id;
+    }
+    ImGui::PopStyleVar();
 }
 
 // ------------------------------------------------------------------ lens profili
@@ -772,7 +784,7 @@ void AdjustmentEditors::parameters(Kdata::WorkspaceStateData& state, Kdata::Laye
         if (parameter.group >= 0 && parameter.group != editor.tab) continue;
         switch (parameter.type) {
             case Krender::ParameterType::NUMBER: numberSlider(adjustment, parameter, parameter.displayName().c_str()); break;
-            case Krender::ParameterType::COLOR:  colorRow(adjustment, parameter); break;
+            case Krender::ParameterType::COLOR:  colorRow(state, adjustment, parameter); break;
             case Krender::ParameterType::LUT:    lutRow(state, adjustment, parameter); break;
             case Krender::ParameterType::CURVE:
                 ImGui::PushID(parameter.key.c_str());

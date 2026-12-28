@@ -159,6 +159,7 @@ public:
 		Identifiers mIdentifiers;
 		Identifiers mPreprocIdentifiers;
 		std::string mCommentStart, mCommentEnd, mSingleLineComment;
+		std::string mMultiLineString;	// Kivilcim: opens and closes a multi-line string (empty: none)
 		char mPreprocChar;
 		bool mAutoIndentation;
 

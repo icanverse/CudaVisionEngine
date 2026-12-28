@@ -1,5 +1,6 @@
 #include "Script/Lexer.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace Kscript {
@@ -10,6 +11,53 @@ bool Lexer::isIdentifierStart(unsigned char c) {
 
 bool Lexer::isIdentifierPart(unsigned char c) {
     return isIdentifierStart(c) || (c >= '0' && c <= '9');
+}
+
+Lexer::BlockText Lexer::readBlockText(std::string_view source, std::size_t begin) {
+    BlockText block;
+    if (source.substr(begin, BLOCK_QUOTE.size()) != BLOCK_QUOTE) return block;
+    block.found = true;
+    std::size_t i = begin + BLOCK_QUOTE.size();
+    std::string raw;
+    while (i < source.size()) {
+        if (source.substr(i, BLOCK_QUOTE.size()) == BLOCK_QUOTE) {
+            block.closed = true;
+            i += BLOCK_QUOTE.size();
+            break;
+        }
+        if (source[i] == '\\' && i + 1 < source.size() && (source[i + 1] == '"' || source[i + 1] == '\\')) ++i;
+        if (source[i] != '\r') raw += source[i];
+        ++i;
+    }
+    block.end = i;
+
+    // Açılıştan hemen sonraki satır sonu metne girmez.
+    if (!raw.empty() && raw.front() == '\n') raw.erase(0, 1);
+    else if (raw.find('\n') == std::string::npos) {
+        block.text = std::move(raw);
+        return block;
+    }
+
+    // Kapanış kendi satırındaysa önceki satır sonu ve kapanışın girintisi kadar boşluk da girmez.
+    const std::size_t lastBreak = raw.rfind('\n');
+    const std::size_t tailStart = lastBreak == std::string::npos ? 0 : lastBreak + 1;
+    const std::string margin = raw.substr(tailStart);
+    if (!block.closed || margin.find_first_not_of(" \t") != std::string::npos) {
+        block.text = std::move(raw);
+        return block;
+    }
+    raw.resize(lastBreak == std::string::npos ? 0 : lastBreak);
+    std::size_t start = 0;
+    while (start <= raw.size()) {
+        std::size_t next = raw.find('\n', start);
+        if (next == std::string::npos) next = raw.size();
+        std::size_t skip = 0;
+        while (skip < margin.size() && start + skip < next && raw[start + skip] == margin[skip]) ++skip;
+        block.text.append(raw, start + skip, next - start - skip);
+        if (next < raw.size()) block.text += '\n';
+        start = next + 1;
+    }
+    return block;
 }
 
 std::vector<Token> Lexer::tokenize(std::string_view source) {
@@ -46,6 +94,19 @@ std::vector<Token> Lexer::tokenize(std::string_view source) {
             while (end < source.size() && source[end] != '\n') ++end;
             push(TokenType::COMMENT, i, end);
             i = end;
+            continue;
+        }
+        if (const BlockText block = readBlockText(source, i); block.found) {
+            const std::size_t firstBreak = std::min(source.find('\n', i), block.end);
+            Token& token = push(TokenType::STRING, i, firstBreak);   // konum: metnin ilk satırı
+            token.text = block.text;
+            token.unterminated = !block.closed;
+            token.block = true;
+            for (; i < block.end; ++i) {
+                if (source[i] != '\n') continue;
+                ++line;
+                lineStart = i + 1;
+            }
             continue;
         }
         if (c == '"') {

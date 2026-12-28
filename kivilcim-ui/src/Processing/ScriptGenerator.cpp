@@ -91,13 +91,18 @@ const char* formatName(Kdata::ExportFormat format, int bitDepth) {
     }
 }
 
+// Çok satırlı metin üç tırnakla yazılır; kapanış girintisiz kendi satırındadır, böylece metin aynen geri okunur.
 std::string quoteText(const std::string& text) {
-    std::string out = "\"";
-    for (char c : text) {
-        if (c == '"') out += "\\\"";
-        else out += c;
+    const bool block = text.find('\n') != std::string::npos;
+    std::string out = block ? "\"\"\"\n" : "\"";
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char next = i + 1 < text.size() ? text[i + 1] : (block ? '\n' : '"');
+        // Ters bölü yalnızca kaçış sanılacağı yerde ikilenir ("C:\new" olduğu gibi kalır).
+        if (text[i] == '\\' && (next == '\\' || next == '"')) out += '\\';
+        if (text[i] == '"' && (!block || next == '"')) out += '\\';
+        out += text[i];
     }
-    return out + "\"";
+    return out + (block ? "\n\"\"\"" : "\"");
 }
 
 std::string name(CommandId id, Language language) {

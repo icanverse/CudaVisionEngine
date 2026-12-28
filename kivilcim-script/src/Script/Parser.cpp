@@ -140,6 +140,7 @@ private:
     }
 
     std::unique_ptr<Statement> endStatement(std::unique_ptr<Statement> statement) {
+        statement->lastLine = peek().range.line;
         const TokenType next = peek().type;
         if (next != TokenType::SEPARATOR && next != TokenType::END && next != TokenType::RIGHT_BRACE) {
             error(peek().range, "Deyim burada bitmeli; satır sonu veya ';' bekleniyor.");
@@ -474,7 +475,7 @@ private:
                 return expression;
 
             case TokenType::STRING:
-                if (token.unterminated) error(token.range, "Metin kapanmamış: '\"' eksik.");
+                if (token.unterminated) error(token.range, token.block ? "Metin kapanmamış: '\"\"\"' eksik." : "Metin kapanmamış: '\"' eksik.");
                 expression->kind = Expression::Kind::STRING;
                 expression->text = token.text;
                 advance();

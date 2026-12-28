@@ -523,7 +523,7 @@ void RightPanel::renderDropZone() {
         ToolboxUI::drawIcon(drawList, Icon::Image_File, ImVec2(centerX - 16.0f, zoneMin.y + 26.0f),
                             ImVec2(centerX + 16.0f, zoneMin.y + 58.0f), color);
         centeredText(zoneMin.y + 76.0f, col(pal().accent), tr("Görsel hazırlanıyor..."));
-        const std::string fileName = std::filesystem::path(pendingImagePath).filename().string();
+        const std::string fileName = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(pendingImagePath).filename());
         centeredText(zoneMin.y + 96.0f, col(pal().textMuted), fileName.c_str());
     } else {
         ToolboxUI::drawIcon(drawList, Icon::Upload, ImVec2(centerX - 16.0f, zoneMin.y + 22.0f),

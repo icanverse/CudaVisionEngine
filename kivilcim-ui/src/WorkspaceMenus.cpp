@@ -36,10 +36,11 @@ const std::vector<FilterGroup>& filterGroups() {
     namespace Ids = Krender::AdjustmentIds;
     static const std::vector<FilterGroup> groups = {
         {"Işık", {Ids::BRIGHTNESS_CONTRAST, Ids::EXPOSURE_GAMMA, Ids::SHADOWS_HIGHLIGHTS, Ids::LEVELS, Ids::CURVES}},
-        {"Renk", {Ids::COLOR_BALANCE, Ids::HUE_SATURATION, Ids::HUE_CURVES, Ids::COLOR_RANGES, Ids::LUT}},
+        {"Renk", {Ids::COLOR_BALANCE, Ids::HUE_SATURATION, Ids::HUE_CURVES, Ids::COLOR_RANGES,
+                  "kivilcim.renk/renk_degistir", Ids::LUT}},
         {"Netlik ve gürültü", {Ids::BLUR_SHARPEN, Ids::DENOISE}},
         {"Lens ve geometri", {Ids::PERSPECTIVE, Ids::DISTORTION, Ids::LENS_PROFILE}},
-        {"Film", {"kivilcim.film/film_greni", "kivilcim.film/vinyet"}},
+        {"Film ve efekt", {"kivilcim.film/film_greni", "kivilcim.film/vinyet", "kivilcim.efekt/kabartma"}},
     };
     return groups;
 }
@@ -201,7 +202,7 @@ void view(Kdata::WorkspaceStateData& state) {
         ImGui::MenuItem(tr("Sağ Araç Paneli"), nullptr, &toolbars.rightPanel);
         ImGui::MenuItem(tr("Özellikler"), nullptr, &toolbars.properties);
         ImGui::MenuItem(tr("Katmanlar"), nullptr, &toolbars.layers);
-        ImGui::MenuItem(tr("Kuş yardımcı"), nullptr, &toolbars.assistant);
+        ImGui::MenuItem(tr("Sırça yardımcı"), nullptr, &toolbars.assistant);
         ImGui::Separator();
         if (ImGui::MenuItem(tr("Tümünü göster"), nullptr, false, !toolbars.allVisible())) toolbars.showAll();
         ImGui::EndMenu();
@@ -227,6 +228,7 @@ void layer(Kdata::WorkspaceStateData& state) {
         // Sanal ışık fiziksel katmanın derinliğini kullanır (editör yoksa bilgi verir).
         if (ImGui::MenuItem(tr("Sanal ışık"))) {
             state.editors.lightingCtx.editingLayerId = -1;
+            state.editors.lightingCtx.preset.clear();   // kuştan kalan istek menüden açılışa karışmasın
             state.editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
         }
         ImGui::SetItemTooltip(tr("Fiziksel katmanın derinliğiyle sahneyi yeniden aydınlatır (yeni Işık katmanı)."));
@@ -321,7 +323,7 @@ void filters(Kdata::WorkspaceStateData& state) {
 }
 
 void tools(Kdata::WorkspaceStateData& state) {
-    if (ImGui::MenuItem(tr("Kuşa sor..."))) state.assistant.openRequested = true;
+    if (ImGui::MenuItem(tr("Sırça'ya Sor..."))) state.assistant.openRequested = true;
     ImGui::SetItemTooltip(tr("Ne istediğini yaz, uygulasın: \"biraz aydınlat, renkleri canlandır\"."));
     ImGui::Separator();
     // Betik düzenleyici: çalışma alanındaki düzenlemeler betiğe çevrilir; klasöre toplu uygulanır.

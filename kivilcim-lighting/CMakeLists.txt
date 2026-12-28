@@ -36,3 +36,7 @@ target_link_libraries(kivilcim-lighting
         kivilcim-core
         CUDA::cudart
 )
+
+if(MSVC)
+    target_compile_options(kivilcim-lighting PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+endif()

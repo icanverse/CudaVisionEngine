@@ -1,13 +1,21 @@
 #include "Assistant/FeatureCatalog.h"
 
+#include "Plugin/ContentRegistry.h"
+
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 
 namespace Kassist {
 
 namespace {
+
+constexpr std::size_t MINIMUM_PLUGIN_EXAMPLES = 8;      // özellik başına; azı iyi ayrılmaz
+constexpr std::size_t MAXIMUM_PLUGIN_EXAMPLES = 100;
+constexpr std::size_t MAXIMUM_PLUGIN_FEATURES = 16;     // dosya başına
 
 // Satırın sözcükleri; tırnak içi tek parçadır.
 std::vector<std::string> fields(const std::string& line) {
@@ -55,10 +63,43 @@ bool WordPatterns::matches(const std::vector<std::string>& words) const {
     return false;
 }
 
+std::string Feature::option(const std::vector<std::string>& words) const {
+    for (const auto& [name, patterns] : options) {
+        if (patterns.matches(words)) return name;
+    }
+    return "";
+}
+
 bool FeatureCatalog::load(const std::filesystem::path& file, std::string& error) {
     list.clear();
+    examples.clear();
+    paintWords.clear();
     shared.clear();
     colors.clear();
+    if (read(file, "", error)) return true;
+    list.clear();
+    return false;
+}
+
+bool FeatureCatalog::loadPlugin(const std::filesystem::path& file, const std::string& pluginId, std::string& error) {
+    const std::size_t features = list.size();
+    const std::size_t sentences = examples.size();
+    if (read(file, pluginId, error)) return true;
+    list.resize(features);
+    examples.resize(sentences);
+    return false;
+}
+
+void FeatureCatalog::loadPlugins() {
+    for (const Kplugin::ContentItem& item : Kplugin::ContentRegistry::ofKind(Kplugin::ContentKinds::ASSISTANT)) {
+        std::string error;
+        if (!loadPlugin(item.file, item.pluginId, error)) std::cerr << "[Kus] " << item.id << ": " << error << "\n";
+    }
+}
+
+bool FeatureCatalog::read(const std::filesystem::path& file, const std::string& pluginId, std::string& error) {
+    const bool plugin = !pluginId.empty();
+    const std::size_t before = list.size();
     std::ifstream stream(file);
     if (!stream) {
         error = "özellik kataloğu açılamadı";
@@ -66,11 +107,11 @@ bool FeatureCatalog::load(const std::filesystem::path& file, std::string& error)
     }
     std::string line;
     int number = 0;
+    std::size_t sentences = 0;
     bool header = false;
     enum class Block { NONE, FEATURE, OUT_OF_SCOPE } block = Block::NONE;
     const auto fail = [&](const std::string& message) {
         error = "özellik kataloğu, satır " + std::to_string(number) + ": " + message;
-        list.clear();
         return false;
     };
     while (std::getline(stream, line)) {
@@ -83,14 +124,20 @@ bool FeatureCatalog::load(const std::filesystem::path& file, std::string& error)
             if (words.size() != 2 || key != "KVLCM_KUS" || words[1] != "1") return fail("KVLCM_KUS 1 bekleniyordu");
             header = true;
         } else if (block == Block::NONE) {
-            if (key == "SOZCUK" && words.size() > 2) addPatterns(words, 2, shared[words[1]]);
+            if (plugin && key != "OZELLIK") return fail("eklentide yalnızca OZELLIK blokları olur: '" + key + "'");
+            if (key == "BOYA" && words.size() > 3) {
+                paintWords.emplace_back(Paint{words[1], static_cast<float>(std::atof(words[2].c_str()))}, WordPatterns{});
+                addPatterns(words, 3, paintWords.back().second);
+            } else if (key == "SOZCUK" && words.size() > 2) addPatterns(words, 2, shared[words[1]]);
             else if (key == "RENK" && words.size() > 2) {
                 colors.emplace_back(words[1], WordPatterns{});
                 addPatterns(words, 2, colors.back().second);
             } else if (key == "OZELLIK" && words.size() == 4) {
-                if (find(words[1]) != nullptr) return fail("özellik iki kez: " + words[1]);
+                const std::string id = plugin ? pluginId + "/" + words[1] : words[1];
+                if (find(id) != nullptr) return fail("özellik iki kez: " + words[1]);
+                if (plugin && list.size() - before >= MAXIMUM_PLUGIN_FEATURES) return fail("çok fazla özellik");
                 Feature feature;
-                feature.id = words[1];
+                feature.id = id;
                 feature.nameTr = words[2];
                 feature.nameEn = words[3];
                 list.push_back(std::move(feature));
@@ -99,14 +146,27 @@ bool FeatureCatalog::load(const std::filesystem::path& file, std::string& error)
             else return fail("beklenmeyen satır '" + key + "'");
         } else if (key == "SON") {
             if (block == Block::FEATURE && list.back().action.empty()) return fail("EYLEM eksik: " + list.back().id);
+            if (plugin && sentences < MINIMUM_PLUGIN_EXAMPLES) {
+                return fail("en az " + std::to_string(MINIMUM_PLUGIN_EXAMPLES) + " örnek gerekir: " + list.back().id);
+            }
+            sentences = 0;
             block = Block::NONE;
         } else if (key == "ORNEK") {
-            // örnekler model dosyasındadır (tools/kus_model_uret.py)
+            // Kendi örneklerimiz model dosyasındadır (tools/kus_model_uret.py), eklentininkiler burada toplanır.
+            for (std::size_t i = 1; plugin && i < words.size(); ++i) {
+                if (++sentences > MAXIMUM_PLUGIN_EXAMPLES) return fail("çok fazla örnek: " + list.back().id);
+                examples.emplace_back(list.back().id, lower(words[i]));
+            }
         } else if (block == Block::FEATURE) {
             Feature& feature = list.back();
             if (key == "EYLEM" && words.size() > 1) {
                 feature.action = words[1];
-                for (std::size_t i = 2; i < words.size(); ++i) feature.action += " " + words[i];
+                if (plugin && ((words[1] != "ayar" && words[1] != "onayar") || words.size() < 3)) return fail("EYLEM ayar ya da onayar olmalı");
+                for (std::size_t i = 2; i < words.size(); ++i) {
+                    // Eklentinin kendi ayarı kısa adıyla yazılabilir: "parlama" → "com.ornek.film/parlama"
+                    const bool local = plugin && i == 2 && words[i].find_first_of("./") == std::string::npos;
+                    feature.action += " " + (local ? pluginId + "/" + words[i] : words[i]);
+                }
             } else if (key == "YON" && words.size() == 2) feature.fixedDirection = words[1].starts_with("-") ? -1 : 1;
             else if (key == "DUZELT") feature.corrective = true;
             else if (key == "ARTIR") addPatterns(words, 1, feature.increase);
@@ -114,12 +174,16 @@ bool FeatureCatalog::load(const std::filesystem::path& file, std::string& error)
             else if (key == "COK") addPatterns(words, 1, feature.plentiful);
             else if (key == "AZ") addPatterns(words, 1, feature.scarce);
             else if (key == "TERIM") addPatterns(words, 1, feature.terms);
+            else if (key == "SECENEK" && words.size() > 2) {
+                feature.options.emplace_back(words[1], WordPatterns{});
+                addPatterns(words, 2, feature.options.back().second);
+            }
             else return fail("beklenmeyen satır '" + key + "'");
         } else {
             return fail("beklenmeyen satır '" + key + "'");
         }
     }
-    if (!header || list.empty()) return fail("boş katalog");
+    if (!header || list.size() == before) return fail("boş katalog");
     if (block != Block::NONE) return fail("SON eksik");
     return true;
 }
@@ -141,6 +205,18 @@ std::string FeatureCatalog::color(const std::vector<std::string>& words) const {
         if (patterns.matches(words)) return name;
     }
     return "";
+}
+
+std::vector<FeatureCatalog::Paint> FeatureCatalog::paints(const std::vector<std::string>& words) const {
+    std::vector<Paint> result;
+    for (const std::string& word : words) {
+        for (const auto& [paint, patterns] : paintWords) {
+            if (!patterns.matches({word})) continue;
+            if (result.empty() || result.back().code != paint.code) result.push_back(paint);
+            break;
+        }
+    }
+    return result;
 }
 
 std::string FeatureCatalog::lower(std::string_view text) {

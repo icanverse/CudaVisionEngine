@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kassist {
@@ -27,6 +28,10 @@ namespace Kassist {
 
         bool load(const std::filesystem::path& file, std::string& error);
         [[nodiscard]] bool loaded() const;
+
+        // Eklentilerin özellikleri (özellik, küçük harfli örnek cümle). Yalnızca yeni özelliklerin ağırlıkları
+        // eğitilir, hazır olanlarınki değişmez. load'dan sonra, sınıflandırmadan önce bir kez çağrılır.
+        void learn(const std::vector<std::pair<std::string, std::string>>& examples);
 
         // Metin küçük harfli olmalıdır (FeatureCatalog::lower). Birim uzunlukta vektör.
         [[nodiscard]] std::vector<float> embed(std::string_view lowerText) const;

@@ -63,7 +63,7 @@ std::vector<int> masksInUse(const Kdata::LayerData& layers) {
 void removeStaleFiles(const std::filesystem::path& folder, const std::set<std::string>& keep) {
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
-        const std::string name = entry.path().filename().string();
+        const std::string name = FileDialogs::toUtf8(entry.path().filename());
         const bool isContent = name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0 ||
                                name.rfind("maske_", 0) == 0;
         if (isContent && keep.find(name) == keep.end()) {
@@ -214,7 +214,7 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
     std::error_code error;
     std::filesystem::create_directories(folder, error);
     if (error) {
-        std::cerr << "[ProjectStore] Proje klasoru olusturulamadi: " << folder.string() << "\n";
+        std::cerr << "[ProjectStore] Proje klasoru olusturulamadi: " << FileDialogs::toUtf8(folder) << "\n";
         return false;
     }
 
@@ -229,7 +229,7 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
             if (found != snapshot.pixels.end() &&
                 TextureUtility::savePixelsPng(FileDialogs::toUtf8(path), found->second.rgba.data(), found->second.width,
                                               found->second.height, 4)) {
-                keep.insert(path.filename().string());
+                keep.insert(FileDialogs::toUtf8(path.filename()));
             } else {
                 success = false;
             }
@@ -239,7 +239,7 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
             std::ofstream stream(path, std::ios::binary | std::ios::trunc);
             if (found != snapshot.depth.end() && stream) {
                 stream.write(found->second.data(), static_cast<std::streamsize>(found->second.size()));
-                if (stream) keep.insert(path.filename().string());
+                if (stream) keep.insert(FileDialogs::toUtf8(path.filename()));
                 else success = false;
             } else {
                 success = false;
@@ -253,14 +253,14 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
         if (found != snapshot.masks.end() &&
             TextureUtility::savePixelsPng(FileDialogs::toUtf8(path), found->second.rgba.data(), found->second.width,
                                           found->second.height, 1)) {
-            keep.insert(path.filename().string());
+            keep.insert(FileDialogs::toUtf8(path.filename()));
         } else {
             success = false;
         }
     }
 
     removeStaleFiles(folder, keep);
-    std::cout << "[ProjectStore] " << (success ? "Kaydedildi: " : "Kayit eksik: ") << folder.string() << "\n";
+    std::cout << "[ProjectStore] " << (success ? "Kaydedildi: " : "Kayit eksik: ") << FileDialogs::toUtf8(folder) << "\n";
     return success;
 }
 
@@ -280,7 +280,7 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
     Kdata::ProjectData savedProject(0, "");
     if (!Kivilcim::KvlcmSerializer::loadProject(FileDialogs::toUtf8(projectPath), savedProject, out.layers,
                                                 &out.legacyAdjustments, &out.crop)) {
-        std::cerr << "[ProjectStore] Proje dosyasi okunamadi: " << projectPath.string() << "\n";
+        std::cerr << "[ProjectStore] Proje dosyasi okunamadi: " << FileDialogs::toUtf8(projectPath) << "\n";
         return false;
     }
 
@@ -528,7 +528,7 @@ bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::Pag
     std::set<std::string> listed;
     for (const Kdata::PageData& page : pages.pages) listed.insert("sayfa_" + std::to_string(page.id));
     for (const auto& entry : std::filesystem::directory_iterator(root, error)) {
-        const std::string name = entry.path().filename().string();
+        const std::string name = FileDialogs::toUtf8(entry.path().filename());
         if (entry.is_directory(error) && name.rfind("sayfa_", 0) == 0 && listed.find(name) == listed.end()) {
             std::filesystem::remove_all(entry.path(), error);
         }

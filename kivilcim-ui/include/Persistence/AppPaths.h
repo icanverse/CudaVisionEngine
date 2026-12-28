@@ -18,7 +18,8 @@ namespace Kui {
 
             fs::path base;
 #ifdef _WIN32
-            if (const char* appData = std::getenv("APPDATA")) {
+            // _wgetenv: kullanıcı klasöründeki harf Windows'un kod sayfasında olmayabilir.
+            if (const wchar_t* appData = _wgetenv(L"APPDATA"); appData != nullptr && *appData != L'\0') {
                 base = fs::path(appData) / "Sirca";
             }
 #else
@@ -93,10 +94,9 @@ namespace Kui {
             return std::filesystem::path(std::u8string(utf8Text.begin(), utf8Text.end()));
         }
 
-    private:
         static std::filesystem::path homeDirectory() {
 #ifdef _WIN32
-            if (const char* profile = std::getenv("USERPROFILE")) {
+            if (const wchar_t* profile = _wgetenv(L"USERPROFILE"); profile != nullptr && *profile != L'\0') {
                 return std::filesystem::path(profile);
             }
 #else

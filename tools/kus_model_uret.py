@@ -21,7 +21,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "resources" / "kus" / "ozellikler.kvlcm-kus"
 MAGIC = b"KVLCMKUS"
-VERSION = 1
+VERSION = 2
 LETTERS = set("abcdefghijklmnopqrstuvwxyzçğıöşüâîû0123456789\u2581")
 MAX_TOKENS = 96
 LAYERS, HEADS, WIDTH = 12, 12, 384
@@ -185,6 +185,9 @@ def main():
     out.append(struct.pack("<I", len(names)))
     for i, name in enumerate(names):
         out.append(text(name) + floats(head[i]) + floats([bias[i]]))
+    # Örneklerin vektörleri: eklentilerin sözleri programda bunlara karşı öğrenilir (LanguageModel::learn).
+    out.append(struct.pack("<I", len(examples)) + quantized(features))
+    out.append(np.array([names.index(name) for name, _ in examples], "<u4").tobytes())
     out.append(MAGIC)
     data = b"".join(out)
     Path(sys.argv[2]).write_bytes(data)

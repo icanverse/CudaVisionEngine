@@ -14,7 +14,7 @@ namespace Kassist {
 namespace {
 
 constexpr std::string_view MAGIC = "KVLCMKUS";
-constexpr std::uint32_t VERSION = 1;
+constexpr std::uint32_t VERSION = 2;
 constexpr std::uint32_t BEGIN = 0, END = 2, UNKNOWN = 3;     // özel parçalar
 constexpr std::string_view SPACE = "\xE2\x96\x81";           // U+2581: sözcük başı
 constexpr float ACTIVATION_LIMIT = 2047.0f;                  // girdi 12 bit: int32 toplam taşmaz
@@ -195,6 +195,9 @@ struct LanguageModel::Network {
         float bias = 0.0f;
     };
 
+    Matrix examples;                              // eğitim cümlelerinin vektörleri (learn için)
+    std::vector<std::uint32_t> exampleLabels;     // labels sırası
+
     std::uint32_t width = 0;
     std::uint32_t heads = 0;
     std::uint32_t maximumTokens = 0;
@@ -317,6 +320,13 @@ bool LanguageModel::load(const std::filesystem::path& file, std::string& error) 
         reader.raw(&label.bias, sizeof(float));
         n.labels.push_back(std::move(label));
     }
+    const std::uint32_t exampleCount = reader.integer();
+    if (exampleCount > 100'000) reader.failed = true;
+    n.examples = reader.matrix(exampleCount, n.width);
+    for (std::uint32_t i = 0; i < exampleCount && !reader.failed; ++i) {
+        n.exampleLabels.push_back(reader.integer());
+        if (n.exampleLabels.back() >= labelCount) reader.failed = true;
+    }
     if (reader.failed || n.labels.empty()) {
         error = "model dosyası bozuk";
         return false;
@@ -403,6 +413,97 @@ std::vector<float> LanguageModel::embed(std::string_view lowerText) const {
     length = std::sqrt(std::max(length, 1e-20f));
     for (float& value : result) value /= length;
     return result;
+}
+
+void LanguageModel::learn(const std::vector<std::pair<std::string, std::string>>& examples) {
+    if (network == nullptr || examples.empty() || network->exampleLabels.empty()) return;
+    Network& n = *network;
+    const std::size_t width = n.width;
+    const std::size_t known = n.labels.size();
+    std::vector<std::string> names;
+    std::vector<std::size_t> labels(n.exampleLabels.begin(), n.exampleLabels.end());
+    std::vector<float> x(labels.size() * width);
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        for (std::size_t k = 0; k < width; ++k) x[i * width + k] = static_cast<float>(n.examples.data[i * width + k]) * n.examples.scale[i];
+    }
+    // Ölçekleme tools/kus_model_uret.py ile aynı: hazır örneklerin ortalaması ve yayılımı.
+    std::vector<double> mean(width, 0.0), deviation(width, 0.0);
+    for (std::size_t i = 0; i < x.size(); ++i) mean[i % width] += x[i];
+    for (double& value : mean) value /= static_cast<double>(labels.size());
+    for (std::size_t i = 0; i < x.size(); ++i) deviation[i % width] += (x[i] - mean[i % width]) * (x[i] - mean[i % width]);
+    for (double& value : deviation) value = std::sqrt(value / static_cast<double>(labels.size())) + 1e-6;
+
+    for (const auto& [name, text] : examples) {
+        auto found = std::find(names.begin(), names.end(), name);
+        if (found == names.end()) found = names.insert(names.end(), name);
+        labels.push_back(known + static_cast<std::size_t>(found - names.begin()));
+        const std::vector<float> vector = embed(text);
+        x.insert(x.end(), vector.begin(), vector.end());
+    }
+    const std::size_t count = labels.size();
+    const std::size_t added = names.size();
+
+    // Sınıf ağırlıklı lojistik bağlanım (Adam); hazır sınıfların puanı sabittir, yalnızca üstel toplamları gerekir.
+    std::vector<double> share(count), base(count, 0.0), top(count);
+    std::vector<std::size_t> size(known + added, 0);
+    for (const std::size_t label : labels) ++size[label];
+    double total = 0.0;
+    for (std::size_t i = 0; i < count; ++i) total += share[i] = 1.0 / static_cast<double>(size[labels[i]]);
+    for (std::size_t i = 0; i < count; ++i) {
+        share[i] /= total;
+        std::vector<double> scores;
+        for (std::size_t c = 0; c < known; ++c) {
+            double sum = n.labels[c].bias;
+            for (std::size_t k = 0; k < width; ++k) sum += x[i * width + k] * n.labels[c].weights[k];
+            scores.push_back(sum);
+        }
+        top[i] = *std::max_element(scores.begin(), scores.end());
+        for (const double score : scores) base[i] += std::exp(score - top[i]);
+    }
+    for (std::size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>((x[i] - mean[i % width]) / deviation[i % width]);
+
+    constexpr int STEPS = 400;
+    constexpr double DECAY = 0.02, RATE = 0.02;
+    const std::size_t stride = width + 1;    // son eleman sapma
+    std::vector<double> weights(added * stride, 0.0), first(weights.size(), 0.0), second(weights.size(), 0.0);
+    std::vector<double> gradient(weights.size()), scores(added);
+    for (int step = 1; step <= STEPS; ++step) {
+        std::fill(gradient.begin(), gradient.end(), 0.0);
+        for (std::size_t i = 0; i < count; ++i) {
+            const float* row = x.data() + i * width;
+            double sum = base[i];
+            for (std::size_t c = 0; c < added; ++c) {
+                const double* w = weights.data() + c * stride;
+                double value = w[width];
+                for (std::size_t k = 0; k < width; ++k) value += row[k] * w[k];
+                sum += scores[c] = std::exp(std::min(value - top[i], 500.0));
+            }
+            for (std::size_t c = 0; c < added; ++c) {
+                const double error = (scores[c] / sum - (labels[i] == known + c ? 1.0 : 0.0)) * share[i];
+                double* g = gradient.data() + c * stride;
+                for (std::size_t k = 0; k < width; ++k) g[k] += error * row[k];
+                g[width] += error;
+            }
+        }
+        for (std::size_t j = 0; j < weights.size(); ++j) {
+            if (j % stride != width) gradient[j] += DECAY * weights[j];
+            first[j] = 0.9 * first[j] + 0.1 * gradient[j];
+            second[j] = 0.999 * second[j] + 0.001 * gradient[j] * gradient[j];
+            weights[j] -= RATE * (first[j] / (1.0 - std::pow(0.9, step))) / (std::sqrt(second[j] / (1.0 - std::pow(0.999, step))) + 1e-8);
+        }
+    }
+    for (std::size_t c = 0; c < added; ++c) {
+        Network::Label label;
+        label.name = names[c];
+        const double* w = weights.data() + c * stride;
+        double bias = w[width];
+        for (std::size_t k = 0; k < width; ++k) {
+            label.weights.push_back(static_cast<float>(w[k] / deviation[k]));
+            bias -= w[k] / deviation[k] * mean[k];
+        }
+        label.bias = static_cast<float>(bias);
+        n.labels.push_back(std::move(label));
+    }
 }
 
 std::vector<LanguageModel::Score> LanguageModel::classify(std::string_view lowerText) const {
