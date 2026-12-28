@@ -58,6 +58,16 @@ std::string formatExtension(const std::string& format) {
     return ".png";   // png, png16
 }
 
+// Uzantının biçimi (kaydet'te biçim verilmemişse); tanınmayan uzantı png.
+std::string formatOf(const fs::path& path) {
+    const std::u8string raw = path.extension().u8string();
+    const std::string extension = lower(std::string(raw.begin(), raw.end()));
+    for (const char* const format : {"jpg", "jpeg", "webp", "bmp", "tga", "tif", "tiff", "pdf"}) {
+        if (extension == std::string(".") + format) return format;
+    }
+    return "png";
+}
+
 std::string formatNumber(double value) {
     char text[32];
     // Tam sayılar olduğu gibi (1234567, "Sayfa " + 12); diğerleri en kısa biçimde.
@@ -1155,10 +1165,10 @@ bool Interpreter::callMethod(const Expression& expression, const Command& comman
     std::string error;
     switch (command.id) {
         case CommandId::SAVE: {
-            const std::string format = !string(1).empty() ? string(1) : "png";
             std::string savePath = string(0);
             if (!resolve(savePath, true, expression.arguments.front()->range)) return false;
             fs::path destination = fromUtf8(savePath);
+            const std::string format = !string(1).empty() ? string(1) : formatOf(destination);
             if (!destination.has_extension()) {
                 // Klasör: kaynağın adı + formatın uzantısı
                 std::error_code ignored;

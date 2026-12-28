@@ -17,6 +17,11 @@ std::filesystem::path fromUtf8(const std::string& text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
+std::string toUtf8(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
 // Çalışma klasörünü geçici olarak değiştirir (göreli yollar betiğe göre çözülsün).
 class ScopedDirectory {
 public:
@@ -58,6 +63,14 @@ int ScriptRunner::runSource(const std::string& source, const std::string& displa
     callbacks.progress = [&log](int done, int total, const std::string& file) {
         if (!file.empty()) log("[" + std::to_string(done + 1) + "/" + std::to_string(total) + "] " + file);
     };
+
+    if (!options.baseDirectory.empty()) {
+        callbacks.resolvePath = [base = fromUtf8(options.baseDirectory)](const std::string& path, bool, std::string& resolved, std::string&) {
+            const std::filesystem::path file = fromUtf8(path);
+            resolved = path.empty() || file.is_absolute() ? path : toUtf8((base / file).lexically_normal());
+            return true;
+        };
+    }
 
     const auto start = std::chrono::steady_clock::now();
     Kscript::Interpreter interpreter(backend, callbacks);

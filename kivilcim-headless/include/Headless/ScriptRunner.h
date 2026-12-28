@@ -17,6 +17,9 @@ namespace Kheadless {
             Kscript::Language language = Kscript::Language::TURKISH;
             std::function<void(const std::string&)> log;   // boşsa std::cout
             std::function<bool()> cancelled;
+            // runSource: göreli yolların çözüleceği klasör (UTF-8). Boşsa çalışma klasörü. Çalışma klasörü
+            // değiştirilmez; arayüz kendi dosyalarını ona göre okur.
+            std::string baseDirectory;
         };
 
         // Başarılıysa 0, betik hatasıyla 1, dosya okunamazsa 2 döner.

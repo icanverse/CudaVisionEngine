@@ -298,12 +298,13 @@ void QuickScriptPanel::runScript() {
     }
     const std::string source = editor.GetText();
     const std::string name = filePath.empty() ? std::string(tr("adsız")) : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(filePath).filename());
+    const std::string directory = filePath.empty() ? std::string() : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(filePath).parent_path());
     const Language runLanguage = language;
     running = true;
     cancelRequested = false;
     appendOutput(false, tr("Çalışıyor…"));
 
-    worker = std::thread([this, source, name, runLanguage]() {
+    worker = std::thread([this, source, name, directory, runLanguage]() {
         Kheadless::ScriptRunner::Options options;
         options.language = runLanguage;
         options.log = [this](const std::string& line) {
@@ -311,8 +312,7 @@ void QuickScriptPanel::runScript() {
             appendOutput(error, error ? tr(line) : line);
         };
         options.cancelled = [this]() { return cancelRequested.load(); };
-        // Göreli yollar uygulamanın çalışma klasörüne göre çözülür (çalışma klasörü değiştirilmez:
-        // arayüzün dosyaları da ona göre okunur).
+        options.baseDirectory = directory;   // göreli yollar betiğin yanında aranır (kaydedilmemiş betikte çalışma klasörü)
         Kheadless::ScriptRunner::runSource(source, name, options);
         running = false;
     });

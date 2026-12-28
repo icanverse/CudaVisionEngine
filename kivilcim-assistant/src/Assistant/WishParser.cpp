@@ -99,10 +99,6 @@ std::vector<std::string> WishParser::parts(const std::string& lowerText) const {
         result.push_back(std::move(part));
     };
     for (const std::string& sentence : sentences) {
-        if (catalog.words("BIRLIKTE").matches(FeatureCatalog::split(sentence))) {   // "black and white"
-            push(sentence);
-            continue;
-        }
         std::vector<std::string> words;
         std::string word;
         for (const char c : sentence + " ") {
@@ -112,8 +108,24 @@ std::vector<std::string> WishParser::parts(const std::string& lowerText) const {
                 word.clear();
             }
         }
+        // "black and white" içindeki bağlaç bölmez; cümlenin geri kalanı yine bölünür.
+        const auto togetherAt = [&](std::size_t from) {
+            std::size_t length = 0;
+            for (const std::vector<std::string>& pattern : catalog.words("BIRLIKTE").patterns) {
+                if (from + pattern.size() > words.size()) continue;
+                std::string piece;
+                for (std::size_t i = from; i < from + pattern.size(); ++i) piece += words[i] + " ";
+                if (WordPatterns{{pattern}}.matches(FeatureCatalog::split(piece))) length = std::max(length, pattern.size());
+            }
+            return length;
+        };
         std::string part;
         for (std::size_t i = 0; i < words.size(); ++i) {
+            if (const std::size_t together = togetherAt(i); together > 0) {
+                for (std::size_t end = i + together; i < end; ++i) part += words[i] + " ";
+                --i;
+                continue;
+            }
             std::size_t skip = 0;
             for (const std::vector<std::string>& pattern : catalog.words("AYIR").patterns) {
                 if (i + pattern.size() <= words.size() && std::equal(pattern.begin(), pattern.end(), words.begin() + static_cast<std::ptrdiff_t>(i))) {
