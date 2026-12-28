@@ -171,7 +171,7 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         // Üst barın sıcak tonu tuvalin üstüne erir (araç kutuları bunun da üstündedir).
         const ImVec2 contentPos = ImGui::GetWindowPos();
         WorkspaceTopPanel::drawBottomFade(ImGui::GetWindowDrawList(), contentPos.x, contentPos.x + editorWidth, contentPos.y);
-        // Araç çubukları Katmanlar › Araç Çubukları menüsünden gizlenip açılır.
+        // Araç çubukları Görünüm › Araç Çubukları menüsünden gizlenip açılır.
         const Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
         // Betik paneli açıkken Özellikler'in yerini alır (daha uzun ve geniş).
         if (state->editors.script.open) scriptPanel.render(state, editorWidth, editorHeight);

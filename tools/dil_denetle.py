@@ -67,7 +67,8 @@ def main():
     for path in sources():
         text = without_comments(path.read_text(encoding="utf-8", errors="replace"))
         for match in re.finditer(rf'\btr\(\s*({JOINED})', text):
-            visible = joined(match.group(1)).split("##")[0]
+            whole = joined(match.group(1))
+            visible = whole if whole in table else whole.split("##")[0]   # "Ad##menu" kendi çevirisini alabilir
             if visible.strip():
                 used.setdefault(visible, f"{path.relative_to(ROOT).as_posix()}:{text.count(chr(10), 0, match.start()) + 1}")
         everything += [joined(match.group(0)) for match in re.finditer(JOINED, text)]

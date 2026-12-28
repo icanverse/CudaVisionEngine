@@ -30,7 +30,8 @@ namespace PluginUi {
     bool call(const Kplugin::UiItem& item, const std::string& procedure, std::vector<Kscript::ScriptArgument> arguments = {},
               std::vector<std::string> allowedPaths = {});
 
-    // Menünün sonuna eklenti öğeleri (ayırıcıyla). Açık belge yoksa pasif.
+    // Menünün Eklentiler alt menüsündeki öğeler. Açık belge yoksa pasif.
+    bool hasMenuItems(Kplugin::MenuSlot slot);
     void menuItems(Kplugin::MenuSlot slot, bool documentOpen);
 
     // Özellikler panelinde eklenti paneli: başlık ve denetimler.

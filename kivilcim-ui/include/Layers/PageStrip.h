@@ -21,6 +21,9 @@ public:
     // Izgara görünümü (açıksa): tüm sayfalar tuvalin serbest alanında.
     void renderGrid(Kdata::WorkspaceStateData* state, const ImVec2& min, const ImVec2& max);
 
+    // Odak modu: paneller gizlenir, eski hâlleri saklanır (Görünüm menüsü de kullanır).
+    static void toggleFocusMode(Kdata::WorkspaceStateData* state);
+
 private:
     void renderStrip(Kdata::WorkspaceStateData* state, float width);
     void renderBar(Kdata::WorkspaceStateData* state, float width);
@@ -28,7 +31,6 @@ private:
     static void renderTransferMenu(Kdata::WorkspaceStateData* state, int pageIndex);
     static void renderAudioMenu(Kdata::WorkspaceStateData* state, int pageIndex);
     static void renderMusicLane(Kdata::WorkspaceStateData* state, const std::vector<ImVec2>& thumbSpans);
-    static void toggleFocusMode(Kdata::WorkspaceStateData* state);
 
     int contextIndex = -1;          // sağ tık menüsünün sayfası
     bool openMenu = false;

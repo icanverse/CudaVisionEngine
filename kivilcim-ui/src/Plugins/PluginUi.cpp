@@ -335,14 +335,14 @@ bool call(const Kplugin::UiItem& item, const std::string& procedure, std::vector
     return Kplugin::ScriptHost::call(item.pluginId, procedure, std::move(arguments), std::move(allowedPaths));
 }
 
+bool hasMenuItems(Kplugin::MenuSlot slot) {
+    const auto items = visible(Kplugin::UiPoint::MENU);
+    return std::any_of(items.begin(), items.end(), [slot](const Kplugin::UiItem& item) { return item.menu == slot; });
+}
+
 void menuItems(Kplugin::MenuSlot slot, bool documentOpen) {
-    bool separated = false;
     for (const Kplugin::UiItem& item : visible(Kplugin::UiPoint::MENU)) {
         if (item.menu != slot) continue;
-        if (!separated) {
-            ImGui::Separator();
-            separated = true;
-        }
         const std::string label = item.displayName() + "##" + item.id;
         if (ImGui::MenuItem(label.c_str(), nullptr, false, documentOpen)) call(item, item.procedure);
         if (const auto plugin = Kplugin::PluginRegistry::find(item.pluginId)) {
