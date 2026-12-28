@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Platform/Locale.h"
 #include "Text/TextStyle.h"
 
 #include <filesystem>
@@ -49,9 +50,15 @@ namespace Kui {
         std::string nameTr;
         std::string nameEn;
         std::string descriptionTr;
+        std::string descriptionEn;
         int width = 1920;
         int height = 1080;
         std::vector<TemplatePage> pages;
+
+        [[nodiscard]] const std::string& displayName() const { return Kcore::Locale::english() && !nameEn.empty() ? nameEn : nameTr; }
+        [[nodiscard]] const std::string& description() const {
+            return Kcore::Locale::english() && !descriptionEn.empty() ? descriptionEn : descriptionTr;
+        }
     };
 
     class PresentationTemplates {

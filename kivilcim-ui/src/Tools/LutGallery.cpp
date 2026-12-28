@@ -1,4 +1,5 @@
 #include "Tools/LutGallery.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "EngineFactory/EngineFactory.cuh"
@@ -15,6 +16,8 @@
 #include <filesystem>
 #include <iostream>
 #include <system_error>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -56,6 +59,7 @@ void LutGallery::loadItems() {
     nextThumbnail = 0;
     auto original = std::make_unique<Item>();
     original->lut.nameTr = "Orijinal";
+    original->lut.nameEn = "Original";
     original->group = BUNDLED;
     items.push_back(std::move(original));
     for (Krender::LutItem& lut : Krender::LutLibrary::list()) {
@@ -112,12 +116,12 @@ void LutGallery::updateThumbnails(const Kdata::AdjustmentInput& input) {
 }
 
 void LutGallery::importFile(Kdata::LayerAdjustment& adjustment, const std::string& key) {
-    const std::string path = FileDialogs::openFile("", "LUT seç", "LUT dosyası", EXTENSION);
+    const std::string path = FileDialogs::openFile("", tr("LUT seç"), tr("LUT dosyası"), EXTENSION);
     if (path.empty()) return;
     std::string error;
     const std::string reference = Krender::LutLibrary::import(FileDialogs::fromUtf8(path), error);
     if (reference.empty()) {
-        errorText = "Bu dosya LUT olarak okunamadı: " + error;
+        errorText = tr("Bu dosya LUT olarak okunamadı: ") + error;
         return;
     }
     errorText.clear();
@@ -149,7 +153,7 @@ void LutGallery::renderGrid(Kdata::LayerAdjustment& adjustment, const std::strin
         if (ImGui::InvisibleButton("##Card", cardSize) && item.error.empty()) adjustment.setText(key, item.lut.reference);
         const bool hovered = ImGui::IsItemHovered();
         const bool selected = item.lut.reference == current;
-        if (!item.error.empty()) ImGui::SetItemTooltip("%s", item.error.c_str());
+        if (!item.error.empty()) ImGui::SetItemTooltip("%s", tr(item.error).c_str());
 
         drawList->AddRectFilled(min, max, SircaTheme::u32(hovered ? palette.surfaceHover : palette.surface), 8.0f);
         if (item.ready && item.texture && item.error.empty()) {
@@ -162,14 +166,14 @@ void LutGallery::renderGrid(Kdata::LayerAdjustment& adjustment, const std::strin
                                       imageMax, ImVec2(cropX, 1.0f - cropY), ImVec2(1.0f - cropX, cropY), IM_COL32_WHITE, 8.0f,
                                       ImDrawFlags_RoundCornersTop);
         } else {
-            const char* text = item.error.empty() ? "Hazırlanıyor…" : "Okunamadı";
+            const char* text = item.error.empty() ? tr("Hazırlanıyor…") : tr("Okunamadı");
             const ImVec2 size = ImGui::CalcTextSize(text);
             drawList->AddText(ImVec2(min.x + (width - size.x) * 0.5f, min.y + (imageHeight - size.y) * 0.5f),
                               SircaTheme::u32(palette.textFaint), text);
         }
         drawList->PushClipRect(min, max, true);
         drawList->AddText(ImVec2(min.x + 10.0f, imageMax.y + 7.0f), SircaTheme::u32(selected ? palette.accent : palette.text),
-                          item.lut.nameTr.c_str());
+                          item.lut.displayName().c_str());
         drawList->PopClipRect();
         drawList->AddRect(min, max, SircaTheme::u32(selected ? palette.accent : hovered ? palette.borderStrong : palette.border), 8.0f, 0,
                           selected ? 2.0f : 1.0f);
@@ -189,20 +193,20 @@ void LutGallery::exportAdjustments(Kdata::WorkspaceStateData& state) {
     std::vector<std::string> skipped;
     for (const Kdata::LayerAdjustment& adjustment : state.layers.layers[state.layers.activeLayerIndex].adjustments) {
         if (!adjustment.isVisible) continue;
-        if (adjustment.hasMask()) skipped.push_back(LayerAdjustments::displayName(adjustment) + " (maskeli)");
+        if (adjustment.hasMask()) skipped.push_back(LayerAdjustments::displayName(adjustment) + tr(" (maskeli)"));
         else chain.emplace_back(adjustment.kind, LayerAdjustments::registryValues(adjustment));
     }
     Krender::CubeLut lut;
     std::string error;
     if (!Krender::bakeLut(chain, Krender::CubeLut::DEFAULT_SIZE, lut, skipped, error)) {
-        message("LUT kaydedilemedi: " + error, true);
+        message(tr("LUT kaydedilemedi: ") + error, true);
         return;
     }
     const std::filesystem::path folder = Krender::LutLibrary::userFolder();
     std::error_code ignored;
     std::filesystem::create_directories(folder, ignored);
     const std::string suggested = FileDialogs::toUtf8(folder / FileDialogs::fromUtf8(FileDialogs::sanitizeFileName(state.project.name) + EXTENSION));
-    const std::string path = FileDialogs::saveFile(suggested, "Ayarları LUT olarak kaydet", "LUT dosyası", EXTENSION);
+    const std::string path = FileDialogs::saveFile(suggested, tr("Ayarları LUT olarak kaydet"), tr("LUT dosyası"), EXTENSION);
     if (path.empty()) return;
     const std::filesystem::path file = FileDialogs::fromUtf8(path);
     lut.title = FileDialogs::toUtf8(file.stem());
@@ -210,8 +214,8 @@ void LutGallery::exportAdjustments(Kdata::WorkspaceStateData& state) {
         message(error, true);
         return;
     }
-    std::string text = "LUT kaydedildi: " + FileDialogs::toUtf8(file.filename());
-    for (std::size_t i = 0; i < skipped.size(); ++i) text += (i == 0 ? ". LUT'a yazılamayan ayarlar: " : ", ") + skipped[i];
+    std::string text = tr("LUT kaydedildi: ") + FileDialogs::toUtf8(file.filename());
+    for (std::size_t i = 0; i < skipped.size(); ++i) text += (i == 0 ? tr(". LUT'a yazılamayan ayarlar: ") : ", ") + skipped[i];
     message(text, false);
     if (isOpen) loadItems();
 }
@@ -249,7 +253,7 @@ void LutGallery::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) {
     bool windowOpen = true;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
-    const bool visible = ImGui::Begin("LUT seç###LutGallery", &windowOpen,
+    const bool visible = ImGui::Begin(tr("LUT seç###LutGallery"), &windowOpen,
                                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
                                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
@@ -257,7 +261,7 @@ void LutGallery::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) {
 
     if (visible) {
         ImGui::PushStyleColor(ImGuiCol_Text, errorText.empty() ? palette.textMuted : palette.danger);
-        ImGui::TextWrapped("%s", errorText.empty() ? "Tıkladığınız görünüm hemen uygulanır. Yoğunluğu sağdaki Özellikler'den ayarlayın."
+        ImGui::TextWrapped("%s", errorText.empty() ? tr("Tıkladığınız görünüm hemen uygulanır. Yoğunluğu sağdaki Özellikler'den ayarlayın.")
                                                    : errorText.c_str());
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
@@ -269,22 +273,22 @@ void LutGallery::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) {
             renderGrid(*adjustment, tools.galleryKey, group);
             ImGui::Dummy(ImVec2(0.0f, 8.0f));
         };
-        section("Hazır görünümler", BUNDLED);
-        section("Eklentilerden", OTHER_PLUGINS);
-        section("Benim LUT'larım", "");
+        section(tr("Hazır görünümler"), BUNDLED);
+        section(tr("Eklentilerden"), OTHER_PLUGINS);
+        section(tr("Benim LUT'larım"), "");
         ImGui::EndChild();
 
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
-        if (DialogFrame::secondaryButton("Dosyadan yükle...", ImVec2(150.0f, 0.0f))) importFile(*adjustment, tools.galleryKey);
-        ImGui::SetItemTooltip(".cube dosyası LUT klasörünüze kopyalanır ve burada kalır.");
+        if (DialogFrame::secondaryButton(tr("Dosyadan yükle..."), ImVec2(150.0f, 0.0f))) importFile(*adjustment, tools.galleryKey);
+        ImGui::SetItemTooltip(tr(".cube dosyası LUT klasörünüze kopyalanır ve burada kalır."));
         ImGui::SameLine(ImGui::GetWindowWidth() - 18.0f - 200.0f - ImGui::GetStyle().ItemSpacing.x);
-        if (DialogFrame::secondaryButton("Vazgeç", ImVec2(100.0f, 0.0f))) {
+        if (DialogFrame::secondaryButton(tr("Vazgeç"), ImVec2(100.0f, 0.0f))) {
             adjustment->setText(tools.galleryKey, originalReference);
             tools.galleryOpen = false;
         }
         ImGui::SameLine();
-        if (DialogFrame::accentButton("Tamam", ImVec2(100.0f, 0.0f))) tools.galleryOpen = false;
+        if (DialogFrame::accentButton(tr("Tamam"), ImVec2(100.0f, 0.0f))) tools.galleryOpen = false;
     }
     ImGui::End();
     if (!windowOpen) tools.galleryOpen = false;

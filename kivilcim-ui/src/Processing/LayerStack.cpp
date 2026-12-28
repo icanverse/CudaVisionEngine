@@ -1,4 +1,5 @@
 #include "Processing/LayerStack.h"
+#include "Platform/Locale.h"
 
 #include <cuda_runtime.h>
 
@@ -11,6 +12,8 @@
 #include <iostream>
 #include <unordered_map>
 #include <utility>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -40,7 +43,7 @@ void LayerStack::initialize(Kdata::LayerData& layers, int newWidth, int newHeigh
 
     Kdata::Layer background;
     background.id = 0;
-    background.name = "Arka plan";
+    background.name = tr("Arka plan");
     background.isBackground = true;
     background.thumbnailTextureID = backgroundThumbnail;
 
@@ -172,7 +175,7 @@ int LayerStack::addPixelLayer(Kdata::LayerData& layers) {
 
         Kdata::Layer layer;
         layer.type = Kdata::LayerType::PIXEL;
-        layer.name = makeUniqueName(layers, PIXEL_LAYER_NAME);
+        layer.name = makeUniqueName(layers, tr(PIXEL_LAYER_NAME));
 
         const int id = insertLayer(layers, layer);
         pixelBuffers[id] = std::move(pixels);
@@ -188,7 +191,7 @@ int LayerStack::addRetouchLayer(Kdata::LayerData& layers) {
     if (id < 0) return -1;
     Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
     layer.name.clear();
-    layer.name = makeUniqueName(layers, RETOUCH_LAYER_NAME);
+    layer.name = makeUniqueName(layers, tr(RETOUCH_LAYER_NAME));
     layer.isRetouch = true;
     return id;
 }
@@ -202,7 +205,7 @@ int LayerStack::addTextLayer(Kdata::LayerData& layers, const Kdata::TextContent&
 
         Kdata::Layer layer;
         layer.type = Kdata::LayerType::TEXT;
-        layer.name = makeUniqueName(layers, TEXT_LAYER_NAME);
+        layer.name = makeUniqueName(layers, tr(TEXT_LAYER_NAME));
         layer.text = content;
 
         const int id = insertLayer(layers, layer);
@@ -223,9 +226,9 @@ int LayerStack::addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeConten
 
         Kdata::Layer layer;
         layer.type = Kdata::LayerType::SHAPE;
-        const char* name = content.type == Kdata::ShapeType::CIRCLE ? "Daire"
-                         : content.type == Kdata::ShapeType::LINE   ? "Çizgi"
-                         : content.type == Kdata::ShapeType::SQUARE ? "Dikdörtgen" : "Vektör yolu";
+        const char* name = content.type == Kdata::ShapeType::CIRCLE ? tr("Daire")
+                         : content.type == Kdata::ShapeType::LINE   ? tr("Çizgi")
+                         : content.type == Kdata::ShapeType::SQUARE ? tr("Dikdörtgen") : tr("Vektör yolu");
         layer.name = makeUniqueName(layers, name);
         layer.shape = content;
 
@@ -241,7 +244,7 @@ int LayerStack::addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeConten
 int LayerStack::addLightLayer(Kdata::LayerData& layers, int depthLayerId, const Klight::LightingSettings& settings) {
     Kdata::Layer layer;
     layer.type = Kdata::LayerType::LIGHT;
-    layer.name = makeUniqueName(layers, LIGHT_LAYER_NAME);
+    layer.name = makeUniqueName(layers, tr(LIGHT_LAYER_NAME));
     layer.lighting = settings;
     layer.lightDepthLayerId = depthLayerId;
     return insertLayer(layers, layer);
@@ -250,7 +253,7 @@ int LayerStack::addLightLayer(Kdata::LayerData& layers, int depthLayerId, const 
 int LayerStack::addMaterialLayer(Kdata::LayerData& layers, const Kdata::MaterialLayerSettings& settings, const std::string& name) {
     Kdata::Layer layer;
     layer.type = Kdata::LayerType::MATERIAL;
-    layer.name = makeUniqueName(layers, name.empty() ? MATERIAL_LAYER_NAME : name);
+    layer.name = makeUniqueName(layers, name.empty() ? tr(MATERIAL_LAYER_NAME) : name);
     layer.material = settings;
     return insertLayer(layers, layer);
 }
@@ -260,7 +263,7 @@ int LayerStack::addDepthLayer(Kdata::LayerData& layers, std::unique_ptr<Kdepth::
 
     Kdata::Layer layer;
     layer.type = Kdata::LayerType::DEPTH;
-    layer.name = makeUniqueName(layers, DEPTH_LAYER_NAME);
+    layer.name = makeUniqueName(layers, tr(DEPTH_LAYER_NAME));
 
     const int id = insertLayer(layers, layer);
     depthDocuments[id] = std::shared_ptr<Kdepth::DepthLayerDocument>(std::move(document));
@@ -373,7 +376,7 @@ int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipelin
             copy.isLocked = false;
             copy.type = Kdata::LayerType::PIXEL;
             copy.thumbnailTextureID = 0;
-            copy.name = makeUniqueName(layers, source.name + " kopya");
+            copy.name = makeUniqueName(layers, source.name + tr(" kopya"));
             copy.adjustments.clear();
             copyMask(copy.pixelMask);
             const int id = insertLayer(layers, copy);
@@ -409,7 +412,7 @@ int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipelin
         for (Kdata::Layer& copy : block) {
             if (const auto it = newIds.find(copy.parentId); it != newIds.end()) copy.parentId = it->second;
         }
-        block.back().name = makeUniqueName(layers, source.name + " kopya");
+        block.back().name = makeUniqueName(layers, source.name + tr(" kopya"));
         const int id = block.back().id;
         const int count = static_cast<int>(block.size());
         layers.layers.insert(layers.layers.begin() + index + 1, block.begin(), block.end());
@@ -443,7 +446,7 @@ int LayerStack::groupActiveLayer(Kdata::LayerData& layers) {
 
     Kdata::Layer group;
     group.type = Kdata::LayerType::GROUP;
-    group.name = makeUniqueName(layers, GROUP_LAYER_NAME);
+    group.name = makeUniqueName(layers, tr(GROUP_LAYER_NAME));
     group.blendMode = Kdata::BlendMode::PASS_THROUGH;
     group.id = layers.nextLayerId++;
     group.parentId = active.isBackground ? -1 : active.parentId;

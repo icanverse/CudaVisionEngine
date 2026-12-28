@@ -1,4 +1,5 @@
 #include "Tools/ColorRangeTool.h"
+#include "Platform/Locale.h"
 
 #include "Processing/LayerAdjustments.h"
 #include "Theme/SircaTheme.h"
@@ -7,6 +8,8 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -77,7 +80,7 @@ void ColorRangeTool::update(Kdata::WorkspaceStateData& state, const Kutil::Canva
     label.clear();
     const float strongest = *std::max_element(weights.begin(), weights.end());
     if (strongest <= 0.0f) {
-        label = "Bu nokta renksiz";
+        label = tr("Bu nokta renksiz");
         return;
     }
     const float travel = mouse.x - start.x;
@@ -90,7 +93,7 @@ void ColorRangeTool::update(Kdata::WorkspaceStateData& state, const Kutil::Canva
         if (value != adjustment->value(parameter.key, parameter.neutral)) adjustment->setValue(parameter.key, value);
         char number[32];
         std::snprintf(number, sizeof(number), parameter.format.c_str(), value);
-        label += (label.empty() ? "" : "   ") + parameter.nameTr + " " + number;
+        label += (label.empty() ? "" : "   ") + parameter.displayName() + " " + number;
     }
 }
 

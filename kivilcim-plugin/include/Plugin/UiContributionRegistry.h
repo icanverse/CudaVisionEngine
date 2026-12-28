@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_PLUGIN_PLUGIN_UICONTRIBUTIONREGISTRY_H
 #define KIVILCIM_PLUGIN_PLUGIN_UICONTRIBUTIONREGISTRY_H
 
+#include "Platform/Locale.h"
 #include <string>
 #include <vector>
 
@@ -50,7 +51,7 @@ namespace Kplugin {
         std::string defaultText;        // METIN
         std::string procedure;          // değişince / tıklanınca (DUGME'de zorunlu)
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };
@@ -68,7 +69,7 @@ namespace Kplugin {
         std::string extension;          // DISA_AKTAR: nokta olmadan, küçük harf (ör. "gif")
         std::vector<PanelControl> controls;
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };

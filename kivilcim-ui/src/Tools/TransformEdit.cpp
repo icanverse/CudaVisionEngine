@@ -1,9 +1,12 @@
 #include "Tools/TransformEdit.h"
+#include "Platform/Locale.h"
 
 #include "Data/LayerTree.h"
 
 #include <algorithm>
 #include <cmath>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -21,13 +24,13 @@ Kdata::Layer* TransformEdit::target(Kdata::WorkspaceStateData& state) {
 
 const char* TransformEdit::unavailableReason(const Kdata::WorkspaceStateData& state) {
     const Kdata::LayerData& layers = state.layers;
-    if (!layers.hasActiveLayer()) return "Dönüştürmek için bir katman seçin.";
+    if (!layers.hasActiveLayer()) return tr("Dönüştürmek için bir katman seçin.");
     const Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
-    if (layer.isBackground) return "Arka plan dönüştürülemez. Önce kopyasını yeni katmana alın (Ctrl+J).";
-    if (!Kdata::LayerTree::canTransform(layer)) return "Bu katman türü dönüştürülemez; piksel, metin ya da grup seçin.";
-    if (layer.isLocked) return "Katman kilitli.";
-    if (state.transformEdit.layerId == layer.id && !state.transformEdit.hasBounds) return "Katman boş.";
-    return state.transformEdit.layerId == layer.id ? nullptr : "Katman ölçülüyor...";
+    if (layer.isBackground) return tr("Arka plan dönüştürülemez. Önce kopyasını yeni katmana alın (Ctrl+J).");
+    if (!Kdata::LayerTree::canTransform(layer)) return tr("Bu katman türü dönüştürülemez; piksel, metin ya da grup seçin.");
+    if (layer.isLocked) return tr("Katman kilitli.");
+    if (state.transformEdit.layerId == layer.id && !state.transformEdit.hasBounds) return tr("Katman boş.");
+    return state.transformEdit.layerId == layer.id ? nullptr : tr("Katman ölçülüyor...");
 }
 
 float TransformEdit::aspect(const Kdata::WorkspaceStateData& state) {

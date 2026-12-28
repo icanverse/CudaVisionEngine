@@ -1,4 +1,5 @@
 #include "Tools/MaterialGallery.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "Persistence/AppPaths.h"
@@ -18,6 +19,8 @@
 #include <cmath>
 #include <filesystem>
 #include <utility>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -161,7 +164,7 @@ void MaterialGallery::apply(Kdata::WorkspaceStateData& state, const Item& item) 
         layer->material.graphText = item.text;
         layer->material.filePath = linkedPath;
         layer->material.values.clear();
-        layer->name = item.graph.name;
+        layer->name = tr(item.graph.name);
         appliedPath = item.path;
         return;
     }
@@ -169,13 +172,13 @@ void MaterialGallery::apply(Kdata::WorkspaceStateData& state, const Item& item) 
     request.createLayerRequested = true;
     request.createLayerGraph = item.text;
     request.createLayerPath = linkedPath;
-    request.createLayerName = item.graph.name;
+    request.createLayerName = tr(item.graph.name);
     pendingPath = item.path;
     awaitingLayer = true;
 }
 
 void MaterialGallery::openFile(Kdata::WorkspaceStateData& state) {
-    const std::string path = FileDialogs::openFile(AppPaths::defaultMaterialsDirectory(), "Materyal seç", "Kıvılcım materyali",
+    const std::string path = FileDialogs::openFile(AppPaths::defaultMaterialsDirectory(), tr("Materyal seç"), tr("Kıvılcım materyali"),
                                                    Knode::MaterialFile::EXTENSION);
     if (path.empty()) return;
     for (const std::unique_ptr<Item>& item : items) {
@@ -186,7 +189,7 @@ void MaterialGallery::openFile(Kdata::WorkspaceStateData& state) {
     }
     const std::size_t before = items.size();
     addItem(path, true);
-    if (items.size() == before) errorText = "Bu dosya bir materyal olarak okunamadı.";
+    if (items.size() == before) errorText = tr("Bu dosya bir materyal olarak okunamadı.");
     else apply(state, *items.back());
 }
 
@@ -226,14 +229,14 @@ void MaterialGallery::renderGrid(Kdata::WorkspaceStateData& state, bool own) {
                                       imageMax, ImVec2(cropX, 1.0f - cropY), ImVec2(1.0f - cropX, cropY), IM_COL32_WHITE, 8.0f,
                                       ImDrawFlags_RoundCornersTop);
         } else {
-            const char* text = item.failed ? "Önizlenemedi" : preview.empty() ? "Görüntü yok" : "Hazırlanıyor…";
+            const char* text = item.failed ? tr("Önizlenemedi") : preview.empty() ? tr("Görüntü yok") : tr("Hazırlanıyor…");
             const ImVec2 size = ImGui::CalcTextSize(text);
             drawList->AddText(ImVec2(min.x + (width - size.x) * 0.5f, min.y + (imageHeight - size.y) * 0.5f),
                               SircaTheme::u32(palette.textFaint), text);
         }
         drawList->PushClipRect(min, max, true);
         drawList->AddText(ImVec2(min.x + 10.0f, imageMax.y + 7.0f), SircaTheme::u32(selected ? palette.accent : palette.text),
-                          item.graph.name.c_str());
+                          tr(item.graph.name).c_str());
         drawList->PopClipRect();
         drawList->AddRect(min, max, SircaTheme::u32(selected ? palette.accent : hovered ? palette.borderStrong : palette.border), 8.0f, 0,
                           selected ? 2.0f : 1.0f);
@@ -267,7 +270,7 @@ void MaterialGallery::render(Kdata::WorkspaceStateData& state, const AdjustmentP
     bool windowOpen = true;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
-    const bool visible = ImGui::Begin("Materyal seç###MaterialGallery", &windowOpen,
+    const bool visible = ImGui::Begin(tr("Materyal seç###MaterialGallery"), &windowOpen,
                                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
                                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
@@ -276,39 +279,39 @@ void MaterialGallery::render(Kdata::WorkspaceStateData& state, const AdjustmentP
     if (visible) {
         ImGui::PushStyleColor(ImGuiCol_Text, errorText.empty() ? palette.textMuted : palette.danger);
         ImGui::TextWrapped("%s", !errorText.empty() ? errorText.c_str()
-                                 : targetLayerId >= 0 ? "Uygulandı. Beğenmezseniz başka birine tıklayın; ayarları sağdaki Özellikler'de."
-                                 : state.selection.hasSelection() ? "Tıkladığınız materyal seçili alana uygulanır."
-                                                                  : "Tıkladığınız materyal görüntünün tamamına uygulanır. Yalnızca bir bölüm için önce tuvalde alan seçin.");
+                                 : targetLayerId >= 0 ? tr("Uygulandı. Beğenmezseniz başka birine tıklayın; ayarları sağdaki Özellikler'de.")
+                                 : state.selection.hasSelection() ? tr("Tıkladığınız materyal seçili alana uygulanır.")
+                                                                  : tr("Tıkladığınız materyal görüntünün tamamına uygulanır. Yalnızca bir bölüm için önce tuvalde alan seçin."));
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
         const float footerHeight = ImGui::GetFrameHeight() + 20.0f;
         ImGui::BeginChild("GalleryItems", ImVec2(0.0f, -footerHeight));
-        DialogFrame::sectionHeader("Hazır materyaller");
+        DialogFrame::sectionHeader(tr("Hazır materyaller"));
         renderGrid(state, false);
         const bool hasOwn = std::any_of(items.begin(), items.end(), [](const std::unique_ptr<Item>& item) { return item->own; });
         if (hasOwn) {
             ImGui::Dummy(ImVec2(0.0f, 8.0f));
-            DialogFrame::sectionHeader("Benim materyallerim");
+            DialogFrame::sectionHeader(tr("Benim materyallerim"));
             renderGrid(state, true);
         }
         ImGui::EndChild();
 
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
-        if (DialogFrame::secondaryButton("Dosyadan aç...", ImVec2(130.0f, 0.0f))) openFile(state);
+        if (DialogFrame::secondaryButton(tr("Dosyadan aç..."), ImVec2(130.0f, 0.0f))) openFile(state);
         ImGui::SameLine();
-        if (DialogFrame::secondaryButton(targetLayerId >= 0 ? "Gelişmiş düzenle..." : "Kendin yap...", ImVec2(150.0f, 0.0f))) {
+        if (DialogFrame::secondaryButton(targetLayerId >= 0 ? tr("Gelişmiş düzenle...") : tr("Kendin yap..."), ImVec2(150.0f, 0.0f))) {
             isOpen = false;
             state.editors.nodeGraphCtx.editingMaterialLayerId = targetLayerId;   // uygulanan materyalden başlar
             state.editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
         }
-        ImGui::SetItemTooltip("Gelişmiş: düğümleri bağlayarak kendi materyalinizi üretirsiniz.");
+        ImGui::SetItemTooltip(tr("Gelişmiş: düğümleri bağlayarak kendi materyalinizi üretirsiniz."));
         ImGui::SameLine(ImGui::GetWindowWidth() - 18.0f - 200.0f - ImGui::GetStyle().ItemSpacing.x);
-        if (DialogFrame::secondaryButton("Vazgeç", ImVec2(100.0f, 0.0f))) cancel(state, layerStack);
-        ImGui::SetItemTooltip("Bu pencerede uygulanan materyali geri alır.");
+        if (DialogFrame::secondaryButton(tr("Vazgeç"), ImVec2(100.0f, 0.0f))) cancel(state, layerStack);
+        ImGui::SetItemTooltip(tr("Bu pencerede uygulanan materyali geri alır."));
         ImGui::SameLine();
-        if (DialogFrame::accentButton("Tamam", ImVec2(100.0f, 0.0f))) close(state);
+        if (DialogFrame::accentButton(tr("Tamam"), ImVec2(100.0f, 0.0f))) close(state);
     }
     ImGui::End();
     if (!windowOpen) close(state);

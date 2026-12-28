@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_RENDER_RENDER_TRANSITIONREGISTRY_H
 #define KIVILCIM_RENDER_RENDER_TRANSITIONREGISTRY_H
 
+#include "Platform/Locale.h"
 #include "Render/AdjustmentRegistry.h"
 
 #include <cstdint>
@@ -69,7 +70,10 @@ namespace Krender {
         std::function<bool(const TransitionFrame&)> render;   // hata: false (eklenti "hatalı" işaretlenir)
         std::function<bool()> prepare;                        // önceden derle (gösterim takılmasın)
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& description(bool english = Kcore::Locale::english()) const {
+            return english && !descriptionEn.empty() ? descriptionEn : descriptionTr;
+        }
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
         [[nodiscard]] AdjustmentValues defaultValues() const;

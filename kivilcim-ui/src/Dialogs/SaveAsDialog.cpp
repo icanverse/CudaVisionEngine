@@ -1,4 +1,5 @@
 #include "Dialogs/SaveAsDialog.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "Persistence/AppPaths.h"
@@ -8,6 +9,8 @@
 
 #include <cstdio>
 #include <string>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -45,7 +48,7 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     Kdata::SaveAsContext& context = state.editors.saveAsCtx;
     if (!opened) {
         // Varsayılanlar: "<ad> kopyası", projenin bulunduğu klasör.
-        context.name = state.project.name + " kopyası";
+        context.name = state.project.name + tr(" kopyası");
         context.folder = FileDialogs::toUtf8(state.project.kvlcmDir.empty()
                                                  ? FileDialogs::fromUtf8(AppPaths::defaultProjectsDirectory())
                                                  : FileDialogs::fromUtf8(state.project.kvlcmDir));
@@ -61,7 +64,7 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     }
     const ThemePalette& palette = SircaTheme::palette();
 
-    DialogFrame::header(Icon::Oversave, "Farklı kaydet", "Projenin bir kopyası oluşturulur ve kütüphaneye eklenir.");
+    DialogFrame::header(Icon::Oversave, tr("Farklı kaydet"), tr("Projenin bir kopyası oluşturulur ve kütüphaneye eklenir."));
 
     // Sol: önizleme, sağ: alanlar
     const float aspect = state.project.projectHeight > 0
@@ -73,7 +76,7 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     ImGui::BeginGroup();
     const float fieldWidth = ImGui::GetContentRegionAvail().x;
 
-    DialogFrame::fieldLabel("Proje adı");
+    DialogFrame::fieldLabel(tr("Proje adı"));
     ImGui::SetNextItemWidth(fieldWidth);
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     const bool enterPressed = ImGui::InputText("##SaveAsName", nameBuffer, sizeof(nameBuffer),
@@ -81,7 +84,7 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     context.name = nameBuffer;
 
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
-    DialogFrame::fieldLabel("Konum");
+    DialogFrame::fieldLabel(tr("Konum"));
     const float buttonWidth = 92.0f;
     const float pathWidth = fieldWidth - buttonWidth - ImGui::GetStyle().ItemSpacing.x;
     {
@@ -97,18 +100,18 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         if (ImGui::IsItemHovered() && shown != context.folder) ImGui::SetTooltip("%s", context.folder.c_str());
     }
     ImGui::SameLine();
-    if (DialogFrame::secondaryButton("Değiştir…", ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
-        const std::string picked = FileDialogs::pickFolder(context.folder, "Kayıt klasörünü seçin");
+    if (DialogFrame::secondaryButton(tr("Değiştir…"), ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
+        const std::string picked = FileDialogs::pickFolder(context.folder, tr("Kayıt klasörünü seçin"));
         if (!picked.empty()) context.folder = picked;
     }
 
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
-    SircaWidgets::toggle("Kopyayla çalışmaya devam et", &context.continueWithCopy);
+    SircaWidgets::toggle(tr("Kopyayla çalışmaya devam et"), &context.continueWithCopy);
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
     ImGui::TextUnformatted(context.continueWithCopy
-                               ? "Çalışma alanı kopyaya geçer; özgün proje olduğu gibi kalır."
-                               : "Kopya kaydedilir; çalışma alanında özgün proje açık kalır.");
+                               ? tr("Çalışma alanı kopyaya geçer; özgün proje olduğu gibi kalır.")
+                               : tr("Kopya kaydedilir; çalışma alanında özgün proje açık kalır."));
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
     ImGui::EndGroup();
@@ -116,7 +119,7 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     if (!error.empty()) {
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-        ImGui::TextWrapped("%s", error.c_str());
+        ImGui::TextWrapped("%s", tr(error).c_str());
         ImGui::PopStyleColor();
     }
 
@@ -126,7 +129,7 @@ bool SaveAsDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
                                  ? std::to_string(state.project.projectWidth) + " × " +
                                        std::to_string(state.project.projectHeight) + " px"
                                  : std::string();
-    confirmed = DialogFrame::footer(info.c_str(), "Kaydet", valid, cancelled) || (enterPressed && valid);
+    confirmed = DialogFrame::footer(info.c_str(), tr("Kaydet"), valid, cancelled) || (enterPressed && valid);
     DialogFrame::end();
 
     if (cancelled) close(state);

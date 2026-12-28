@@ -1,4 +1,5 @@
 #include "Layers/AdjustmentEditors.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "Render/ColorRanges.h"
@@ -15,6 +16,8 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -179,7 +182,7 @@ void curveFields(ToneCurve& curve, bool& changed) {
 
     ImGui::BeginDisabled(!selected);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(tone ? "Giriş" : curve.kind() == CurveKind::HUE ? "Renk" : "Konum");
+    ImGui::TextUnformatted(tone ? tr("Giriş") : curve.kind() == CurveKind::HUE ? tr("Renk") : tr("Yer"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(62.0f);
     const char* formatX = curve.kind() == CurveKind::HUE ? "%.0f°" : "%.0f";
@@ -188,7 +191,7 @@ void curveFields(ToneCurve& curve, bool& changed) {
         changed = true;
     }
     ImGui::SameLine();
-    ImGui::TextUnformatted(tone ? "Çıkış" : "Etki");
+    ImGui::TextUnformatted(tone ? tr("Çıkış") : tr("Etki"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(62.0f);
     if (ImGui::DragFloat("##CurveY", &y, 0.5f, tone ? 0.0f : -100.0f, tone ? 255.0f : 100.0f, selected ? (tone ? "%.0f" : "%+.0f") : "–",
@@ -197,7 +200,7 @@ void curveFields(ToneCurve& curve, bool& changed) {
         changed = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Noktayı sil##Curve")) {
+    if (ImGui::Button(tr("Noktayı sil##Curve"))) {
         curve.remove(editor.point);
         editor.point = -1;
         changed = true;
@@ -346,7 +349,7 @@ void levelsEditor(const Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment
                   const Krender::AdjustmentDefinition& definition) {
     const ThemePalette& palette = SircaTheme::palette();
     std::vector<std::string> names;
-    for (const Krender::ParameterGroup& group : definition.groups) names.push_back(group.nameTr);
+    for (const Krender::ParameterGroup& group : definition.groups) names.push_back(group.displayName());
     tabs("##LevelGroups", names);
 
     std::array<const Krender::ParameterDefinition*, 5> p{};
@@ -433,7 +436,7 @@ void levelsEditor(const Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment
             if (index == 2) value = std::max(value, v[0] + 1.0f);
             setNumber(adjustment, *p[index], index == 1 ? value : std::round(value));
         }
-        ImGui::SetItemTooltip("%s", p[index]->nameTr.c_str());
+        ImGui::SetItemTooltip("%s", p[index]->displayName().c_str());
     };
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
     const float fieldWidth = std::floor((width - ImGui::GetStyle().ItemSpacing.x * 4.0f) / 5.0f);
@@ -460,29 +463,29 @@ void levelsEditor(const Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment
         }
     };
     ImGui::BeginDisabled(state.colorTools.input == nullptr);
-    if (ImGui::Button("Otomatik##Levels")) automatic(false);
-    ImGui::SetItemTooltip("En koyu ve en açık tonu siyah ve beyaza çeker; renkler değişmez.");
+    if (ImGui::Button(tr("Otomatik##Levels"))) automatic(false);
+    ImGui::SetItemTooltip(tr("En koyu ve en açık tonu siyah ve beyaza çeker; renkler değişmez."));
     ImGui::SameLine();
-    if (ImGui::Button("Otomatik (renk düzelt)##Levels")) automatic(true);
-    ImGui::SetItemTooltip("Her kanalı ayrı gerer; görüntüdeki renk sapmasını da giderir.");
+    if (ImGui::Button(tr("Otomatik (renk düzelt)##Levels"))) automatic(true);
+    ImGui::SetItemTooltip(tr("Her kanalı ayrı gerer; görüntüdeki renk sapmasını da giderir."));
     ImGui::EndDisabled();
 }
 
 // ------------------------------------------------------------------ renk aralıkları
 void rangesEditor(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment, const Krender::AdjustmentDefinition& definition) {
     std::vector<std::string> names;
-    for (const Krender::ParameterGroup& group : definition.groups) names.push_back(group.nameTr);
+    for (const Krender::ParameterGroup& group : definition.groups) names.push_back(group.displayName());
     tabs("##RangeGroups", names);
     state.colorTools.rangeGroup = editor.tab;
 
-    SircaWidgets::toggle("Görüntüden sürükle", &state.colorTools.rangeDrag);
-    ImGui::SetItemTooltip("Tuvalde bir renge basıp sağa ya da sola sürükleyin; o rengin ayarı değişir.");
+    SircaWidgets::toggle(tr("Görüntüden sürükle"), &state.colorTools.rangeDrag);
+    ImGui::SetItemTooltip(tr("Tuvalde bir renge basıp sağa ya da sola sürükleyin; o rengin ayarı değişir."));
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     int index = 0;
     for (const Krender::ParameterDefinition& parameter : definition.parameters) {
         if (parameter.group != editor.tab) continue;
         const ImVec2 cursor = ImGui::GetCursorScreenPos();
-        numberSlider(adjustment, parameter, ("      " + parameter.nameTr).c_str());
+        numberSlider(adjustment, parameter, ("      " + parameter.displayName()).c_str());
         const float hue = Krender::ColorRanges::ALL[index % Krender::ColorRanges::COUNT].hue;
         drawList->AddCircleFilled(ImVec2(cursor.x + 7.0f, cursor.y + ImGui::GetFrameHeight() * 0.5f), 5.5f, hueColor(hue / 360.0f));
         ++index;
@@ -500,14 +503,14 @@ void lutRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment
         state.colorTools.galleryKey = parameter.key;
     };
     if (reference.empty()) {
-        if (DialogFrame::accentButton(("Galeriden seç...##" + parameter.key).c_str(), ImVec2(-FLT_MIN, 34.0f))) openGallery();
+        if (DialogFrame::accentButton((tr("Galeriden seç...##") + parameter.key).c_str(), ImVec2(-FLT_MIN, 34.0f))) openGallery();
         return;
     }
 
     ImGui::PushID(parameter.key.c_str());
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-    ImGui::TextUnformatted(parameter.nameTr.c_str());
+    ImGui::TextUnformatted(parameter.displayName().c_str());
     ImGui::PopStyleColor();
     ImGui::SameLine(SircaWidgets::LABEL_COLUMN);
     // Oklar listedeki komşu LUT'a geçer.
@@ -525,7 +528,7 @@ void lutRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment
     ImGui::SameLine(0.0f, 4.0f);
     const float nameWidth = ImGui::GetContentRegionAvail().x - arrow - 4.0f;
     if (DialogFrame::secondaryButton((Krender::LutLibrary::displayName(reference) + "###Lut").c_str(), ImVec2(nameWidth, 0.0f))) openGallery();
-    ImGui::SetItemTooltip("Galeriyi aç");
+    ImGui::SetItemTooltip(tr("Galeriyi aç"));
     ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::ArrowButton("##Next", ImGuiDir_Right)) step(1);
     ImGui::PopID();
@@ -533,7 +536,7 @@ void lutRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment
     std::string error;
     if (Krender::LutLibrary::load(reference, error) == nullptr) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-        ImGui::TextWrapped("%s. Ayar bu LUT bulunana kadar etkisiz.", error.c_str());
+        ImGui::TextWrapped(tr("%s. Ayar bu LUT bulunana kadar etkisiz."), tr(error).c_str());
         ImGui::PopStyleColor();
     }
 }
@@ -547,7 +550,7 @@ void colorRow(Kdata::LayerAdjustment& adjustment, const Krender::ParameterDefini
                       static_cast<float>(value & 0xFF) / 255.0f};
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, SircaTheme::palette().textMuted);
-    ImGui::TextUnformatted(parameter.nameTr.c_str());
+    ImGui::TextUnformatted(parameter.displayName().c_str());
     ImGui::PopStyleColor();
     ImGui::SameLine(SircaWidgets::LABEL_COLUMN);
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -625,23 +628,23 @@ void lensEditor(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjust
         lens = LensLibrary::find(lensId);
     }
 
-    if (shot.cameraModel.empty()) muted("Bu görselde çekim bilgisi yok; lensi listeden seçin.");
+    if (shot.cameraModel.empty()) muted(tr("Bu görselde çekim bilgisi yok; lensi listeden seçin."));
     else if (match.lens == nullptr) {
-        muted(shot.cameraModel + (shot.lensModel.empty() ? ": lens bilgisi yok, listeden seçin." : " · " + shot.lensModel + " veritabanında bulunamadı."));
+        muted(shot.cameraModel + (shot.lensModel.empty() ? tr(": lens bilgisi yok, listeden seçin.") : " · " + shot.lensModel + tr(" veritabanında bulunamadı.")));
     } else {
-        muted("Fotoğraftan: " + shot.cameraModel);
+        muted(tr("Fotoğraftan: ") + shot.cameraModel);
     }
 
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, 340.0f));
-    if (ImGui::BeginCombo("##Lens", lens != nullptr ? lens->displayName().c_str() : "Lens seçin...", ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("##Lens", lens != nullptr ? lens->displayName().c_str() : tr("Lens seçin..."), ImGuiComboFlags_HeightLarge)) {
         if (ImGui::IsWindowAppearing()) {
             editor.search[0] = '\0';
             ImGui::SetKeyboardFocusHere();
         }
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##LensSearch", "Ara: marka, model, 24-70...", editor.search, sizeof(editor.search));
-        if (match.camera != nullptr) SircaWidgets::toggle("Tüm lensler", &editor.everyMount);
+        ImGui::InputTextWithHint("##LensSearch", tr("Ara: marka, model, 24-70..."), editor.search, sizeof(editor.search));
+        if (match.camera != nullptr) SircaWidgets::toggle(tr("Tüm lensler"), &editor.everyMount);
         const std::vector<const LensLibrary::Lens*> rows =
             LensLibrary::search(editor.search, editor.everyMount ? nullptr : match.camera, MAX_LENS_ROWS);
         ImGui::BeginChild("##LensRows", ImVec2(0.0f, 230.0f));
@@ -651,17 +654,17 @@ void lensEditor(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjust
                 chooseLens(adjustment, *row, match, row == match.lens ? shot : LensLibrary::Shot{{}, {}, {}, shot.focal, shot.focal35, shot.aperture, shot.distance});
                 ImGui::CloseCurrentPopup();
             }
-            ImGui::SetItemTooltip("Ölçüldüğü algılayıcı: %.2fx\nBozulma: %s · Renk sapması: %s · Köşe kararması: %s", row->cropFactor,
+            ImGui::SetItemTooltip(tr("Ölçüldüğü algılayıcı: %.2fx\nBozulma: %s · Renk sapması: %s · Köşe kararması: %s"), row->cropFactor,
                                   row->distortion.empty() ? "yok" : "var", row->fringing.empty() ? "yok" : "var",
                                   row->vignetting.empty() ? "yok" : "var");
             ImGui::PopID();
         }
-        if (rows.empty()) muted("Eşleşen lens yok.");
-        else if (rows.size() == MAX_LENS_ROWS) muted("İlk 200 lens; daraltmak için arayın.");
+        if (rows.empty()) muted(tr("Eşleşen lens yok."));
+        else if (rows.size() == MAX_LENS_ROWS) muted(tr("İlk 200 lens; daraltmak için arayın."));
         ImGui::EndChild();
         ImGui::EndCombo();
     }
-    if (match.lens != nullptr && match.lens != lens && DialogFrame::secondaryButton("Fotoğraftan bul", ImVec2(-FLT_MIN, 0.0f))) {
+    if (match.lens != nullptr && match.lens != lens && DialogFrame::secondaryButton(tr("Fotoğraftan bul"), ImVec2(-FLT_MIN, 0.0f))) {
         chooseLens(adjustment, *match.lens, match, shot);
     }
     if (lens == nullptr) return;
@@ -675,7 +678,7 @@ void lensEditor(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjust
         const Krender::ParameterDefinition* found = parameter(key);
         if (found == nullptr) return;
         ImGui::BeginDisabled(!available);
-        numberSlider(adjustment, *found, found->nameTr.c_str());
+        numberSlider(adjustment, *found, found->displayName().c_str());
         ImGui::EndDisabled();
     };
     row("siddet_bozulma", !lens->distortion.empty());
@@ -687,21 +690,21 @@ void lensEditor(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjust
     bool changed = false;
     if (lens->maxFocal > lens->minFocal) {
         float focal = adjustment.value("odak", lens->minFocal);
-        if (SircaWidgets::propertySlider("Odak", "##LensFocal", &focal, lens->minFocal, lens->maxFocal, "%.0f mm", SircaWidgets::SliderOptions{})) {
+        if (SircaWidgets::propertySlider(tr("Odak"), "##LensFocal", &focal, lens->minFocal, lens->maxFocal, "%.0f mm", SircaWidgets::SliderOptions{})) {
             adjustment.setValue("odak", focal);
             changed = true;
         }
     }
     if (!lens->vignetting.empty()) {
         float aperture = adjustment.value("diyafram", lens->minAperture);
-        if (SircaWidgets::propertySlider("Diyafram", "##LensAperture", &aperture, std::max(lens->minAperture, 0.9f), 32.0f, "f/%.1f",
+        if (SircaWidgets::propertySlider(tr("Diyafram"), "##LensAperture", &aperture, std::max(lens->minAperture, 0.9f), 32.0f, "f/%.1f",
                                          SircaWidgets::SliderOptions{true})) {
             adjustment.setValue("diyafram", aperture);
             changed = true;
         }
     }
     if (changed) updateLens(adjustment, lens, shot.distance);
-    muted("Makine JPEG'i kendisi düzelttiyse profili kapatın. Ölçümler: Lensfun, CC BY-SA 3.0.");
+    muted(tr("Makine JPEG'i kendisi düzelttiyse profili kapatın. Ölçümler: Lensfun, CC BY-SA 3.0."));
 }
 
 } // namespace
@@ -722,7 +725,7 @@ void AdjustmentEditors::compositeHistogram(const ImageHistogram* histogram, cons
     const int bin = std::clamp(static_cast<int>((x - min.x) / width * ImageHistogram::BINS), 0, ImageHistogram::BINS - 1);
     drawList->AddLine(ImVec2(x, min.y), ImVec2(x, max.y), SircaTheme::u32(palette.textMuted));
     const auto percent = [&](int channel) { return 100.0 * histogram->bins[channel][bin] / static_cast<double>(histogram->total); };
-    ImGui::SetTooltip("Ton %d\nKırmızı %%%.2f\nYeşil %%%.2f\nMavi %%%.2f\nParlaklık %%%.2f\nOrtalama parlaklık %.0f", bin,
+    ImGui::SetTooltip(tr("Ton %d\nKırmızı %%%.2f\nYeşil %%%.2f\nMavi %%%.2f\nParlaklık %%%.2f\nOrtalama parlaklık %.0f"), bin,
                       percent(ImageHistogram::RED), percent(ImageHistogram::GREEN), percent(ImageHistogram::BLUE),
                       percent(ImageHistogram::LUMINANCE), histogram->mean(ImageHistogram::LUMINANCE) * 255.0f);
 }
@@ -754,7 +757,7 @@ void AdjustmentEditors::parameters(Kdata::WorkspaceStateData& state, Kdata::Laye
                             });
     if (onlyCurves) {
         std::vector<std::string> names;
-        for (const Krender::ParameterDefinition& parameter : parameters) names.push_back(parameter.nameTr);
+        for (const Krender::ParameterDefinition& parameter : parameters) names.push_back(parameter.displayName());
         tabs("##Curves", names);
         const float fields = ImGui::GetFrameHeightWithSpacing() + 10.0f;
         curveEditor(state, adjustment, parameters[editor.tab], std::max(150.0f, ImGui::GetContentRegionAvail().y - fields));
@@ -762,18 +765,18 @@ void AdjustmentEditors::parameters(Kdata::WorkspaceStateData& state, Kdata::Laye
     }
     if (!definition.groups.empty()) {
         std::vector<std::string> names;
-        for (const Krender::ParameterGroup& group : definition.groups) names.push_back(group.nameTr);
+        for (const Krender::ParameterGroup& group : definition.groups) names.push_back(group.displayName());
         tabs("##Groups", names);
     }
     for (const Krender::ParameterDefinition& parameter : parameters) {
         if (parameter.group >= 0 && parameter.group != editor.tab) continue;
         switch (parameter.type) {
-            case Krender::ParameterType::NUMBER: numberSlider(adjustment, parameter, parameter.nameTr.c_str()); break;
+            case Krender::ParameterType::NUMBER: numberSlider(adjustment, parameter, parameter.displayName().c_str()); break;
             case Krender::ParameterType::COLOR:  colorRow(adjustment, parameter); break;
             case Krender::ParameterType::LUT:    lutRow(state, adjustment, parameter); break;
             case Krender::ParameterType::CURVE:
                 ImGui::PushID(parameter.key.c_str());
-                ImGui::TextUnformatted(parameter.nameTr.c_str());
+                ImGui::TextUnformatted(parameter.displayName().c_str());
                 curveEditor(state, adjustment, parameter, 150.0f);
                 ImGui::PopID();
                 break;

@@ -1,4 +1,5 @@
 #include "Layers/QuickTextToolbox.h"
+#include "Platform/Locale.h"
 #include "Theme/SircaWidgets.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Text/FontCatalog.h"
@@ -7,6 +8,8 @@
 #include <cctype>
 #include <string>
 #include <vector>
+
+using Kcore::tr;
 
 namespace {
 
@@ -57,7 +60,7 @@ void popupLabel(const char* text) {
 void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style, float width) {
     ImGui::SetNextItemWidth(width);
     if (!ImGui::BeginCombo("##TextFont", Kutil::FontCatalog::displayName(style.fontFamily), ImGuiComboFlags_HeightLargest)) {
-        ImGui::SetItemTooltip("Font ailesi");
+        ImGui::SetItemTooltip(tr("Font ailesi"));
         return;
     }
 
@@ -68,7 +71,7 @@ void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style, float width) {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();   // klavye gezintisi kapalı: ImGui kendisi kapatmaz
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##FontFilter", "Font ara...", fontFilter, sizeof(fontFilter));
+    ImGui::InputTextWithHint("##FontFilter", tr("Font ara..."), fontFilter, sizeof(fontFilter));
 
     // İlk açılışta sistem fontları taranır.
     const std::vector<Kutil::FontFamily>& families = Kutil::FontCatalog::families();
@@ -102,7 +105,7 @@ void QuickTextToolbox::renderFontCombo(Kdata::TextStyle& style, float width) {
             ImGui::PopID();
         }
     }
-    if (visible.empty()) popupLabel("Eşleşen font yok");
+    if (visible.empty()) popupLabel(tr("Eşleşen font yok"));
     ImGui::EndChild();
     ImGui::EndCombo();
 }
@@ -121,10 +124,10 @@ void QuickTextToolbox::renderAlignment(Kdata::TextStyle& style, float iconSide) 
         Icon icon;
         const char* tooltip;
     };
-    static const AlignOption alignOptions[] = {
-        { Kdata::TextAlignment::LEFT,   "Sola##Text",   Icon::Align_Left,   "Sola hizala" },
-        { Kdata::TextAlignment::CENTER, "Orta##Text",   Icon::Align_Center, "Ortala" },
-        { Kdata::TextAlignment::RIGHT,  "Saga##Text",   Icon::Align_Right,  "Sağa hizala" }
+    const AlignOption alignOptions[] = {
+        { Kdata::TextAlignment::LEFT,   "Sola##Text",   Icon::Align_Left,   tr("Sola hizala") },
+        { Kdata::TextAlignment::CENTER, "Orta##Text",   Icon::Align_Center, tr("Ortala") },
+        { Kdata::TextAlignment::RIGHT,  "Saga##Text",   Icon::Align_Right,  tr("Sağa hizala") }
     };
     for (int i = 0; i < 3; ++i) {
         const AlignOption& option = alignOptions[i];
@@ -138,7 +141,7 @@ void QuickTextToolbox::renderAlignment(Kdata::TextStyle& style, float iconSide) 
 ImVec2 QuickTextToolbox::renderCompact(Kdata::TextStyle& style) {
     constexpr float side = COMPACT_ICON_SIDE;
     ToolboxUI::pushFloatingPanelStyle();
-    ImGui::BeginChild("Metin Çubuğu", ImVec2(0.0f, ToolboxUI::barHeight(side)), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX,
+    ImGui::BeginChild(tr("Metin Çubuğu"), ImVec2(0.0f, ToolboxUI::barHeight(side)), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX,
                       ToolboxUI::floatingPanelFlags());
 
     ToolboxUI::pushInlineFieldStyle(side);
@@ -147,18 +150,18 @@ ImVec2 QuickTextToolbox::renderCompact(Kdata::TextStyle& style) {
     ToolboxUI::barNext();
     ToolboxUI::pushInlineFieldStyle(side);
     renderSize(style);
-    ImGui::SetItemTooltip("Yazı boyutu");
+    ImGui::SetItemTooltip(tr("Yazı boyutu"));
     ToolboxUI::popInlineFieldStyle();
     ToolboxUI::barNext();
     ToolboxUI::pushInlineFieldStyle(side);
     ToolboxUI::colorSwatch("##TextColor", style.color);
     ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Yazı rengi");
+    ImGui::SetItemTooltip(tr("Yazı rengi"));
 
     ToolboxUI::barSeparator(side);
-    if (ToolboxUI::toolButton("Kalin##Compact", Icon::Bold, side, style.isBold, "Kalın (Ctrl+B)")) style.isBold = !style.isBold;
+    if (ToolboxUI::toolButton("Kalin##Compact", Icon::Bold, side, style.isBold, tr("Kalın (Ctrl+B)"))) style.isBold = !style.isBold;
     ToolboxUI::barNext();
-    if (ToolboxUI::toolButton("Italik##Compact", Icon::Italic, side, style.isItalic, "İtalik (Ctrl+I)")) style.isItalic = !style.isItalic;
+    if (ToolboxUI::toolButton("Italik##Compact", Icon::Italic, side, style.isItalic, tr("İtalik (Ctrl+I)"))) style.isItalic = !style.isItalic;
     ToolboxUI::barSeparator(side);
     renderAlignment(style, side);
 
@@ -188,7 +191,7 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
     ToolboxUI::pushInlineFieldStyle(iconSide);
     renderSize(style);
     ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Yazı boyutu");
+    ImGui::SetItemTooltip(tr("Yazı boyutu"));
 
     ToolboxUI::barNext(ToolboxUI::ITEM_SPACING * 3.0f);
 
@@ -197,7 +200,7 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
     ToolboxUI::pushInlineFieldStyle(iconSide);
     ToolboxUI::colorSwatch("##TextColor", style.color);
     ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Yazı rengi");
+    ImGui::SetItemTooltip(tr("Yazı rengi"));
 
     ToolboxUI::barSeparator(iconSide);
 
@@ -214,10 +217,10 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
         const char* tooltip;
     };
     const ToggleOption toggles[] = {
-        { &style.isBold,          "Kalin##Text",  Icon::Bold,           "Kalın" },
-        { &style.isItalic,        "Italik##Text", Icon::Italic,         "İtalik" },
-        { &style.isUnderline,     "Alti##Text",   Icon::Text_Underline, "Altı çizili" },
-        { &style.isStrikethrough, "Ustu##Text",   Icon::Text_Strike,    "Üstü çizili" }
+        { &style.isBold,          "Kalin##Text",  Icon::Bold,           tr("Kalın") },
+        { &style.isItalic,        "Italik##Text", Icon::Italic,         tr("İtalik") },
+        { &style.isUnderline,     "Alti##Text",   Icon::Text_Underline, tr("Altı çizili") },
+        { &style.isStrikethrough, "Ustu##Text",   Icon::Text_Strike,    tr("Üstü çizili") }
     };
     for (int i = 0; i < 4; ++i) {
         if (i > 0) ToolboxUI::barNext();
@@ -231,17 +234,17 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
     // Aralık
     const bool spaced = style.letterSpacing != 0.0f || style.lineSpacing != 1.0f;
     if (effectPopup("Aralik##Text", "TextSpacingPopup", Icon::Text_Spacing, iconSide, spaced,
-                    "Harf ve satır aralığı", nullptr)) {
-        popupLabel("Harf aralığı");
+                    tr("Harf ve satır aralığı"), nullptr)) {
+        popupLabel(tr("Harf aralığı"));
         float letter = style.letterSpacing * 100.0f;
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         if (Kui::SircaWidgets::slider("##LetterSpacing", &letter, -20.0f, 100.0f, "%.0f%%")) {
             style.letterSpacing = letter / 100.0f;
         }
-        popupLabel("Satır aralığı");
+        popupLabel(tr("Satır aralığı"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         Kui::SircaWidgets::slider("##LineSpacing", &style.lineSpacing, 0.5f, 3.0f, "%.2fx");
-        if (ImGui::Button("Sıfırla##Spacing", ImVec2(POPUP_FIELD_WIDTH, 0.0f))) {
+        if (ImGui::Button(tr("Sıfırla##Spacing"), ImVec2(POPUP_FIELD_WIDTH, 0.0f))) {
             style.letterSpacing = 0.0f;
             style.lineSpacing = 1.0f;
         }
@@ -251,14 +254,14 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
     ToolboxUI::barNext();
 
     // Dış çizgi
-    if (effectPopup("Kontur##Text", "TextOutlinePopup", Icon::Text_Outline, iconSide, style.hasOutline,
-                    "Dış çizgi", &style.hasOutline)) {
-        Kui::SircaWidgets::toggle("Dış çizgi", &style.hasOutline);
+    if (effectPopup(tr("Kontur##Text"), "TextOutlinePopup", Icon::Text_Outline, iconSide, style.hasOutline,
+                    tr("Dış çizgi"), &style.hasOutline)) {
+        Kui::SircaWidgets::toggle(tr("Dış çizgi"), &style.hasOutline);
         ImGui::BeginDisabled(!style.hasOutline);
-        popupLabel("Kalınlık");
+        popupLabel(tr("Kalınlık"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         Kui::SircaWidgets::slider("##OutlineWidth", &style.outlineWidth, 0.5f, 40.0f, "%.1f px", Kui::SircaWidgets::SliderOptions{true});
-        popupLabel("Renk");
+        popupLabel(tr("Renk"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         ImGui::ColorEdit4("##OutlineColor", style.outlineColor, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
         ImGui::EndDisabled();
@@ -269,21 +272,21 @@ void QuickTextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
 
     // Gölge
     if (effectPopup("Golge##Text", "TextShadowPopup", Icon::Text_Shadow, iconSide, style.hasShadow,
-                    "Gölge", &style.hasShadow)) {
-        Kui::SircaWidgets::toggle("Gölge", &style.hasShadow);
+                    tr("Gölge"), &style.hasShadow)) {
+        Kui::SircaWidgets::toggle(tr("Gölge"), &style.hasShadow);
         ImGui::BeginDisabled(!style.hasShadow);
-        popupLabel("Sağa kaydırma");
+        popupLabel(tr("Sağa kaydırma"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         Kui::SircaWidgets::slider("##ShadowOffsetX", &style.shadowOffsetX, -60.0f, 60.0f, "%.0f px",
                                   Kui::SircaWidgets::SliderOptions{false, 3.0f});
-        popupLabel("Aşağı kaydırma");
+        popupLabel(tr("Aşağı kaydırma"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         Kui::SircaWidgets::slider("##ShadowOffsetY", &style.shadowOffsetY, -60.0f, 60.0f, "%.0f px",
                                   Kui::SircaWidgets::SliderOptions{false, 3.0f});
-        popupLabel("Bulanıklık");
+        popupLabel(tr("Bulanıklık"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         Kui::SircaWidgets::slider("##ShadowBlur", &style.shadowBlur, 0.0f, 60.0f, "%.0f px");
-        popupLabel("Renk");
+        popupLabel(tr("Renk"));
         ImGui::SetNextItemWidth(POPUP_FIELD_WIDTH);
         ImGui::ColorEdit4("##ShadowColor", style.shadowColor, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
         ImGui::EndDisabled();

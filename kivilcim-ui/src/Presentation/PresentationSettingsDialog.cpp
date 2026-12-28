@@ -1,4 +1,5 @@
 #include "Presentation/PresentationSettingsDialog.h"
+#include "Platform/Locale.h"
 
 #include "Audio/AudioPlayer.h"
 #include "Data/WorkspaceStateData.h"
@@ -11,6 +12,8 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -63,7 +66,7 @@ bool audioRow(const char* id, Kdata::WorkspaceStateData& state, std::string& pat
     ImGui::SameLine();
     const float nameWidth = ImGui::GetContentRegionAvail().x - (buttonWidth + ImGui::GetStyle().ItemSpacing.x) * (path.empty() ? 1.0f : 3.0f);
     ImGui::AlignTextToFramePadding();
-    const std::string name = path.empty() ? std::string("Yok") : PresentationAudio::fileName(path);
+    const std::string name = path.empty() ? std::string(tr("Yok")) : PresentationAudio::fileName(path);
     ImGui::PushStyleColor(ImGuiCol_Text, path.empty() ? SircaTheme::palette().textFaint : SircaTheme::palette().text);
     ImGui::PushClipRect(ImGui::GetCursorScreenPos(), ImVec2(ImGui::GetCursorScreenPos().x + std::max(nameWidth, 20.0f),
                                                             ImGui::GetCursorScreenPos().y + lineHeight), true);
@@ -74,7 +77,7 @@ bool audioRow(const char* id, Kdata::WorkspaceStateData& state, std::string& pat
     ImGui::SameLine(ImGui::GetCursorPosX() + 0.0f);
     ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (buttonWidth + ImGui::GetStyle().ItemSpacing.x) * (path.empty() ? 1.0f : 3.0f) +
                          ImGui::GetStyle().ItemSpacing.x);
-    if (ImGui::Button(path.empty() ? "Seç..." : "Değiştir", buttonSize)) {
+    if (ImGui::Button(path.empty() ? tr("Seç...") : tr("Değiştir"), buttonSize)) {
         std::string error;
         const std::string imported = PresentationAudio::pickAndImport(state.project, pickTitle, error);
         if (!imported.empty()) {
@@ -83,7 +86,7 @@ bool audioRow(const char* id, Kdata::WorkspaceStateData& state, std::string& pat
             }
             path = imported;
             changed = true;
-            message = "Ses projenin sesler/ klasörüne kopyalandı.";
+            message = tr("Ses projenin sesler/ klasörüne kopyalandı.");
             messageError = false;
         } else if (!error.empty()) {
             message = error;
@@ -94,7 +97,7 @@ bool audioRow(const char* id, Kdata::WorkspaceStateData& state, std::string& pat
         ImGui::SameLine();
         PresentationAudio::previewButton("dinle", path, volume, buttonSize);
         ImGui::SameLine();
-        if (ImGui::Button("Kaldır", buttonSize)) {
+        if (ImGui::Button(tr("Kaldır"), buttonSize)) {
             if (AudioPlayer::instance().currentPath(AudioPlayer::Channel::PREVIEW) == path) {
                 AudioPlayer::instance().stop(AudioPlayer::Channel::PREVIEW);
             }
@@ -103,10 +106,10 @@ bool audioRow(const char* id, Kdata::WorkspaceStateData& state, std::string& pat
         }
     }
     if (!path.empty()) {
-        DialogFrame::fieldLabel("Ses düzeyi");
+        DialogFrame::fieldLabel(tr("Ses düzeyi"));
         ImGui::SetNextItemWidth(-1.0f);
         int percent = static_cast<int>(volume * 100.0f + 0.5f);
-        if (ImGui::SliderInt("##duzey", &percent, 0, 100, "%%%d")) {
+        if (ImGui::SliderInt("##duzey", &percent, 0, 100, tr("%%%d"))) {
             volume = std::clamp(percent / 100.0f, 0.0f, 1.0f);
             if (AudioPlayer::instance().currentPath(AudioPlayer::Channel::PREVIEW) == path) {
                 AudioPlayer::instance().setVolume(AudioPlayer::Channel::PREVIEW, volume);
@@ -129,29 +132,30 @@ void PresentationSettingsDialog::render(Kdata::WorkspaceStateData& state, ImGuiI
         return;
     }
     if (!opened) {
-        DialogFrame::open(POPUP_ID);
+        DialogFrame::open(tr(POPUP_ID));
         message.clear();
         opened = true;
     }
-    if (!DialogFrame::begin(POPUP_ID, viewportId, DIALOG_WIDTH)) return;
+    if (!DialogFrame::begin(tr(POPUP_ID), viewportId, DIALOG_WIDTH)) return;
 
     Kdata::PresentationSettings& settings = pages.settings;
     const Kdata::PresentationSettings before = settings;
     bool changed = false;
 
-    bool closeRequested = DialogFrame::header(Icon::Settings, "Sunum ayarları",
-                                              "Slayt boyutu, müzik, sayfa sesleri ve gösterim.", "##SunumAyarlariKapat");
+    bool closeRequested = DialogFrame::header(Icon::Settings, tr("Sunum ayarları"),
+                                              tr("Slayt boyutu, müzik, sayfa sesleri ve gösterim."), "##SunumAyarlariKapat");
 
     // İçerik kaydırılabilir: alçak pencerede alt çubuk (Kapat / Gösterimi başlat) ekranda kalır.
-    const float maxContentHeight = std::max(160.0f, ImGui::GetWindowViewport()->Size.y - 360.0f);
+    const float maxContentHeight = std::max(160.0f, std::min(ImGui::GetWindowViewport()->Size.y - 360.0f,
+                                                             ImGui::GetMainViewport()->Size.y - 190.0f));   // ImGui pencereyi ana pencerenin boyuyla sınırlar
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, maxContentHeight));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::BeginChild("##SunumAyarlariIcerik", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
 
     // ------------------------------------------------ slayt boyutu
-    DialogFrame::sectionHeader("Slayt boyutu");
+    DialogFrame::sectionHeader(tr("Slayt boyutu"));
     const char* labels[PRESET_COUNT];
-    for (int i = 0; i < PRESET_COUNT; ++i) labels[i] = SLIDE_PRESETS[i].label;
+    for (int i = 0; i < PRESET_COUNT; ++i) labels[i] = tr(SLIDE_PRESETS[i].label);
     int preset = presetIndex(settings);
     if (DialogFrame::segmented("##SlaytBoyutu", &preset, labels, PRESET_COUNT)) {
         if (SLIDE_PRESETS[preset].width >= 0) {
@@ -165,7 +169,7 @@ void PresentationSettingsDialog::render(Kdata::WorkspaceStateData& state, ImGuiI
     if (presetIndex(settings) == PRESET_COUNT - 1) {
         int size[2] = {settings.slideWidth, settings.slideHeight};
         ImGui::SetNextItemWidth(220.0f);
-        if (ImGui::InputInt2("piksel##OzelBoyut", size)) {
+        if (ImGui::InputInt2(tr("piksel##OzelBoyut"), size)) {
             settings.slideWidth = std::clamp(size[0], 16, 8192);
             settings.slideHeight = std::clamp(size[1], 16, 8192);
         }
@@ -173,57 +177,57 @@ void PresentationSettingsDialog::render(Kdata::WorkspaceStateData& state, ImGuiI
     {
         char info[160];
         if (settings.slideWidth > 0) {
-            std::snprintf(info, sizeof(info), "Yeni boş sayfalar %d × %d açılır; PPTX slaytları bu orana göre yazılır.",
+            std::snprintf(info, sizeof(info), tr("Yeni boş sayfalar %d × %d açılır; PPTX slaytları bu orana göre yazılır."),
                           settings.slideWidth, settings.slideHeight);
         } else {
-            std::snprintf(info, sizeof(info), "Yeni boş sayfalar etkin sayfanın boyutunda açılır; PPTX ilk sayfanın oranını kullanır (%d × %d).",
+            std::snprintf(info, sizeof(info), tr("Yeni boş sayfalar etkin sayfanın boyutunda açılır; PPTX ilk sayfanın oranını kullanır (%d × %d)."),
                           pages.pages.front().width, pages.pages.front().height);
         }
         faintText(info);
     }
 
     // ------------------------------------------------ müzik
-    DialogFrame::sectionHeader("Arka plan müziği");
-    faintText("Gösterim boyunca tüm sayfalarda çalar.");
-    changed |= audioRow("muzik", state, settings.musicPath, settings.musicVolume, "Arka plan müziği seç", message, messageError);
+    DialogFrame::sectionHeader(tr("Arka plan müziği"));
+    faintText(tr("Gösterim boyunca tüm sayfalarda çalar."));
+    changed |= audioRow("muzik", state, settings.musicPath, settings.musicVolume, tr("Arka plan müziği seç"), message, messageError);
     if (!settings.musicPath.empty()) {
-        SircaWidgets::toggle("Bitince başa dön", &settings.musicLoop);
-        SircaWidgets::toggle("Sayfa sesi çalarken müziği kıs", &settings.duckMusic);
+        SircaWidgets::toggle(tr("Bitince başa dön"), &settings.musicLoop);
+        SircaWidgets::toggle(tr("Sayfa sesi çalarken müziği kıs"), &settings.duckMusic);
     }
 
     // ------------------------------------------------ sayfa sesi
     if (pages.valid(pages.activeIndex)) {
         Kdata::PageData& page = pages.pages[pages.activeIndex];
         char title[192];
-        std::snprintf(title, sizeof(title), "Sayfa sesi · %d. %s", pages.activeIndex + 1, page.name.c_str());
+        std::snprintf(title, sizeof(title), tr("Sayfa sesi · %d. %s"), pages.activeIndex + 1, page.name.c_str());
         DialogFrame::sectionHeader(title);
-        faintText("Gösterimde bu sayfa açılınca bir kez çalar (anlatım, efekt). Diğer sayfaların sesi şeritteki sağ tık menüsünden de eklenir.");
-        changed |= audioRow("sayfa", state, page.audioPath, page.audioVolume, "Sayfa sesi seç", message, messageError);
+        faintText(tr("Gösterimde bu sayfa açılınca bir kez çalar (anlatım, efekt). Diğer sayfaların sesi şeritteki sağ tık menüsünden de eklenir."));
+        changed |= audioRow("sayfa", state, page.audioPath, page.audioVolume, tr("Sayfa sesi seç"), message, messageError);
         int withAudio = 0;
         for (const Kdata::PageData& p : pages.pages) withAudio += p.audioPath.empty() ? 0 : 1;
         if (withAudio > 0) {
             char info[96];
-            std::snprintf(info, sizeof(info), "Sesli sayfa: %d / %d", withAudio, pages.count());
+            std::snprintf(info, sizeof(info), tr("Sesli sayfa: %d / %d"), withAudio, pages.count());
             faintText(info);
         }
     }
 
     // ------------------------------------------------ gösterim
-    DialogFrame::sectionHeader("Gösterim");
+    DialogFrame::sectionHeader(tr("Gösterim"));
     bool automatic = settings.autoAdvance > 0.0f;
-    if (SircaWidgets::toggle("Sayfaları otomatik geç", &automatic)) settings.autoAdvance = automatic ? 5.0f : 0.0f;
+    if (SircaWidgets::toggle(tr("Sayfaları otomatik geç"), &automatic)) settings.autoAdvance = automatic ? 5.0f : 0.0f;
     if (automatic) {
         ImGui::SetNextItemWidth(220.0f);
-        ImGui::SliderFloat("saniye##Sure", &settings.autoAdvance, 1.0f, 60.0f, "%.0f sn");
+        ImGui::SliderFloat(tr("saniye##Sure"), &settings.autoAdvance, 1.0f, 60.0f, tr("%.0f sn"));
         settings.autoAdvance = std::clamp(settings.autoAdvance, 1.0f, 600.0f);
-        SircaWidgets::toggle("Sayfa sesinin bitmesini bekle", &settings.advanceAfterAudio);
+        SircaWidgets::toggle(tr("Sayfa sesinin bitmesini bekle"), &settings.advanceAfterAudio);
     }
-    SircaWidgets::toggle("Son sayfadan sonra başa dön", &settings.loopShow);
-    faintText("Gösterim: F5 baştan, Shift+F5 bu sayfadan. Sağ ok / boşluk / tıklama ileri, sol ok geri, Esc çıkış.");
+    SircaWidgets::toggle(tr("Son sayfadan sonra başa dön"), &settings.loopShow);
+    faintText(tr("Gösterim: F5 baştan, Shift+F5 bu sayfadan. Sağ ok / boşluk / tıklama ileri, sol ok geri, Esc çıkış."));
 
     if (!message.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, messageError ? SircaTheme::palette().danger : SircaTheme::palette().textFaint);
-        ImGui::TextWrapped("%s", message.c_str());
+        ImGui::TextWrapped("%s", tr(message).c_str());
         ImGui::PopStyleColor();
     }
 
@@ -231,7 +235,7 @@ void PresentationSettingsDialog::render(Kdata::WorkspaceStateData& state, ImGuiI
     ImGui::PopStyleColor();
 
     bool cancelled = false;
-    const bool start = DialogFrame::footer("Değişiklikler sunumla kaydedilir.", "Gösterimi başlat", true, cancelled, "Kapat");
+    const bool start = DialogFrame::footer(tr("Değişiklikler sunumla kaydedilir."), tr("Gösterimi başlat"), true, cancelled, tr("Kapat"));
     if (start) pages.showRequested = true;
     if (start || cancelled || closeRequested) {
         AudioPlayer::instance().stop(AudioPlayer::Channel::PREVIEW);

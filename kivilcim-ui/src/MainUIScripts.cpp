@@ -6,6 +6,7 @@
 // burada, kare başında ana iş parçacığında uygulanır.
 
 #include "MainUI.h"
+#include "Platform/Locale.h"
 
 #include "Export/ImageExporter.h"
 #include "Persistence/FileDialogs.h"
@@ -17,6 +18,8 @@
 #include <algorithm>
 #include <cctype>
 #include <iostream>
+
+using Kcore::tr;
 
 namespace {
 
@@ -102,19 +105,19 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
     }
     if (change.kind == Kind::PICK_OPEN || change.kind == Kind::PICK_SAVE) {
         // Başlıkta eklentinin adı: kullanıcı hangi eklentinin sorduğunu bilir.
-        const std::string title = change.pluginName + ": " + (change.text.empty() ? std::string("Dosya seç") : change.text);
+        const std::string title = change.pluginName + ": " + (change.text.empty() ? std::string(tr("Dosya seç")) : change.text);
         const std::vector<std::string> extensions = splitExtensions(change.extra);
         if (change.kind == Kind::PICK_OPEN) {
-            result.text = Kui::FileDialogs::openFile(documentProject.imagePath, title.c_str(), "Dosyalar", extensions);
+            result.text = Kui::FileDialogs::openFile(documentProject.imagePath, title.c_str(), tr("Dosyalar"), extensions);
         } else {
             const std::string extension = extensions.empty() ? std::string() : extensions.front();
-            result.text = Kui::FileDialogs::saveFile("", title.c_str(), extension.empty() ? "Dosya" : extension.c_str() + 1,
+            result.text = Kui::FileDialogs::saveFile("", title.c_str(), extension.empty() ? tr("Dosya") : extension.c_str() + 1,
                                                      extension.c_str());
         }
         return result;
     }
 
-    if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return failWith("açık belge yok");
+    if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) return failWith(tr("açık belge yok"));
     Kdata::PagesData& pages = appState.pages;
     const auto indexOf = [&pages](int pageId) {
         for (int i = 0; i < pages.count(); ++i) {
@@ -130,8 +133,8 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
                                     change.kind == Kind::PAGE_SOUND || change.kind == Kind::AUTO_ADVANCE ||
                                     change.kind == Kind::SLIDE_SIZE || change.kind == Kind::TRANSITION;
     if (presentationChange) {
-        if (!Kui::PresentationFeature::available()) return failWith("Sunum eklentisi kurulu değil (Eklentiler › Keşfet)");
-        if (!pages.presentation) return failWith("belge sunum değil; önce Dosya › Sunuma çevir");
+        if (!Kui::PresentationFeature::available()) return failWith(tr("Sunum eklentisi kurulu değil (Eklentiler › Keşfet)"));
+        if (!pages.presentation) return failWith(tr("belge sunum değil; önce Dosya › Sunuma çevir"));
     }
     // Ses dosyası projeye kopyalanır (arayüzdeki "Ses ekle..." gibi); boş yol sesi kaldırır.
     const auto importSound = [&](std::string& target, float& volume) {
@@ -141,7 +144,7 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             imported = Kui::PresentationAudio::importFile(documentProject, change.text, error);
             if (imported.empty()) {
                 result.ok = false;
-                result.error = "ses eklenemedi: " + error;
+                result.error = tr("ses eklenemedi: ") + error;
                 return;
             }
         }
@@ -152,8 +155,8 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
 
     switch (change.kind) {
         case Kind::SHOW_START:
-            if (!validNumber(change.number)) return failWith("sayfa " + std::to_string(change.number) + " yok (" + range + ")");
-            if (presentationShow.active()) return failWith("gösterim zaten sürüyor");
+            if (!validNumber(change.number)) return failWith(tr(std::string("sayfa ") + std::to_string(change.number) + " yok (" + range + ")"));
+            if (presentationShow.active()) return failWith(tr("gösterim zaten sürüyor"));
             pages.showRequested = true;
             pages.showFromIndex = change.number - 1;
             return result;
@@ -165,7 +168,7 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             return result;
         case Kind::PAGE_SOUND: {
             const int index = indexOf(change.pageId);
-            if (index < 0) return failWith("sayfa artık yok");
+            if (index < 0) return failWith(tr("sayfa artık yok"));
             importSound(pages.pages[index].audioPath, pages.pages[index].audioVolume);
             return result;
         }
@@ -180,18 +183,18 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             return result;
         case Kind::TRANSITION: {
             const int index = indexOf(change.pageId);
-            if (index < 0) return failWith("sayfa artık yok");
+            if (index < 0) return failWith(tr("sayfa artık yok"));
             Kdata::PageTransition next;
             if (!change.text.empty()) {
                 const Krender::TransitionDefinition* definition = Krender::TransitionRegistry::find(change.text);
-                if (definition == nullptr) return failWith("geçiş bulunamadı: '" + change.text + "' (ör. kivilcim.gecisler/solma)");
+                if (definition == nullptr) return failWith(tr("geçiş bulunamadı: '") + change.text + tr("' (ör. kivilcim.gecisler/solma)"));
                 next.id = definition->id;
                 next.duration = change.value > 0.0 ? static_cast<float>(change.value) : definition->duration;
                 next.direction = pages.pages[index].transition.direction;
                 if (!change.extra.empty()) {
                     Krender::TransitionDirection direction = Krender::TransitionDirection::LEFT;
                     if (!Krender::parseDirection(change.extra, direction)) {
-                        return failWith("bilinmeyen yön '" + change.extra + "' (sol, sag, yukari, asagi)");
+                        return failWith(tr("bilinmeyen yön '") + change.extra + "' (sol, sag, yukari, asagi)");
                     }
                     next.direction = static_cast<int>(direction);
                 }
@@ -204,33 +207,33 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
         }
         case Kind::ADD_PAGE: {
             // Tek sayfalı (sunum olmayan) belgede sayfa şeridi yok: sayfa eklemek sunuma çevirmeyi gerektirir.
-            if (!pages.presentation) return failWith("belge sunum değil; önce Dosya › Sunuma çevir");
+            if (!pages.presentation) return failWith(tr("belge sunum değil; önce Dosya › Sunuma çevir"));
             if (change.text.empty()) {
                 addBlankPage(pages.count(), false);
                 result.pageId = pages.pages.back().id;
                 return result;
             }
-            if (!Kui::FileDialogs::isSupportedImage(change.text)) return failWith("desteklenmeyen görsel: " + change.text);
+            if (!Kui::FileDialogs::isSupportedImage(change.text)) return failWith(tr("desteklenmeyen görsel: ") + change.text);
             const int index = addPagesFromImages({change.text}, pages.count());
-            if (index < 0) return failWith("görsel eklenemedi: " + change.text);
+            if (index < 0) return failWith(tr("görsel eklenemedi: ") + change.text);
             result.pageId = pages.pages[index].id;
             return result;
         }
         case Kind::GO_TO:
-            if (!validNumber(change.number)) return failWith("sayfa " + std::to_string(change.number) + " yok (" + range + ")");
+            if (!validNumber(change.number)) return failWith(tr(std::string("sayfa ") + std::to_string(change.number) + " yok (" + range + ")"));
             switchPage(change.number - 1);
             return result;
         case Kind::MOVE_PAGE: {
             const int from = indexOf(change.pageId);
-            if (from < 0) return failWith("sayfa artık yok");
-            if (!validNumber(change.number)) return failWith("geçersiz hedef " + std::to_string(change.number) + " (" + range + ")");
+            if (from < 0) return failWith(tr("sayfa artık yok"));
+            if (!validNumber(change.number)) return failWith(tr("geçersiz hedef ") + std::to_string(change.number) + " (" + range + ")");
             movePage(from, change.number - 1);
             return result;
         }
         case Kind::RENAME_PAGE: {
             const int index = indexOf(change.pageId);
-            if (index < 0) return failWith("sayfa artık yok");
-            if (change.text.empty()) return failWith("sayfa adı boş olamaz");
+            if (index < 0) return failWith(tr("sayfa artık yok"));
+            if (change.text.empty()) return failWith(tr("sayfa adı boş olamaz"));
             if (pages.pages[index].name != change.text) {
                 pages.pages[index].name = change.text;
                 pages.structureModified = true;
@@ -243,7 +246,7 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             if (!extension.empty() && extension.front() == '.') extension.erase(0, 1);
             Kdata::ExportFormat format = Kdata::ExportFormat::PDF;
             if (!formatFromName(change.extra.empty() ? extension : change.extra, format)) {
-                return failWith("bilinmeyen biçim '" + (change.extra.empty() ? extension : change.extra) +
+                return failWith(tr("bilinmeyen biçim '") + (change.extra.empty() ? extension : change.extra) +
                                 "' (pdf, pptx, odp, png, jpg, tiff, bmp, tga)");
             }
             // Betiğe izin verilen yol tam olarak yazılır: uzantı biçimle uyuşmalı. Belge biçimleri (pdf, pptx,
@@ -261,7 +264,7 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             std::string message;
             bool success = false;
             if (pathKey(written) != pathKey(change.text)) {
-                message = "uzantı biçimle uyuşmuyor (" + std::string(Kio::ImageExporter::extension(format)) + " bekleniyor): " + change.text;
+                message = tr("uzantı biçimle uyuşmuyor (") + std::string(Kio::ImageExporter::extension(format)) + " bekleniyor): " + change.text;
             } else {
                 success = writeExport(message);
             }
@@ -271,7 +274,7 @@ Kplugin::ChangeResult MainUI::applyScriptChange(const Kplugin::DocumentChange& c
             return result;
         }
         default:
-            return failWith("bilinmeyen istek");
+            return failWith(tr("bilinmeyen istek"));
     }
 }
 

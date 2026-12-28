@@ -1,7 +1,10 @@
 #include "Layers/QuickSelectionToolbox.h"
+#include "Platform/Locale.h"
 #include "Theme/SircaWidgets.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+
+using Kcore::tr;
 
 void QuickSelectionToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide) {
     if (!state) return;
@@ -24,28 +27,28 @@ void QuickSelectionToolbox::render(Kdata::WorkspaceStateData* state, const ImVec
 
     if (state->tools.activeCanvasTool == Kdata::CanvasTool::SELECT_WAND) {
         Kdata::ColorSelectContext& color = state->tools.colorSelectCtx;
-        if (ToolboxUI::toolButton("Degnek##Color", Icon::Magic_Wand, iconSide, !color.range, "Sihirli değnek: tıklanan yere benzeyen alan")) color.range = false;
+        if (ToolboxUI::toolButton("Degnek##Color", Icon::Magic_Wand, iconSide, !color.range, tr("Sihirli değnek: tıklanan yere benzeyen alan"))) color.range = false;
         ToolboxUI::barNext();
         if (ToolboxUI::toolButton("Aralik##Color", Icon::Swatches, iconSide, color.range,
-                                  "Renk aralığı: rengi resmin tamamında bulur; Shift+tık yeni örnek ekler")) color.range = true;
+                                  tr("Renk aralığı: rengi resmin tamamında bulur; Shift+tık yeni örnek ekler"))) color.range = true;
         ToolboxUI::barSeparator(iconSide);
-        ToolboxUI::barLabel("Tolerans", iconSide);
+        ToolboxUI::barLabel(tr("Tolerans"), iconSide);
         ToolboxUI::barNext();
         ToolboxUI::pushInlineFieldStyle(iconSide);
         ImGui::SetNextItemWidth(130.0f);
         Kui::SircaWidgets::slider("##ColorTolerance", &color.tolerance, 0.0f, 100.0f, "%.0f");
         ToolboxUI::popInlineFieldStyle();
-        ImGui::SetItemTooltip("Renk farkına izin. Tıkladıktan sonra değiştirince seçim yenilenir.");
+        ImGui::SetItemTooltip(tr("Renk farkına izin. Tıkladıktan sonra değiştirince seçim yenilenir."));
         ToolboxUI::barSeparator(iconSide);
     }
 
-    ToolboxUI::barLabel("Yumuşatma", iconSide);
+    ToolboxUI::barLabel(tr("Yumuşatma"), iconSide);
     ToolboxUI::barNext();
     ToolboxUI::pushInlineFieldStyle(iconSide);
     ImGui::SetNextItemWidth(170.0f);
     Kui::SircaWidgets::slider("##SelectionFeather", &selection.feather, 0.0f, 250.0f, "%.0f px");
     ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Seçim kenarının yumuşatma yarıçapı");
+    ImGui::SetItemTooltip(tr("Seçim kenarının yumuşatma yarıçapı"));
 
     ToolboxUI::endBar();
 }

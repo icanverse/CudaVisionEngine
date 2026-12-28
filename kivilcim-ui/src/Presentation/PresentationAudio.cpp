@@ -1,4 +1,5 @@
 #include "Presentation/PresentationAudio.h"
+#include "Platform/Locale.h"
 
 #include "Audio/AudioPlayer.h"
 #include "Data/ProjectData.h"
@@ -6,6 +7,8 @@
 #include "Persistence/ProjectStore.h"
 
 #include <vector>
+
+using Kcore::tr;
 
 namespace Kui::PresentationAudio {
 
@@ -35,14 +38,14 @@ std::string pickAndImport(const Kdata::ProjectData& project, const char* title, 
     error.clear();
     std::vector<std::string> extensions;
     for (const char* const* e = AudioPlayer::extensions(); *e != nullptr; ++e) extensions.push_back(std::string(".") + *e);
-    const std::string chosen = FileDialogs::openFile("", title, "Ses dosyaları (WAV, MP3, FLAC)", extensions);
+    const std::string chosen = FileDialogs::openFile("", title, tr("Ses dosyaları (WAV, MP3, FLAC)"), extensions);
     if (chosen.empty()) return {};
     return importFile(project, chosen, error);
 }
 
 std::string importFile(const Kdata::ProjectData& project, const std::string& chosen, std::string& error) {
     if (!AudioPlayer::isSupported(chosen)) {
-        error = "Bu ses biçimi desteklenmiyor (WAV, MP3, FLAC).";
+        error = tr("Bu ses biçimi desteklenmiyor (WAV, MP3, FLAC).");
         return {};
     }
     return ProjectStore::importAudio(project, chosen, error);
@@ -57,7 +60,7 @@ bool previewButton(const char* id, const std::string& pathUtf8, float volume, co
     const bool playing = player.isPlaying(AudioPlayer::Channel::PREVIEW) &&
                          player.currentPath(AudioPlayer::Channel::PREVIEW) == pathUtf8;
     ImGui::PushID(id);
-    const bool pressed = ImGui::Button(playing ? "Durdur" : "Dinle", size);
+    const bool pressed = ImGui::Button(playing ? tr("Durdur") : tr("Dinle"), size);
     ImGui::PopID();
     if (pressed) {
         if (playing) player.stop(AudioPlayer::Channel::PREVIEW);

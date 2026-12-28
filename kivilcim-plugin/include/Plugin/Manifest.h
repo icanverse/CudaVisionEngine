@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_PLUGIN_PLUGIN_MANIFEST_H
 #define KIVILCIM_PLUGIN_PLUGIN_MANIFEST_H
 
+#include "Platform/Locale.h"
 #include "Plugin/KvlcmText.h"
 
 #include <compare>
@@ -28,7 +29,7 @@ namespace Kplugin {
     };
 
     const char* tierKeyword(Tier tier);
-    const char* tierName(Tier tier, bool english = false);
+    const char* tierName(Tier tier, bool english = Kcore::Locale::english());
 
     struct Version {
         int major = 0;
@@ -95,7 +96,10 @@ namespace Kplugin {
         std::string script;                    // betik kademesi: paket içi ana betik yolu
         std::vector<Contribution> contributions;
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& description(bool english = Kcore::Locale::english()) const {
+            return english && !descriptionEn.empty() ? descriptionEn : descriptionTr;
+        }
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
 

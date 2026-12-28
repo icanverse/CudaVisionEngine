@@ -1,4 +1,5 @@
 #include "Dialogs/ImportDialog.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "Persistence/FileDialogs.h"
@@ -8,6 +9,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <vector>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -53,7 +56,7 @@ void ImportDialog::loadPreview(const std::string& path) {
 }
 
 bool ImportDialog::pickFiles(Kdata::WorkspaceStateData& state) {
-    std::vector<std::string> picked = FileDialogs::openFiles(state.project.imagePath, "Görsel içe aktar", "Görseller",
+    std::vector<std::string> picked = FileDialogs::openFiles(state.project.imagePath, tr("Görsel içe aktar"), tr("Görseller"),
                                                              FileDialogs::imageExtensions());
     picked.erase(std::remove_if(picked.begin(), picked.end(),
                                 [](const std::string& path) { return !FileDialogs::isSupportedImage(path); }),
@@ -95,8 +98,8 @@ bool ImportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) 
     const std::size_t count = context.paths.size();
     const bool several = count > 1;
 
-    DialogFrame::header(Icon::Import, "İçe aktar", several ? "Seçilen görseller belgeye nasıl eklensin?"
-                                                           : "Görsel belgeye nasıl eklensin?");
+    DialogFrame::header(Icon::Import, tr("İçe aktar"), several ? tr("Seçilen görseller belgeye nasıl eklensin?")
+                                                           : tr("Görsel belgeye nasıl eklensin?"));
 
     const float aspect = previewHeight > 0 ? static_cast<float>(previewWidth) / previewHeight : 1.0f;
     DialogFrame::preview(previewTexture, aspect, ImVec2(PREVIEW_WIDTH, PREVIEW_HEIGHT));
@@ -105,7 +108,7 @@ bool ImportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) 
     ImGui::BeginGroup();
     const float fieldWidth = ImGui::GetContentRegionAvail().x;
 
-    DialogFrame::fieldLabel(several ? "Dosyalar" : "Dosya");
+    DialogFrame::fieldLabel(several ? tr("Dosyalar") : tr("Dosya"));
     for (std::size_t i = 0; i < std::min(count, LISTED_NAMES); ++i) {
         const std::string name = fileName(context.paths[i]);
         const std::string shown = ellipsize(name, fieldWidth);
@@ -114,23 +117,23 @@ bool ImportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) 
     }
     if (count > LISTED_NAMES) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-        ImGui::Text("ve %d dosya daha", static_cast<int>(count - LISTED_NAMES));
+        ImGui::Text(tr("ve %d dosya daha"), static_cast<int>(count - LISTED_NAMES));
         ImGui::PopStyleColor();
     }
-    if (DialogFrame::secondaryButton("Değiştir…", ImVec2(92.0f, ImGui::GetFrameHeight()))) pickFiles(state);
+    if (DialogFrame::secondaryButton(tr("Değiştir…"), ImVec2(92.0f, ImGui::GetFrameHeight()))) pickFiles(state);
 
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
-    DialogFrame::fieldLabel("Eklenecek yer");
-    static const char* const targets[] = {"Katman", "Yeni sayfa"};
+    DialogFrame::fieldLabel(tr("Eklenecek yer"));
+    const char* const targets[] = {tr("Katman"), tr("Yeni sayfa")};
     DialogFrame::segmented("##ImportTarget", &context.target, targets, 2, fieldWidth);
 
     std::string hint;
     if (context.target == Kdata::ImportContext::AS_LAYER) {
-        hint = several ? "Her görsel, bu sayfada ayrı bir katman olur." : "Görsel, bu sayfada yeni bir katman olur.";
-        hint += " Sayfadan büyükse sığacak kadar küçültülür.";
+        hint = several ? tr("Her görsel, bu sayfada ayrı bir katman olur.") : tr("Görsel, bu sayfada yeni bir katman olur.");
+        hint += tr(" Sayfadan büyükse sığacak kadar küçültülür.");
     } else {
-        hint = several ? "Her görsel, bu sayfadan sonra ayrı bir sayfa olur." : "Görsel, bu sayfadan sonra yeni bir sayfa olur.";
-        if (!state.pages.presentation) hint += " Belge sunuma çevrilir, sayfa şeridi açılır.";
+        hint = several ? tr("Her görsel, bu sayfadan sonra ayrı bir sayfa olur.") : tr("Görsel, bu sayfadan sonra yeni bir sayfa olur.");
+        if (!state.pages.presentation) hint += tr(" Belge sunuma çevrilir, sayfa şeridi açılır.");
     }
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
@@ -142,15 +145,15 @@ bool ImportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) 
     if (!error.empty()) {
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-        ImGui::TextWrapped("%s", error.c_str());
+        ImGui::TextWrapped("%s", tr(error).c_str());
         ImGui::PopStyleColor();
     }
 
     std::string info;
-    if (several) info = std::to_string(count) + " görsel";
+    if (several) info = std::to_string(count) + tr(" görsel");
     else if (previewWidth > 0) info = std::to_string(previewWidth) + " × " + std::to_string(previewHeight) + " px";
     bool cancelled = false;
-    const bool confirmed = DialogFrame::footer(info.c_str(), "İçe aktar", !context.paths.empty(), cancelled);
+    const bool confirmed = DialogFrame::footer(info.c_str(), tr("İçe aktar"), !context.paths.empty(), cancelled);
     DialogFrame::end();
 
     if (cancelled) close(state);

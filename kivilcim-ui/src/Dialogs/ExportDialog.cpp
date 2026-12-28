@@ -1,4 +1,5 @@
 #include "Dialogs/ExportDialog.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "Layers/ToolboxIconButton.h"
@@ -16,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -121,7 +124,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     if (!DialogFrame::begin(POPUP_ID, viewportId, DIALOG_WIDTH)) return false;
     const ThemePalette& palette = SircaTheme::palette();
 
-    DialogFrame::header(Icon::Export, "Dışa aktar", "Birleştirilmiş görüntü seçilen formatta dosyaya yazılır.");
+    DialogFrame::header(Icon::Export, tr("Dışa aktar"), tr("Birleştirilmiş görüntü seçilen formatta dosyaya yazılır."));
 
     // ---------------------------------------------------------------- önizleme
     int baseWidth = 0, baseHeight = 0;
@@ -132,7 +135,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     SircaTheme::pushFont(FontRole::SMALL);
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + PREVIEW_WIDTH);
-    if (state.crop.isCropped()) ImGui::TextUnformatted("Kırpma uygulanır.");
+    if (state.crop.isCropped()) ImGui::TextUnformatted(tr("Kırpma uygulanır."));
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
     SircaTheme::popFont();
@@ -144,7 +147,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     const float fieldWidth = ImGui::GetContentRegionAvail().x;
 
     // Format: üstte görsel, altta belge / sunum (seçili olmayan satırda seçim görünmez).
-    DialogFrame::fieldLabel("Görsel");
+    DialogFrame::fieldLabel(tr("Görsel"));
     static const char* const imageFormats[] = {"PNG", "JPEG", "BMP", "TGA", "TIFF"};
     static const Kdata::ExportFormat imageValues[] = {Kdata::ExportFormat::PNG, Kdata::ExportFormat::JPEG,
                                                       Kdata::ExportFormat::BMP, Kdata::ExportFormat::TGA,
@@ -163,7 +166,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         context.pluginFormat.clear();
         pluginFormat = nullptr;
     }
-    DialogFrame::fieldLabel("Belge ve sunum");
+    DialogFrame::fieldLabel(tr("Belge ve sunum"));
     int documentFormat = -1;
     if (pluginFormat == nullptr) for (int i = 0; i < 3; ++i) if (context.format == documentValues[i]) documentFormat = i;
     if (DialogFrame::segmented("##ExportDocumentFormat", &documentFormat, documentFormats, 3, fieldWidth)) {
@@ -172,7 +175,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         pluginFormat = nullptr;
     }
     if (!pluginFormats.empty()) {
-        DialogFrame::fieldLabel("Eklentiler");
+        DialogFrame::fieldLabel(tr("Eklentiler"));
         std::vector<std::string> names;
         std::vector<const char*> labels;
         int selected = -1;
@@ -192,19 +195,19 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         SircaTheme::pushFont(FontRole::SMALL);
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
-        ImGui::TextWrapped("Dosyayı eklenti yazar; yalnızca seçilen dosyaya yazabilir.");
+        ImGui::TextWrapped(tr("Dosyayı eklenti yazar; yalnızca seçilen dosyaya yazabilir."));
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
         SircaTheme::popFont();
     }
     if (!pluginSelected && Kio::ImageExporter::supportsHighBitDepth(context.format)) {
-        DialogFrame::fieldLabel("Bit derinliği");
+        DialogFrame::fieldLabel(tr("Bit derinliği"));
         static const char* const depths[] = {"8 bit", "16 bit"};
         int depth = context.bitDepth == 16 ? 1 : 0;
         if (DialogFrame::segmented("##ExportBitDepth", &depth, depths, 2, fieldWidth)) context.bitDepth = depth == 1 ? 16 : 8;
     }
     if (!pluginSelected && Kio::ImageExporter::supportsIcc(context.format)) {
-        DialogFrame::fieldLabel("Renk profili");
+        DialogFrame::fieldLabel(tr("Renk profili"));
         static const char* const profiles[] = {"sRGB", "Display P3", "Adobe RGB"};
         int profile = std::clamp(context.outputProfile, 0, 2);
         if (DialogFrame::segmented("##ExportProfile", &profile, profiles, 3, fieldWidth)) context.outputProfile = profile;
@@ -214,7 +217,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     const bool allPages = exportsAllPages(state);
     if (pageCount > 1 && !pluginSelected) {
         char label[48];
-        std::snprintf(label, sizeof(label), "Tüm sayfalar (%d)", pageCount);
+        std::snprintf(label, sizeof(label), tr("Tüm sayfalar (%d)"), pageCount);
         SircaWidgets::toggle(label, &context.allPages);
     }
     const bool document = Kio::ImageExporter::isDocumentFormat(context.format);
@@ -222,10 +225,10 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     const char* note = nullptr;
     char noteBuffer[384];
     if (context.format == Kdata::ExportFormat::PPTX || context.format == Kdata::ExportFormat::ODP) {
-        const char* reader = context.format == Kdata::ExportFormat::PPTX ? "PowerPoint, Google Slaytlar ve Keynote açar."
-                                                                         : "LibreOffice Impress açar.";
+        const char* reader = context.format == Kdata::ExportFormat::PPTX ? tr("PowerPoint, Google Slaytlar ve Keynote açar.")
+                                                                         : tr("LibreOffice Impress açar.");
         if (allPages) {
-            std::snprintf(noteBuffer, sizeof(noteBuffer), "%d slaytlık sunum (slayt boyutu ilk sayfadan): %s", pageCount, reader);
+            std::snprintf(noteBuffer, sizeof(noteBuffer), tr("%d slaytlık sunum (slayt boyutu ilk sayfadan): %s"), pageCount, reader);
             const bool tools = PresentationFeature::available();
             // Geçişler: PowerPoint'te karşılığı olmayanlar Solma olur, eklentisi kurulu olmayanlar yazılmaz.
             int transitions = 0, replaced = 0, missing = 0;
@@ -244,23 +247,23 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
                 if (state.pages.presentation && PresentationFeature::hasData(state.pages)) {
                     const std::size_t used = std::strlen(noteBuffer);
                     std::snprintf(noteBuffer + used, sizeof(noteBuffer) - used,
-                                  " Sunum eklentisi kurulu olmadığı için müzik, sesler ve geçişler yazılmaz.");
+                                  tr(" Sunum eklentisi kurulu olmadığı için müzik, sesler ve geçişler yazılmaz."));
                 }
             } else if (context.format == Kdata::ExportFormat::ODP) {
-                if (transitions > 0) append(" Geçişler (%d) yalnızca PPTX'e yazılır.", transitions);
+                if (transitions > 0) append(tr(" Geçişler (%d) yalnızca PPTX'e yazılır."), transitions);
             } else {
-                if (replaced > 0) append(" PowerPoint'te karşılığı olmayan %d geçiş Solma olarak yazılır.", replaced);
-                if (missing > 0) append(" Eklentisi kurulu olmayan %d geçiş yazılmaz.", missing);
+                if (replaced > 0) append(tr(" PowerPoint'te karşılığı olmayan %d geçiş Solma olarak yazılır."), replaced);
+                if (missing > 0) append(tr(" Eklentisi kurulu olmayan %d geçiş yazılmaz."), missing);
             }
         } else {
-            std::snprintf(noteBuffer, sizeof(noteBuffer), "Tek slaytlık sunum: %s", reader);
+            std::snprintf(noteBuffer, sizeof(noteBuffer), tr("Tek slaytlık sunum: %s"), reader);
         }
         note = noteBuffer;
     } else if (allPages && document) {
-        std::snprintf(noteBuffer, sizeof(noteBuffer), "%d sayfalık PDF; her sayfa kendi boyutunda.", pageCount);
+        std::snprintf(noteBuffer, sizeof(noteBuffer), tr("%d sayfalık PDF; her sayfa kendi boyutunda."), pageCount);
         note = noteBuffer;
     } else if (allPages) {
-        note = "Her sayfa ayrı dosyaya yazılır: ad_01, ad_02…";
+        note = tr("Her sayfa ayrı dosyaya yazılır: ad_01, ad_02…");
     }
     if (note != nullptr) {
         SircaTheme::pushFont(FontRole::SMALL);
@@ -274,23 +277,23 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
 
     const bool lossy = context.format == Kdata::ExportFormat::JPEG || context.format == Kdata::ExportFormat::PDF;
     if (lossy) {
-        DialogFrame::fieldLabel("Kalite");
+        DialogFrame::fieldLabel(tr("Kalite"));
         float quality = static_cast<float>(context.quality);
         ImGui::SetNextItemWidth(fieldWidth);
         if (SircaWidgets::slider("##ExportQuality", &quality, 1.0f, 100.0f, "%.0f", SircaWidgets::SliderOptions{false, 92.0f})) {
             context.quality = static_cast<int>(std::lround(quality));
         }
     } else if (Kio::ImageExporter::supportsTransparency(context.format)) {
-        SircaWidgets::toggle("Şeffaflığı koru", &context.keepTransparency);
+        SircaWidgets::toggle(tr("Şeffaflığı koru"), &context.keepTransparency);
     } else {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-        ImGui::TextUnformatted("BMP şeffaflık taşımaz; beyaz zemine düzleştirilir.");
+        ImGui::TextUnformatted(tr("BMP şeffaflık taşımaz; beyaz zemine düzleştirilir."));
         ImGui::PopStyleColor();
     }
 
     // Boyut
-    DialogFrame::fieldLabel("Boyut");
-    static const char* const scales[] = {"%25", "%50", "%100", "%200", "Özel"};
+    DialogFrame::fieldLabel(tr("Boyut"));
+    const char* const scales[] = {tr("%25"), tr("%50"), tr("%100"), tr("%200"), tr("Özel")};
     int scaleIndex = 4;
     if (!context.customSize) {
         for (int i = 0; i < 4; ++i) {
@@ -321,7 +324,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         ImGui::SameLine();
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2((lockWidth - 18.0f) * 0.5f, (ImGui::GetFrameHeight() - 18.0f) * 0.5f));
         if (ToolboxUI::toolButton("##ExportLock", context.lockAspect ? Icon::Link : Icon::Unlink, 18.0f, context.lockAspect,
-                                  context.lockAspect ? "En-boy oranı kilitli" : "En-boy oranı serbest")) {
+                                  context.lockAspect ? tr("En-boy oranı kilitli") : tr("En-boy oranı serbest"))) {
             context.lockAspect = !context.lockAspect;
         }
         ImGui::PopStyleVar();
@@ -341,13 +344,13 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
     if (outputWidth > workingCropWidth || outputHeight > workingCropHeight) {
-        ImGui::Text("Çalışma çözünürlüğü %d × %d; daha büyük çıktı büyütülerek üretilir.", workingCropWidth, workingCropHeight);
+        ImGui::Text(tr("Çalışma çözünürlüğü %d × %d; daha büyük çıktı büyütülerek üretilir."), workingCropWidth, workingCropHeight);
     }
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
 
     // Dosya
-    DialogFrame::fieldLabel("Dosya adı");
+    DialogFrame::fieldLabel(tr("Dosya adı"));
     const float extensionWidth = ImGui::CalcTextSize(".jpeg").x + 8.0f;
     ImGui::SetNextItemWidth(fieldWidth - extensionWidth);
     const bool enterPressed = ImGui::InputText("##ExportName", nameBuffer, sizeof(nameBuffer),
@@ -358,7 +361,7 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     ImGui::TextColored(palette.textMuted, "%s", pluginSelected ? ("." + pluginFormat->extension).c_str()
                                                                 : Kio::ImageExporter::extension(context.format));
 
-    DialogFrame::fieldLabel("Klasör");
+    DialogFrame::fieldLabel(tr("Klasör"));
     const float buttonWidth = 92.0f;
     const float pathWidth = fieldWidth - buttonWidth - ImGui::GetStyle().ItemSpacing.x;
     {
@@ -374,8 +377,8 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", context.folder.c_str());
     }
     ImGui::SameLine();
-    if (DialogFrame::secondaryButton("Değiştir…##ExportFolder", ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
-        const std::string picked = FileDialogs::pickFolder(context.folder, "Dışa aktarma klasörünü seçin");
+    if (DialogFrame::secondaryButton(tr("Değiştir…##ExportFolder"), ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
+        const std::string picked = FileDialogs::pickFolder(context.folder, tr("Dışa aktarma klasörünü seçin"));
         if (!picked.empty()) context.folder = picked;
     }
     ImGui::EndGroup();
@@ -384,21 +387,21 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     if (!lastMessage.empty()) {
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, lastSuccess ? palette.accent : palette.danger);
-        ImGui::TextWrapped("%s", lastMessage.c_str());
+        ImGui::TextWrapped("%s", tr(lastMessage).c_str());
         ImGui::PopStyleColor();
         if (lastSuccess) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Klasörde göster")) FileDialogs::revealInExplorer(lastPath);
+            if (ImGui::SmallButton(tr("Klasörde göster"))) FileDialogs::revealInExplorer(lastPath);
         }
     }
 
     const bool valid = !context.fileName.empty() && !context.folder.empty();
     char info[64];
-    if (pluginSelected) std::snprintf(info, sizeof(info), "Eklenti: %s", pluginFormat->displayName().c_str());
-    else if (allPages) std::snprintf(info, sizeof(info), "%d sayfa · %d × %d px", pageCount, outputWidth, outputHeight);
+    if (pluginSelected) std::snprintf(info, sizeof(info), tr("Eklenti: %s"), pluginFormat->displayName().c_str());
+    else if (allPages) std::snprintf(info, sizeof(info), tr("%d sayfa · %d × %d px"), pageCount, outputWidth, outputHeight);
     else std::snprintf(info, sizeof(info), "%d × %d px", outputWidth, outputHeight);
     bool cancelled = false;
-    const bool confirmed = DialogFrame::footer(info, "Dışa aktar", valid, cancelled, lastSuccess ? "Kapat" : "Vazgeç") ||
+    const bool confirmed = DialogFrame::footer(info, tr("Dışa aktar"), valid, cancelled, lastSuccess ? tr("Kapat") : tr("Vazgeç")) ||
                            (enterPressed && valid);
     DialogFrame::end();
 

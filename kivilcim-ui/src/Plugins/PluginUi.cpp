@@ -1,5 +1,6 @@
 #include "Plugins/PluginUi.h"
 
+#include "Platform/Locale.h"
 #include "Plugin/PluginRegistry.h"
 #include "Plugin/ScriptHost.h"
 #include "Plugins/PluginIcons.h"
@@ -345,7 +346,7 @@ void menuItems(Kplugin::MenuSlot slot, bool documentOpen) {
         const std::string label = item.displayName() + "##" + item.id;
         if (ImGui::MenuItem(label.c_str(), nullptr, false, documentOpen)) call(item, item.procedure);
         if (const auto plugin = Kplugin::PluginRegistry::find(item.pluginId)) {
-            ImGui::SetItemTooltip("Eklenti: %s", plugin->manifest.displayName().c_str());
+            ImGui::SetItemTooltip(Kcore::tr("Eklenti: %s"), plugin->manifest.displayName().c_str());
         }
     }
 }
@@ -367,7 +368,7 @@ void panel(const Kplugin::UiItem& item) {
         SircaTheme::popFont();
         if (const auto plugin = Kplugin::PluginRegistry::find(item.pluginId)) {
             ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-            ImGui::Text("Eklenti: %s", plugin->manifest.displayName().c_str());
+            ImGui::Text(Kcore::tr("Eklenti: %s"), plugin->manifest.displayName().c_str());
             ImGui::PopStyleColor();
         }
         ImGui::EndGroup();

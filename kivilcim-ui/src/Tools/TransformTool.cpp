@@ -1,6 +1,7 @@
 #include "Tools/TransformTool.h"
 
 #include "Data/LayerTree.h"
+#include "Platform/Locale.h"
 #include "Theme/SircaTheme.h"
 
 #include <algorithm>
@@ -391,7 +392,7 @@ void TransformTool::draw(ImDrawList* drawList, Kdata::WorkspaceStateData& state,
     if (drag == Drag::NONE) return;
     char label[64];
     if (drag == Drag::ROTATE) std::snprintf(label, sizeof(label), "%.1f°", t.rotation);
-    else if (drag == Drag::SCALE) std::snprintf(label, sizeof(label), "%%%.1f × %%%.1f", t.scaleX * 100.0f, t.scaleY * 100.0f);
+    else if (drag == Drag::SCALE) std::snprintf(label, sizeof(label), Kcore::tr("%%%.1f × %%%.1f"), t.scaleX * 100.0f, t.scaleY * 100.0f);
     else std::snprintf(label, sizeof(label), "%+d, %+d px", static_cast<int>(std::lround((t.posX - original.posX) * transform.imageWidth())),
                        static_cast<int>(std::lround((t.posY - original.posY) * transform.imageHeight())));
     const ImVec2 mouse = ImGui::GetIO().MousePos;

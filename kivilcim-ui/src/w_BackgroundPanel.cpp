@@ -1,6 +1,9 @@
 #include "w_BackgroundPanel.h"
+#include "Platform/Locale.h"
 #include "imgui.h"
 #include "Theme/SircaTheme.h"
+
+using Kcore::tr;
 
 void BackgroundPanel::render(float displayWidth, float displayHeight) {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -28,7 +31,7 @@ void BackgroundPanel::render(float displayWidth, float displayHeight) {
 
     ImGui::Begin("background", nullptr, bgFlags);
 
-    const char* altMetin = "Kıvılcım Görüntü Motoru ile destekleniyor";
+    const char* altMetin = tr("Kıvılcım Görüntü Motoru ile destekleniyor");
     ImVec2 textSize = ImGui::CalcTextSize(altMetin);
 
     float paddingX = 15.0f;

@@ -1,4 +1,5 @@
 #include "w_NotchPanel.h"
+#include "Platform/Locale.h"
 
 #include "imgui.h"
 #include "AssetsManager/IconManager.h"
@@ -21,6 +22,8 @@
 #include <cmath>
 #include <ctime>
 #include <string>
+
+using Kcore::tr;
 
 namespace {
 
@@ -112,17 +115,17 @@ long long activityTime(const Kdata::ProjectData& project) {
 }
 
 std::string formatRelativeTime(long long timestamp) {
-    if (timestamp <= 0) return "tarih yok";
+    if (timestamp <= 0) return tr("tarih yok");
 
     const long long diff = std::max(0LL, static_cast<long long>(std::time(nullptr)) - timestamp);
-    if (diff < 60) return "az önce";
-    if (diff < 3600) return std::to_string(diff / 60) + " dk önce";
-    if (diff < 86400) return std::to_string(diff / 3600) + " sa önce";
-    if (diff < 2 * 86400) return "dün";
-    if (diff < 7 * 86400) return std::to_string(diff / 86400) + " gün önce";
-    if (diff < 30 * 86400) return std::to_string(diff / (7 * 86400)) + " hf önce";
-    if (diff < 365 * 86400) return std::to_string(diff / (30 * 86400)) + " ay önce";
-    return std::to_string(diff / (365 * 86400)) + " yıl önce";
+    if (diff < 60) return tr("az önce");
+    if (diff < 3600) return std::to_string(diff / 60) + tr(" dk önce");
+    if (diff < 86400) return std::to_string(diff / 3600) + tr(" sa önce");
+    if (diff < 2 * 86400) return tr("dün");
+    if (diff < 7 * 86400) return std::to_string(diff / 86400) + tr(" gün önce");
+    if (diff < 30 * 86400) return std::to_string(diff / (7 * 86400)) + tr(" hf önce");
+    if (diff < 365 * 86400) return std::to_string(diff / (30 * 86400)) + tr(" ay önce");
+    return std::to_string(diff / (365 * 86400)) + tr(" yıl önce");
 }
 
 // Metni verilen genişliğe sığdırır; taşarsa UTF-8 karakter sınırından kesip "…" ekler.
@@ -329,7 +332,7 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(0.05f, appear));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
 
-    if (ImGui::Begin("Kıvılcım###KivilcimNotch", nullptr, flags)) {
+    if (ImGui::Begin(tr("Kıvılcım###KivilcimNotch"), nullptr, flags)) {
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         const ImVec2 windowMin = ImGui::GetWindowPos();
         const ImVec2 windowMax(windowMin.x + ImGui::GetWindowSize().x, windowMin.y + ImGui::GetWindowSize().y);
@@ -404,8 +407,8 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
 
         Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
         const float textY = barCenterY - ImGui::GetTextLineHeight() * 0.5f;
-        drawList->AddText(ImVec2(cursorX, textY), col(palette.text), "Kıvılcım");
-        cursorX += ImGui::CalcTextSize("Kıvılcım").x + 12.0f;
+        drawList->AddText(ImVec2(cursorX, textY), col(palette.text), tr("Kıvılcım"));
+        cursorX += ImGui::CalcTextSize(tr("Kıvılcım")).x + 12.0f;
         Kui::SircaTheme::popFont();
 
         // Canlı proje noktası (yavaşça nabız atar)
@@ -435,7 +438,7 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 9.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
         ImGui::SetCursorScreenPos(ImVec2(homeLeft, barCenterY - homeButtonSide * 0.5f));
-        if (ToolboxUI::toolButton("##NotchHome", Icon::Home, homeButtonSide - 14.0f, false, "Ana ekrana dön")) {
+        if (ToolboxUI::toolButton("##NotchHome", Icon::Home, homeButtonSide - 14.0f, false, tr("Ana ekrana dön"))) {
             result.homeRequested = true;
         }
         ImGui::PopStyleVar(3);
@@ -453,7 +456,7 @@ NotchPanel::Result NotchPanel::render(ImGuiID hostViewportId, unsigned int logoT
 
             Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
             drawList->AddText(ImVec2(windowMin.x + sideMargin + 6.0f, listTop + 9.0f),
-                              col(Kui::SircaTheme::withAlpha(palette.textMuted, listAlpha)), "Son projeler");
+                              col(Kui::SircaTheme::withAlpha(palette.textMuted, listAlpha)), tr("Son projeler"));
             Kui::SircaTheme::popFont();
 
             float rowTop = listTop + LIST_HEADER_HEIGHT;

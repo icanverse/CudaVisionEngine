@@ -252,7 +252,7 @@ namespace Kui {
         // Ayarın görünen adı; eklentisi yoksa kimliği.
         static std::string displayName(const Kdata::LayerAdjustment& adjustment) {
             const Krender::AdjustmentDefinition* found = definition(adjustment);
-            return found != nullptr ? found->nameTr : adjustment.kind;
+            return found != nullptr ? found->displayName() : adjustment.kind;
         }
 
         static bool hasVisible(const std::vector<Kdata::LayerAdjustment>& adjustments) {

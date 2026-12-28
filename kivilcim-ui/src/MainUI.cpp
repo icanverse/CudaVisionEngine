@@ -1,4 +1,7 @@
 #include "MainUI.h"
+#include "Platform/AppLog.h"
+#include "Platform/FatalDialog.h"
+#include "Platform/Locale.h"
 
 #include "Presentation/PresentationFeature.h"
 #include "Audio/AudioPlayer.h"
@@ -37,6 +40,8 @@
 #include "Plugins/PluginUi.h"
 #include <ctime>
 #include "TextureUtility/CudaDynamicTexture.cuh"
+
+using Kcore::tr;
 
 MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), logFont(nullptr) {
     IMGUI_CHECKVERSION();
@@ -85,6 +90,8 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
             userPrefs.vram_limit = 4096; // Güvenli varsayılan[cite: 17]
         }
 
+        userPrefs.language = Kcore::Locale::systemLanguage();
+        userPrefs.scriptLanguage = userPrefs.language == "tr_TR" ? 0 : 1;
         userPrefs.enableHardwareAcceleration = hwInfo.cudaAvailable;
         userPrefs.enableHardwareCuda = hwInfo.cudaAvailable;
 
@@ -267,7 +274,7 @@ void MainUI::openProject(int projectId) {
     // Sayfalar: kayıtlı liste, yoksa projenin kendisi tek sayfa. Yalnızca etkin sayfa GPU'ya yüklenir.
     Kui::ProjectStore::loadPages(openingRecovery != nullptr ? openingRecovery->stored : documentProject, appState.pages);
     if (appState.pages.presentation && !Kui::PresentationFeature::available() && Kui::PresentationFeature::hasData(appState.pages)) {
-        showDocumentMessage("Bu sunumun müzik, ses ve geçişleri Sunum eklentisi olmadan görünmez; belgede korunur.", false);
+        showDocumentMessage(tr("Bu sunumun müzik, ses ve geçişleri Sunum eklentisi olmadan görünmez; belgede korunur."), false);
     }
     if (pendingPresentation) {
         appState.pages.presentation = true;
@@ -562,7 +569,7 @@ void MainUI::requestApplicationClose() {
 }
 
 void MainUI::renderExitConfirm() {
-    constexpr const char* POPUP_ID = "Uygulamayı kapat###KivilcimExitConfirm";
+    const char* const POPUP_ID = tr("Uygulamayı kapat###KivilcimExitConfirm");
     if (exitConfirmRequested) {
         ImGui::OpenPopup(POPUP_ID);
         exitConfirmRequested = false;
@@ -587,14 +594,14 @@ void MainUI::renderExitConfirm() {
 
     if (ImGui::BeginPopupModal(POPUP_ID, nullptr, flags)) {
         Kui::SircaTheme::pushFont(Kui::FontRole::TITLE);
-        ImGui::TextUnformatted("Çalışma alanı açık");
+        ImGui::TextUnformatted(tr("Çalışma alanı açık"));
         Kui::SircaTheme::popFont();
 
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::Text("\"%s\" projesi çalışma alanında açık. Uygulama kapatılırsa kaydedilmemiş "
-                    "değişiklikler otomatik olarak kaydedilir.", appState.project.name.c_str());
+        ImGui::Text(tr("\"%s\" projesi çalışma alanında açık. Uygulama kapatılırsa kaydedilmemiş "
+                    "değişiklikler otomatik olarak kaydedilir."), appState.project.name.c_str());
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0.0f, 10.0f));
@@ -603,7 +610,7 @@ void MainUI::renderExitConfirm() {
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonSize.x * 2.0f - spacing);
 
-        if (ImGui::Button("Vazgeç", buttonSize) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (ImGui::Button(tr("Vazgeç"), buttonSize) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -611,7 +618,7 @@ void MainUI::renderExitConfirm() {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
         ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-        if (ImGui::Button("Kaydet ve kapat", buttonSize)) {
+        if (ImGui::Button(tr("Kaydet ve kapat"), buttonSize)) {
             ImGui::CloseCurrentPopup();
             closeWorkspace();   // kaydedilmemis degisiklik varsa kaydeder
             glfwSetWindowShouldClose(windowHandle, GLFW_TRUE);
@@ -642,7 +649,7 @@ void MainUI::saveWorkspaceProject() {
         resetRecoveryClock();
         Kplugin::ScriptHost::documentSaved();
     } else {
-        showDocumentMessage("Proje kaydedilemedi. Diskte yer ve klasöre yazma izni olduğundan emin olun.", true);
+        showDocumentMessage(tr("Proje kaydedilemedi. Diskte yer ve klasöre yazma izni olduğundan emin olun."), true);
     }
 }
 
@@ -656,7 +663,7 @@ void MainUI::saveProjectAs() {
     const std::filesystem::path folder = Kui::FileDialogs::fromUtf8(context.folder);
     std::filesystem::create_directories(folder, error);
     if (!std::filesystem::is_directory(folder, error)) {
-        saveAsDialog.reportFailure("Klasör oluşturulamadı veya erişilemiyor.");
+        saveAsDialog.reportFailure(tr("Klasör oluşturulamadı veya erişilemiyor."));
         return;
     }
 
@@ -675,7 +682,7 @@ void MainUI::saveProjectAs() {
     const auto memoryBefore = pageMemory;
     const std::set<int> previewsBefore = previewsToWrite;
     if (!savePages(copy, true)) {
-        saveAsDialog.reportFailure("Proje kaydedilemedi. Klasöre yazma izniniz olduğundan emin olun.");
+        saveAsDialog.reportFailure(tr("Proje kaydedilemedi. Klasöre yazma izniniz olduğundan emin olun."));
         return;
     }
 
@@ -718,7 +725,7 @@ void MainUI::exportImage() {
         const std::string path = Kui::ExportDialog::outputPath(appState);
         const bool queued = Kui::PluginUi::call(*plugin, plugin->procedure, {Kscript::ScriptArgument::ofText(path)}, {path});
         const std::string name = Kui::PluginUi::pluginName(*plugin);
-        exportDialog.reportResult(queued, queued ? name + " eklentisine gönderildi: " + path : name + " eklentisi çalışmıyor.");
+        exportDialog.reportResult(queued, queued ? name + tr(" eklentisine gönderildi: ") + path : name + tr(" eklentisi çalışmıyor."));
         return;
     }
     std::string message;
@@ -728,7 +735,7 @@ void MainUI::exportImage() {
 
 bool MainUI::writeExport(std::string& message) {
     if (currentMode != AppMode::WORKSPACE || !adjustmentPipeline.isReady()) {
-        message = "Belge hazır değil.";
+        message = tr("Belge hazır değil.");
         return false;
     }
     dropUnwrittenText();
@@ -805,7 +812,7 @@ bool MainUI::writeExport(std::string& message) {
         Kdata::CropData crop;
         bool fullResolution = false;
         if (!renderPageComposite(index, composite, compositeWidth, compositeHeight, crop, fullResolution)) {
-            message = allPages ? "Sayfa " + std::to_string(index + 1) + " üretilemedi." : "Görüntü hazır değil, birazdan tekrar deneyin.";
+            message = allPages ? tr("Sayfa ") + std::to_string(index + 1) + tr(" üretilemedi.") : tr("Görüntü hazır değil, birazdan tekrar deneyin.");
             return false;
         }
         previewOnly = previewOnly || !fullResolution;
@@ -847,12 +854,12 @@ bool MainUI::writeExport(std::string& message) {
         written = static_cast<int>(order.size());
     }
     if (allPages && !document) {
-        message = std::to_string(written) + " dosya kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename()) + "…";
+        message = std::to_string(written) + tr(" dosya kaydedildi: ") + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename()) + "…";
     } else {
-        message = "Kaydedildi: " + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
-        if (allPages) message += " (" + std::to_string(written) + " sayfa)";
+        message = tr("Kaydedildi: ") + Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).filename());
+        if (allPages) message += " (" + std::to_string(written) + tr(" sayfa)");
     }
-    if (previewOnly) message += " (önizleme çözünürlüğünde)";
+    if (previewOnly) message += tr(" (önizleme çözünürlüğünde)");
     return true;
 }
 
@@ -950,7 +957,7 @@ void MainUI::createMaterialLayer() {
     Knode::NodeGraph graph;
     std::vector<std::string> errors;
     if (request.createLayerGraph.empty() || !Knode::MaterialFile::read(request.createLayerGraph, graph, errors)) {
-        request.createLayerError = "Materyal uygulanamadı: " + (errors.empty() ? std::string("dosya okunamadı") : errors.front());
+        request.createLayerError = tr("Materyal uygulanamadı: ") + (errors.empty() ? std::string(tr("dosya okunamadı")) : errors.front());
         std::cerr << "[Materyal] " << request.createLayerError << "\n";
         request.createLayerGraph.clear();
         request.createLayerPath.clear();
@@ -976,7 +983,7 @@ void MainUI::createMaterialLayer() {
     }
     request.createdLayerId = layerStack.addMaterialLayer(appState.layers, settings, request.createLayerName);
     if (request.createdLayerId < 0) {
-        request.createLayerError = "Materyal katmanı eklenemedi.";
+        request.createLayerError = tr("Materyal katmanı eklenemedi.");
     } else {
         Kui::LayerAdjustments::selectLayer(appState, appState.layers.activeLayerIndex);
     }
@@ -1091,6 +1098,12 @@ void MainUI::applySettings() {
     limits.hostBytes = static_cast<std::size_t>(std::max(userPrefs.ram_limit, 1)) * MEGABYTE;
     Kcore::GpuMemory::setLimits(limits);
 
+    if (appliedLanguage != userPrefs.language) {
+        appliedLanguage = userPrefs.language;
+        Kcore::Locale::setLanguage(userPrefs.language);
+        const bool english = Kcore::Locale::english();
+        Kcore::AppLog::installCrashHandler(Kcore::FatalDialog::runtimeTitle(english), Kcore::FatalDialog::crashMessage(english));
+    }
     if (appliedCachePath != userPrefs.cache_path) {
         appliedCachePath = userPrefs.cache_path;
         Kui::ThumbnailCache::setRoot(userPrefs.cache_path);

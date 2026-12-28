@@ -236,6 +236,7 @@ private:
     std::chrono::steady_clock::time_point lastLibraryOpen{};   // kütüphaneden son açılış (çift tıklama süzgeci)
     void toggleTheme();
     void savePreferences();
+    std::string appliedLanguage;   // applySettings'in son uyguladığı arayüz dili
     void closeWorkspace();
     void saveWorkspaceProject();
     void saveProjectAs();       // Farklı kaydet penceresi onaylanınca

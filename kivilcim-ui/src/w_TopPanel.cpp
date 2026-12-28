@@ -1,4 +1,5 @@
 #include "w_TopPanel.h"
+#include "Platform/Locale.h"
 #include "WorkspaceTopPanel.h"
 #include "imgui.h"
 #include "Layers/ToolboxIconButton.h"
@@ -9,6 +10,8 @@
 #endif
 
 #include <GLFW/glfw3.h>
+
+using Kcore::tr;
 
 // DUZELTME: "static" eklendi. Onceden bu global bir degiskendi ve baska bir
 // .cpp dosyasinda ayni isimde global bir sey tanimlanirsa ODR (One Definition
@@ -144,7 +147,7 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
     if (barButton("##TopTheme", Icon::Contrast, SETTINGS_BUTTON_WIDTH)) {
         themeToggleRequested = true;
     }
-    ImGui::SetItemTooltip(isLight ? "Koyu moda geç" : "Açık moda geç");
+    ImGui::SetItemTooltip(isLight ? tr("Koyu moda geç") : tr("Açık moda geç"));
 
     // --- Ayarlar ---
     ImGui::SameLine(0, 0);
@@ -152,7 +155,7 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
     if (barButton("##TopSettings", Icon::Settings, SETTINGS_BUTTON_WIDTH, settingsTint)) {
         showPreferences = !showPreferences;
     }
-    ImGui::SetItemTooltip("Ayarlar");
+    ImGui::SetItemTooltip(tr("Ayarlar"));
 
     // Ayarlar ile pencere butonlari arasindaki ince ayrac
     ImGui::SameLine(0, 0);
@@ -169,13 +172,13 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
     if (barButton("##TopMinimize", Icon::Window_Minimize, WINDOW_BUTTON_WIDTH)) {
         glfwIconifyWindow(window);
     }
-    ImGui::SetItemTooltip("Küçült");
+    ImGui::SetItemTooltip(tr("Küçült"));
 
     ImGui::SameLine(0, 0);
     if (barButton("##TopMaximize", isMaximized ? Icon::Window_Restore : Icon::Window_Maximize, WINDOW_BUTTON_WIDTH)) {
         toggleMaximize(window);
     }
-    ImGui::SetItemTooltip(isMaximized ? "Eski boyut" : "Büyüt");
+    ImGui::SetItemTooltip(isMaximized ? tr("Eski boyut") : tr("Büyüt"));
 
     ImGui::PopStyleColor(2);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.1f, 0.15f, 1.0f));
@@ -185,7 +188,7 @@ void TopPanel::render(GLFWwindow* window, float displayWidth, unsigned int logoT
     if (barButton("##TopClose", Icon::Window_Close, WINDOW_BUTTON_WIDTH)) {
         closeRequested = true;
     }
-    ImGui::SetItemTooltip("Kapat");
+    ImGui::SetItemTooltip(tr("Kapat"));
 
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar(2);

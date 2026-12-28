@@ -4,6 +4,7 @@
 #include "Depth/DepthLayerDocument.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/KvlcmSerializer.h"
+#include "Platform/Locale.h"
 #include "Plugin/PluginRegistry.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/TransitionRegistry.h"
@@ -612,7 +613,7 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
         // Eski kayıt (ya da yeni proje): projenin kendisi tek sayfadır.
         Kdata::PageData page;
         page.id = 0;
-        page.name = "Sayfa 1";
+        page.name = std::string(Kcore::tr("Sayfa ")) + "1";
         page.imagePath = project.imagePath;
         page.width = project.projectWidth;
         page.height = project.projectHeight;
@@ -657,7 +658,7 @@ std::string ProjectStore::importAudio(const Kdata::ProjectData& project, const s
     std::error_code code;
     std::filesystem::create_directories(folder, code);
     if (code) {
-        error = "Ses klasörü oluşturulamadı.";
+        error = Kcore::tr("Ses klasörü oluşturulamadı.");
         return {};
     }
     // Zaten proje klasöründeyse kopyalanmaz.
@@ -674,7 +675,7 @@ std::string ProjectStore::importAudio(const Kdata::ProjectData& project, const s
     }
     std::filesystem::copy_file(source, target, code);
     if (code) {
-        error = "Ses dosyası kopyalanamadı: " + code.message();
+        error = Kcore::tr("Ses dosyası kopyalanamadı: ") + code.message();
         return {};
     }
     return FileDialogs::toUtf8(target);

@@ -1,4 +1,5 @@
 #include "Persistence/FileDialogs.h"
+#include "Platform/Locale.h"
 
 #include "Codec/RawDecoder.h"
 
@@ -13,6 +14,8 @@
 #include <shobjidl.h>
 #include <shellapi.h>
 #endif
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -74,7 +77,7 @@ std::string FileDialogs::sanitizeFileName(const std::string& name) {
         }
     }
     while (!result.empty() && (result.back() == ' ' || result.back() == '.')) result.pop_back();
-    return result.empty() ? std::string("adsız") : result;
+    return result.empty() ? std::string(tr("adsız")) : result;
 }
 
 std::vector<std::string> FileDialogs::imageExtensions() {
@@ -164,7 +167,8 @@ std::string pickFile(bool save, const std::string& initialUtf8, const char* titl
             pattern += L"*" + FileDialogs::fromUtf8(extension).wstring();
         }
         if (pattern.empty()) pattern = L"*.*";
-        const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {L"Tüm dosyalar", L"*.*"}};
+        const std::wstring allFiles = FileDialogs::fromUtf8(tr("Tüm dosyalar")).wstring();
+        const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {allFiles.c_str(), L"*.*"}};
         dialog->SetFileTypes(2, filters);
         if (save && wideExtension.size() > 1) dialog->SetDefaultExtension(wideExtension.c_str() + 1);
 
@@ -222,7 +226,8 @@ std::vector<std::string> pickFiles(const std::string& initialUtf8, const char* t
             pattern += L"*" + FileDialogs::fromUtf8(extension).wstring();
         }
         if (pattern.empty()) pattern = L"*.*";
-        const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {L"Tüm dosyalar", L"*.*"}};
+        const std::wstring allFiles = FileDialogs::fromUtf8(tr("Tüm dosyalar")).wstring();
+        const COMDLG_FILTERSPEC filters[] = {{name.c_str(), pattern.c_str()}, {allFiles.c_str(), L"*.*"}};
         dialog->SetFileTypes(2, filters);
 
         std::error_code error;

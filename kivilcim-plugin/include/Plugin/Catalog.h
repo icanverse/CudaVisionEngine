@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_PLUGIN_PLUGIN_CATALOG_H
 #define KIVILCIM_PLUGIN_PLUGIN_CATALOG_H
 
+#include "Platform/Locale.h"
 #include "Plugin/Download.h"
 #include "Plugin/Manifest.h"
 #include "Plugin/PluginInstaller.h"
@@ -46,7 +47,10 @@ namespace Kplugin {
         std::string archiveDigest;
         std::string packageDigest;
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& description(bool english = Kcore::Locale::english()) const {
+            return english && !descriptionEn.empty() ? descriptionEn : descriptionTr;
+        }
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             if (english && !nameEn.empty()) return nameEn;
             return nameTr.empty() ? id : nameTr;
         }

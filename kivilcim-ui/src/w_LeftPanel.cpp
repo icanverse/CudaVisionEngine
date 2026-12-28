@@ -1,4 +1,5 @@
 #include "w_LeftPanel.h"
+#include "Platform/Locale.h"
 #include "Persistence/FileDialogs.h"
 #include "Dialogs/DialogFrame.h"
 
@@ -40,6 +41,8 @@
 #include <shellapi.h>
 #endif
 
+using Kcore::tr;
+
 namespace {
 
 constexpr float PANEL_MARGIN = 15.0f;
@@ -71,7 +74,6 @@ ImU32 col(const ImVec4& color) {
 // Eylem seridi her temada koyu oldugu icin ikonlari beyaz kalir.
 const ImVec4 STRIP_ICON = ImVec4(1.0f, 1.0f, 1.0f, 0.95f);
 
-const char* SORT_LABELS[] = { "Son açılan", "Oluşturma tarihi", "Ad" };
 
 long long nowSeconds() {
     return static_cast<long long>(std::time(nullptr));
@@ -83,18 +85,18 @@ long long activityTime(const Kdata::ProjectData& project) {
 
 std::string formatRelativeTime(long long timestamp) {
     if (timestamp <= 0) {
-        return "tarih yok";
+        return tr("tarih yok");
     }
 
     const long long diff = std::max(0LL, nowSeconds() - timestamp);
-    if (diff < 60) return "az önce";
-    if (diff < 3600) return std::to_string(diff / 60) + " dk önce";
-    if (diff < 86400) return std::to_string(diff / 3600) + " sa önce";
-    if (diff < 2 * 86400) return "dün";
-    if (diff < 7 * 86400) return std::to_string(diff / 86400) + " gün önce";
-    if (diff < 30 * 86400) return std::to_string(diff / (7 * 86400)) + " hf önce";
-    if (diff < 365 * 86400) return std::to_string(diff / (30 * 86400)) + " ay önce";
-    return std::to_string(diff / (365 * 86400)) + " yıl önce";
+    if (diff < 60) return tr("az önce");
+    if (diff < 3600) return std::to_string(diff / 60) + tr(" dk önce");
+    if (diff < 86400) return std::to_string(diff / 3600) + tr(" sa önce");
+    if (diff < 2 * 86400) return tr("dün");
+    if (diff < 7 * 86400) return std::to_string(diff / 86400) + tr(" gün önce");
+    if (diff < 30 * 86400) return std::to_string(diff / (7 * 86400)) + tr(" hf önce");
+    if (diff < 365 * 86400) return std::to_string(diff / (30 * 86400)) + tr(" ay önce");
+    return std::to_string(diff / (365 * 86400)) + tr(" yıl önce");
 }
 
 std::string sizeLabel(const Kdata::ProjectData& project) {
@@ -111,7 +113,7 @@ std::string sizeLabel(const Kdata::ProjectData& project) {
 
 // Arama anahtarı: büyük/küçük harf ve Türkçe harf farkı gözetmez ("istanbul", "ISTANBUL" → "İstanbul").
 std::string searchKey(const std::string& text) {
-    static const std::pair<const char*, char> FOLDS[] = {
+    const std::pair<const char*, char> FOLDS[] = {
         {"İ", 'i'}, {"ı", 'i'}, {"Ş", 's'}, {"ş", 's'}, {"Ğ", 'g'}, {"ğ", 'g'}, {"Ü", 'u'}, {"ü", 'u'},
         {"Ö", 'o'}, {"ö", 'o'}, {"Ç", 'c'}, {"ç", 'c'}, {"Â", 'a'}, {"â", 'a'}, {"Î", 'i'}, {"î", 'i'},
         {"Û", 'u'}, {"û", 'u'},
@@ -179,7 +181,7 @@ void drawThumbnail(ImDrawList* drawList, const Kdata::ProjectData& project, ImVe
 
     if (project.textureID == 0) {
         if (loading) return;   // birazdan gelir; boş zemin yeter
-        const char* label = "Görsel yok";
+        const char* label = tr("Görsel yok");
         const ImVec2 textSize = ImGui::CalcTextSize(label);
         drawList->AddText(
             ImVec2((min.x + max.x - textSize.x) * 0.5f, (min.y + max.y - textSize.y) * 0.5f),
@@ -323,17 +325,17 @@ void LeftPanel::renderHero() {
     if (recent == nullptr) {
         ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, heroMin.y + 18.0f));
         SircaTheme::pushFont(FontRole::TITLE);
-        ImGui::TextUnformatted("Hoş geldin");
+        ImGui::TextUnformatted(tr("Hoş geldin"));
         SircaTheme::popFont();
 
         ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, ImGui::GetCursorScreenPos().y + 2.0f));
         ImGui::TextColored(
             pal().textMuted,
-            "İlk projeni başlatmak için bu pencereye bir görsel bırak ya da boş bir tuval seç."
+            tr("İlk projeni başlatmak için bu pencereye bir görsel bırak ya da boş bir tuval seç.")
         );
 
         ImGui::SetCursorScreenPos(ImVec2(heroMin.x + 20.0f, heroMax.y - inner - 30.0f));
-        if (iconTextButton("HeroQuickOpen", Icon::Open, "Görsel aç   Ctrl+O", ImVec2(180.0f, 30.0f)) && onQuickOpenRequested) {
+        if (iconTextButton("HeroQuickOpen", Icon::Open, tr("Görsel aç   Ctrl+O"), ImVec2(180.0f, 30.0f)) && onQuickOpenRequested) {
             onQuickOpenRequested();
         }
     } else {
@@ -351,7 +353,7 @@ void LeftPanel::renderHero() {
 
         ImGui::SetCursorScreenPos(ImVec2(textX, heroMin.y + 16.0f));
         SircaTheme::pushFont(FontRole::SMALL);
-        ImGui::TextColored(pal().textMuted, "Kaldığın yerden devam et");
+        ImGui::TextColored(pal().textMuted, tr("Kaldığın yerden devam et"));
         SircaTheme::popFont();
 
         ImGui::SetCursorScreenPos(ImVec2(textX, ImGui::GetCursorScreenPos().y + 2.0f));
@@ -368,11 +370,11 @@ void LeftPanel::renderHero() {
         ImGui::SetCursorScreenPos(ImVec2(textX, heroMax.y - inner - 30.0f));
         const int recentId = recent->id;
         // Kart seçiliyken Enter seçili kartı açar.
-        if (accentButton(selectedId < 0 ? "Aç   (Enter)##HeroOpen" : "Aç##HeroOpen", ImVec2(130.0f, 30.0f))) {
+        if (accentButton(selectedId < 0 ? tr("Aç   (Enter)##HeroOpen") : tr("Aç##HeroOpen"), ImVec2(130.0f, 30.0f))) {
             requestOpen(recentId);
         }
         ImGui::SameLine(0.0f, 10.0f);
-        if (iconTextButton("HeroQuickOpen", Icon::Open, "Görsel aç   Ctrl+O", ImVec2(180.0f, 30.0f)) && onQuickOpenRequested) {
+        if (iconTextButton("HeroQuickOpen", Icon::Open, tr("Görsel aç   Ctrl+O"), ImVec2(180.0f, 30.0f)) && onQuickOpenRequested) {
             onQuickOpenRequested();
         }
     }
@@ -399,12 +401,12 @@ bool LeftPanel::renderSectionTabs() {
         SircaTheme::popFont();
         return pressed && !active;
     };
-    if (tab(showTrash ? "Çöp kutusu" : "Kütüphane", !showPlugins, "##TabLibrary")) {
+    if (tab(showTrash ? tr("Çöp kutusu") : tr("Kütüphane"), !showPlugins, "##TabLibrary")) {
         showPlugins = false;
         changed = true;
     }
     ImGui::SameLine(0.0f, 18.0f);
-    if (tab("Eklentiler", showPlugins, "##TabPlugins")) {
+    if (tab(tr("Eklentiler"), showPlugins, "##TabPlugins")) {
         showPlugins = true;
         changed = true;
     }
@@ -421,7 +423,7 @@ void LeftPanel::renderToolbar() {
     if (showPlugins) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
         Kui::PluginManagerView& plugins = Kui::PluginManagerView::instance();
-        ImGui::TextColored(pal().textMuted, "%d eklenti", plugins.pluginCount());
+        ImGui::TextColored(pal().textMuted, tr("%d eklenti"), plugins.pluginCount());
         ImGui::SameLine(0.0f, 24.0f);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 7.0f);
         plugins.renderActions();
@@ -432,7 +434,7 @@ void LeftPanel::renderToolbar() {
     const bool showCount = showTrash || ImGui::GetWindowWidth() >= COUNT_MIN_WIDTH;
     if (showCount) {
         placeOnRow(rowCenter, ImGui::GetTextLineHeight());
-        ImGui::TextColored(pal().textMuted, "%d proje", showTrash ? trashCount() : libraryCount);
+        ImGui::TextColored(pal().textMuted, tr("%d proje"), showTrash ? trashCount() : libraryCount);
     }
     if (!showTrash) {
         if (showCount) ImGui::SameLine(0.0f, 16.0f);
@@ -460,12 +462,13 @@ void LeftPanel::renderToolbar() {
 
     placeOnRow(rowCenter, ImGui::GetFrameHeight());
     ImGui::SetNextItemWidth(searchWidth);
-    ImGui::InputTextWithHint("##LibrarySearch", "Projelerde ara", searchBuffer, IM_ARRAYSIZE(searchBuffer));
+    ImGui::InputTextWithHint("##LibrarySearch", tr("Projelerde ara"), searchBuffer, IM_ARRAYSIZE(searchBuffer));
 
     ImGui::SameLine(0.0f, spacing);
     placeOnRow(rowCenter, ImGui::GetFrameHeight());
     ImGui::SetNextItemWidth(sortWidth);
     int sortIndex = static_cast<int>(sortMode);
+    const char* const SORT_LABELS[] = { tr("Son açılan"), tr("Oluşturma tarihi"), tr("Ad") };
     if (ImGui::Combo("##LibrarySort", &sortIndex, SORT_LABELS, IM_ARRAYSIZE(SORT_LABELS))) {
         sortMode = static_cast<SortMode>(sortIndex);
     }
@@ -476,7 +479,7 @@ void LeftPanel::renderToolbar() {
                               showFavoritesOnly ? pal().accent : pal().iconTint)) {
         showFavoritesOnly = !showFavoritesOnly;
     }
-    ImGui::SetItemTooltip(showFavoritesOnly ? "Tüm projeleri göster" : "Yalnızca favoriler");
+    ImGui::SetItemTooltip(showFavoritesOnly ? tr("Tüm projeleri göster") : tr("Yalnızca favoriler"));
 
     ImGui::SameLine(0.0f, spacing);
     placeOnRow(rowCenter, iconButtonHeight);
@@ -484,17 +487,17 @@ void LeftPanel::renderToolbar() {
                               showTrash ? pal().accent : pal().iconTint)) {
         showTrash = !showTrash;
     }
-    ImGui::SetItemTooltip(showTrash ? "Kütüphaneye dön" : "Çöp kutusu (%d)", trashCount());
+    ImGui::SetItemTooltip(showTrash ? tr("Kütüphaneye dön") : tr("Çöp kutusu (%d)"), trashCount());
 
     if (showTrash && trashCount() > 0) {
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
-        if (iconTextButton("EmptyTrash", Icon::Delete, "Çöp kutusunu boşalt", ImVec2(190.0f, 28.0f))) {
+        if (iconTextButton("EmptyTrash", Icon::Delete, tr("Çöp kutusunu boşalt"), ImVec2(190.0f, 28.0f))) {
             deleteRequested = true;
             deleteTargetId = -1;
         }
         ImGui::SameLine(0.0f, 12.0f);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
-        ImGui::TextColored(pal().textMuted, "Kalıcı silme yalnızca kütüphaneden kaldırır; diskteki dosyalara dokunulmaz.");
+        ImGui::TextColored(pal().textMuted, tr("Kalıcı silme yalnızca kütüphaneden kaldırır; diskteki dosyalara dokunulmaz."));
     }
 }
 
@@ -505,7 +508,7 @@ void LeftPanel::renderGrid() {
         renderTemplates();
         ImGui::Dummy(ImVec2(0.0f, 6.0f));
         SircaTheme::pushFont(FontRole::MEDIUM);
-        ImGui::TextColored(pal().textMuted, "Sunumlarım");
+        ImGui::TextColored(pal().textMuted, tr("Sunumlarım"));
         SircaTheme::popFont();
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
     }
@@ -516,12 +519,12 @@ void LeftPanel::renderGrid() {
 
     if (indices.empty()) {
         const char* message = showTrash
-            ? "Çöp kutusu boş."
+            ? tr("Çöp kutusu boş.")
             : (searchBuffer[0] != '\0' || showFavoritesOnly)
-                ? "Filtreyle eşleşen proje yok."
-                : presentations ? "Henüz sunum yok. Yukarıdaki şablonlardan biriyle başlayabilirsin."
-                : libraryFilter == LibraryFilter::IMAGES ? "Henüz görsel çalışma yok."
-                : "Kütüphane boş. Sağdaki alandan ilk projeni oluştur.";
+                ? tr("Filtreyle eşleşen proje yok.")
+                : presentations ? tr("Henüz sunum yok. Yukarıdaki şablonlardan biriyle başlayabilirsin.")
+                : libraryFilter == LibraryFilter::IMAGES ? tr("Henüz görsel çalışma yok.")
+                : tr("Kütüphane boş. Sağdaki alandan ilk projeni oluştur.");
         ImGui::Dummy(ImVec2(0.0f, 24.0f));
         ImGui::TextColored(pal().textMuted, "%s", message);
         return;
@@ -676,41 +679,41 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
                 toggleFavorite(project.id);
                 actionClicked = true;
             }
-            ImGui::SetItemTooltip(project.isFavorite ? "Favorilerden çıkar" : "Favorilere ekle");
+            ImGui::SetItemTooltip(project.isFavorite ? tr("Favorilerden çıkar") : tr("Favorilere ekle"));
 
             ImGui::SameLine(0.0f, 2.0f);
             if (ToolboxUI::iconButton("##Rename", Icon::Rename, iconSize, STRIP_ICON)) {
                 beginRename(project);
                 actionClicked = true;
             }
-            ImGui::SetItemTooltip("Yeniden adlandır");
+            ImGui::SetItemTooltip(tr("Yeniden adlandır"));
 
             ImGui::SameLine(0.0f, 2.0f);
             if (ToolboxUI::iconButton("##Reveal", Icon::Folder, iconSize, STRIP_ICON)) {
                 showInExplorer(project);
                 actionClicked = true;
             }
-            ImGui::SetItemTooltip("Klasörde göster");
+            ImGui::SetItemTooltip(tr("Klasörde göster"));
 
             ImGui::SameLine(0.0f, 2.0f);
             if (ToolboxUI::iconButton("##Trash", Icon::Delete, iconSize, STRIP_ICON)) {
                 moveToTrash(project.id);
                 actionClicked = true;
             }
-            ImGui::SetItemTooltip("Çöp kutusuna taşı");
+            ImGui::SetItemTooltip(tr("Çöp kutusuna taşı"));
         } else {
             if (ToolboxUI::iconButton("##Restore", Icon::Undo, iconSize, STRIP_ICON)) {
                 restoreFromTrash(project.id);
                 actionClicked = true;
             }
-            ImGui::SetItemTooltip("Geri yükle");
+            ImGui::SetItemTooltip(tr("Geri yükle"));
 
             ImGui::SameLine(0.0f, 2.0f);
             if (ToolboxUI::iconButton("##DeleteForever", Icon::Delete, iconSize, pal().danger)) {
                 askDelete(project.id);
                 actionClicked = true;
             }
-            ImGui::SetItemTooltip("Kalıcı olarak sil");
+            ImGui::SetItemTooltip(tr("Kalıcı olarak sil"));
         }
 
         ImGui::PopStyleVar(3);
@@ -720,7 +723,7 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
             const ImVec2 openSize(60.0f, buttonSide);
             ImGui::SetCursorScreenPos(ImVec2(tileMax.x - openSize.x - 8.0f, stripY));
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, buttonSide * 0.5f);
-            if (accentButton("Aç##TileOpen", openSize)) {
+            if (accentButton(tr("Aç##TileOpen"), openSize)) {
                 requestOpen(project.id);
                 actionClicked = true;
             }
@@ -741,8 +744,8 @@ void LeftPanel::renderTile(Kdata::ProjectData& project, float tileWidth, float t
     SircaTheme::popFont();
 
     const std::string meta = showTrash
-        ? sizeLabel(project) + "  ·  silindi " + formatRelativeTime(project.trashedAt)
-        : (project.isPresentation ? std::to_string(project.pageCount) + " sayfa  ·  " : sizeLabel(project) + "  ·  ") +
+        ? sizeLabel(project) + tr("  ·  silindi ") + formatRelativeTime(project.trashedAt)
+        : (project.isPresentation ? std::to_string(project.pageCount) + tr(" sayfa  ·  ") : sizeLabel(project) + "  ·  ") +
               formatRelativeTime(activityTime(project));
     SircaTheme::pushFont(FontRole::SMALL);
     ImGui::TextColored(pal().textMuted, "%s", ellipsize(meta, tileWidth).c_str());
@@ -759,16 +762,16 @@ void LeftPanel::renderTileMenu(Kdata::ProjectData& project) {
     if (!ImGui::BeginPopup("##TileMenu")) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
     if (showTrash) {
-        if (ImGui::MenuItem("Geri yükle")) restoreFromTrash(project.id);
+        if (ImGui::MenuItem(tr("Geri yükle"))) restoreFromTrash(project.id);
         ImGui::Separator();
-        if (ImGui::MenuItem("Kalıcı olarak sil...", "Delete")) askDelete(project.id);
+        if (ImGui::MenuItem(tr("Kalıcı olarak sil..."), "Delete")) askDelete(project.id);
     } else {
-        if (ImGui::MenuItem("Aç", "Enter")) requestOpen(project.id);
-        if (ImGui::MenuItem(project.isFavorite ? "Favorilerden çıkar" : "Favorilere ekle")) toggleFavorite(project.id);
-        if (ImGui::MenuItem("Yeniden adlandır...", "F2")) beginRename(project);
-        if (ImGui::MenuItem("Klasörde göster")) showInExplorer(project);
+        if (ImGui::MenuItem(tr("Aç"), "Enter")) requestOpen(project.id);
+        if (ImGui::MenuItem(project.isFavorite ? tr("Favorilerden çıkar") : tr("Favorilere ekle"))) toggleFavorite(project.id);
+        if (ImGui::MenuItem(tr("Yeniden adlandır..."), "F2")) beginRename(project);
+        if (ImGui::MenuItem(tr("Klasörde göster"))) showInExplorer(project);
         ImGui::Separator();
-        if (ImGui::MenuItem("Çöp kutusuna taşı", "Delete")) moveToTrash(project.id);
+        if (ImGui::MenuItem(tr("Çöp kutusuna taşı"), "Delete")) moveToTrash(project.id);
     }
     ImGui::EndPopup();
 }
@@ -849,18 +852,18 @@ void LeftPanel::renderPopups() {
     }
 
     if (Kui::DialogFrame::begin(RENAME_ID, ImGui::GetMainViewport()->ID, 420.0f)) {
-        Kui::DialogFrame::header(Icon::Rename, "Yeniden adlandır", "Proje kütüphanede bu adla görünür.");
+        Kui::DialogFrame::header(Icon::Rename, tr("Yeniden adlandır"), tr("Proje kütüphanede bu adla görünür."));
 
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
-        Kui::DialogFrame::fieldLabel("Proje adı");
+        Kui::DialogFrame::fieldLabel(tr("Proje adı"));
         ImGui::SetNextItemWidth(-FLT_MIN);
         const bool submitted = ImGui::InputText("##RenameInput", renameBuffer, IM_ARRAYSIZE(renameBuffer),
                                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 
         bool cancelled = false;
-        const bool saveClicked = Kui::DialogFrame::footer("", "Kaydet", renameBuffer[0] != '\0', cancelled);
+        const bool saveClicked = Kui::DialogFrame::footer("", tr("Kaydet"), renameBuffer[0] != '\0', cancelled);
 
         if (submitted || saveClicked) {
             std::string newName = renameBuffer;
@@ -887,18 +890,18 @@ void LeftPanel::renderPopups() {
     }
 
     if (Kui::DialogFrame::begin(DELETE_ID, ImGui::GetMainViewport()->ID, 460.0f)) {
-        Kui::DialogFrame::header(Icon::Delete, "Kalıcı olarak sil", "Kaynak görsel ve proje klasöründeki dosyalar silinmez.");
+        Kui::DialogFrame::header(Icon::Delete, tr("Kalıcı olarak sil"), tr("Kaynak görsel ve proje klasöründeki dosyalar silinmez."));
 
         ImGui::PushTextWrapPos(0.0f);
         if (deleteTargetId < 0) {
-            ImGui::Text("Çöp kutusundaki %d proje kütüphaneden tamamen kaldırılsın mı?", trashCount());
+            ImGui::Text(tr("Çöp kutusundaki %d proje kütüphaneden tamamen kaldırılsın mı?"), trashCount());
         } else if (const Kdata::ProjectData* project = getProjectByID(deleteTargetId)) {
-            ImGui::Text("\"%s\" kütüphaneden tamamen kaldırılsın mı?", project->name.c_str());
+            ImGui::Text(tr("\"%s\" kütüphaneden tamamen kaldırılsın mı?"), project->name.c_str());
         }
         ImGui::PopTextWrapPos();
 
         bool cancelled = false;
-        const bool confirmClicked = Kui::DialogFrame::footer("", "Sil", true, cancelled, "Vazgeç", true);
+        const bool confirmClicked = Kui::DialogFrame::footer("", tr("Sil"), true, cancelled, tr("Vazgeç"), true);
 
         if (confirmClicked) {
             if (deleteTargetId < 0) {
@@ -969,7 +972,7 @@ int LeftPanel::trashCount() const {
 }
 
 std::string LeftPanel::getNextUntitledName() const {
-    return "İsimsiz proje " + std::to_string(projectCounter);
+    return tr("İsimsiz proje ") + std::to_string(projectCounter);
 }
 
 // =====================================================================
@@ -1076,7 +1079,7 @@ int LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
     }
 
     if (newProject.name == "İsimsiz-1" || newProject.name.empty()) {
-        newProject.name = "İsimsiz proje " + std::to_string(newProject.id);
+        newProject.name = tr("İsimsiz proje ") + std::to_string(newProject.id);
     }
 
     const int assignedId = newProject.id;
@@ -1107,11 +1110,11 @@ void LeftPanel::loadWorkspace() {
         // Bozuk dosyadan kurtarılanlar daha yenidir; yedek yalnızca daha çok proje içeriyorsa kullanılır.
         if (backup.size() > savedProjects.size()) {
             savedProjects = std::move(backup);
-            libraryNotice = "Proje listesi okunamadı, son yedekten geri yüklendi. En son değişiklikler eksik olabilir.";
+            libraryNotice = tr("Proje listesi okunamadı, son yedekten geri yüklendi. En son değişiklikler eksik olabilir.");
         } else if (!savedProjects.empty()) {
-            libraryNotice = "Proje listesi hasarlıydı; okunabilen projeler kurtarıldı. Eski dosyanın kopyası saklanacak.";
+            libraryNotice = tr("Proje listesi hasarlıydı; okunabilen projeler kurtarıldı. Eski dosyanın kopyası saklanacak.");
         } else {
-            libraryNotice = "Proje listesi okunamadı ve yedeği yok. Dosya silinmedi; projelerin klasörlerinde duruyor.";
+            libraryNotice = tr("Proje listesi okunamadı ve yedeği yok. Dosya silinmedi; projelerin klasörlerinde duruyor.");
         }
     }
     // Eski sürümler yolları ANSI (sistem kod sayfası) yazıyordu; bellekte yollar hep UTF-8.
@@ -1175,7 +1178,7 @@ void LeftPanel::setPageSummary(int projectId, bool presentation, int pageCount) 
 
 // "Tümü | Görseller | Sunumlar": bitişik, yuvarlak köşeli seçim düğmeleri.
 void LeftPanel::renderFilter(float rowCenter) {
-    static const char* LABELS[] = {"Tümü", "Görseller", "Sunumlar"};
+    const char* LABELS[] = {tr("Tümü"), tr("Görseller"), tr("Sunumlar")};
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f, 4.0f));
@@ -1198,7 +1201,7 @@ void LeftPanel::renderFilter(float rowCenter) {
 void LeftPanel::renderTemplates() {
     const std::vector<Kui::PresentationTemplate>& templates = Kui::PresentationTemplates::available();
     SircaTheme::pushFont(FontRole::MEDIUM);
-    const char* title = "Hazır şablonlar";
+    const char* title = tr("Hazır şablonlar");
     const ImVec2 titleSize = ImGui::CalcTextSize(title);
     const ImVec2 titlePosition = ImGui::GetCursorScreenPos();
     if (ImGui::InvisibleButton("##TemplatesToggle", ImVec2(titleSize.x + 22.0f, titleSize.y))) templatesOpen = !templatesOpen;
@@ -1211,13 +1214,13 @@ void LeftPanel::renderTemplates() {
     ImGui::SameLine(0.0f, 10.0f);
     SircaTheme::pushFont(FontRole::SMALL);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
-    ImGui::TextColored(pal().textFaint, "%d şablon · eklentilerden", static_cast<int>(templates.size()));
+    ImGui::TextColored(pal().textFaint, tr("%d şablon · eklentilerden"), static_cast<int>(templates.size()));
     SircaTheme::popFont();
     if (!templatesOpen) return;
 
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
     if (templates.empty()) {
-        ImGui::TextColored(pal().textMuted, "Kurulu şablon yok. Şablonlar eklentilerle gelir (içerik türü sunum_sablonu).");
+        ImGui::TextColored(pal().textMuted, tr("Kurulu şablon yok. Şablonlar eklentilerle gelir (içerik türü sunum_sablonu)."));
         return;
     }
 
@@ -1247,14 +1250,14 @@ void LeftPanel::renderTemplates() {
                          cardHovered ? 1.5f : 1.0f);
         if (cardHovered) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            ImGui::SetTooltip("%s\n%d sayfa · %d × %d%s%s", entry.nameTr.c_str(), static_cast<int>(entry.pages.size()),
-                              entry.width, entry.height, entry.descriptionTr.empty() ? "" : "\n",
-                              entry.descriptionTr.c_str());
+            ImGui::SetTooltip(tr("%s\n%d sayfa · %d × %d%s%s"), entry.displayName().c_str(), static_cast<int>(entry.pages.size()),
+                              entry.width, entry.height, entry.description().empty() ? "" : "\n",
+                              entry.description().c_str());
         }
         if (clicked && onTemplateChosen) onTemplateChosen(entry.id);
         SircaTheme::pushFont(FontRole::SMALL);
-        ImGui::TextUnformatted(ellipsize(entry.nameTr, cardWidth).c_str());
-        ImGui::TextColored(pal().textFaint, "%d sayfa", static_cast<int>(entry.pages.size()));
+        ImGui::TextUnformatted(ellipsize(entry.displayName(), cardWidth).c_str());
+        ImGui::TextColored(pal().textFaint, tr("%d sayfa"), static_cast<int>(entry.pages.size()));
         SircaTheme::popFont();
         ImGui::PopID();
         ImGui::EndGroup();
@@ -1277,7 +1280,7 @@ void LeftPanel::saveWorkspace() {
             error.clear();
             std::filesystem::copy_file(original, copy, std::filesystem::copy_options::overwrite_existing, error);
             if (error) {
-                libraryNotice = "Proje listesi dosyasına erişilemiyor; değişiklikler listeye kaydedilmedi.";
+                libraryNotice = tr("Proje listesi dosyasına erişilemiyor; değişiklikler listeye kaydedilmedi.");
                 return;
             }
         }
@@ -1286,14 +1289,14 @@ void LeftPanel::saveWorkspace() {
     // Bozuk dosya sağlam yedeğin üzerine yazılmaz.
     if (!Serializer::saveLibrary(".kvlcm-project-library", libraryPath, projectStack, !wasPreserving)) {
         preserveLibraryFile = wasPreserving;
-        libraryNotice = "Proje listesi kaydedilemedi. Diskte yer ve yazma izni olduğundan emin ol.";
+        libraryNotice = tr("Proje listesi kaydedilemedi. Diskte yer ve yazma izni olduğundan emin ol.");
     }
 }
 
 void LeftPanel::renderLibraryNotice() {
     if (libraryNotice.empty()) return;
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
-    const bool dismissed = ImGui::Button("Tamam##LibraryNotice");
+    const bool dismissed = ImGui::Button(tr("Tamam##LibraryNotice"));
     ImGui::SameLine(0.0f, 10.0f);
     ImGui::PushStyleColor(ImGuiCol_Text, pal().accent);
     ImGui::TextWrapped("%s", libraryNotice.c_str());

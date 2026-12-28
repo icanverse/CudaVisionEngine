@@ -17,6 +17,8 @@ add_library(kivilcim-core STATIC
         src/Cuda/GpuProbe.cu
         include/Platform/FatalDialog.h
         src/Platform/FatalDialog.cpp
+        include/Platform/Locale.h
+        src/Platform/Locale.cpp
         include/Platform/AppLog.h
         src/Platform/AppLog.cpp
         include/Platform/Resources.h
@@ -29,7 +31,7 @@ add_library(kivilcim-core STATIC
 
 # Kullanıcıya gösterilen Türkçe metinler UTF-8 olarak derlenir (sistem kod sayfasından bağımsız).
 if(MSVC)
-    set_source_files_properties(src/Cuda/GpuCheck.cpp src/Platform/FatalDialog.cpp src/Platform/AppLog.cpp
+    set_source_files_properties(src/Cuda/GpuCheck.cpp src/Platform/FatalDialog.cpp src/Platform/AppLog.cpp src/Platform/Locale.cpp
             PROPERTIES COMPILE_OPTIONS "/utf-8")
 endif()
 

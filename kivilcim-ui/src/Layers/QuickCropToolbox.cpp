@@ -1,7 +1,10 @@
 #include "Layers/QuickCropToolbox.h"
+#include "Platform/Locale.h"
 #include "Layers/ToolboxIconButton.h"
 
 #include <cmath>
+
+using Kcore::tr;
 
 namespace {
 
@@ -43,16 +46,16 @@ void QuickCropToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
 
     ToolboxUI::beginBar("Kirpma Bar", position, iconSide);
 
-    ToolboxUI::barLabel("Oran", iconSide);
+    ToolboxUI::barLabel(tr("Oran"), iconSide);
     ToolboxUI::barNext();
 
     ToolboxUI::pushInlineFieldStyle(iconSide);
 
     const int currentPreset = findPreset(crop);
     ImGui::SetNextItemWidth(96.0f);
-    if (ImGui::BeginCombo("##CropAspect", ASPECT_PRESETS[currentPreset].label)) {
+    if (ImGui::BeginCombo("##CropAspect", tr(ASPECT_PRESETS[currentPreset].label))) {
         for (int i = 0; i < PRESET_COUNT; ++i) {
-            if (ImGui::Selectable(ASPECT_PRESETS[i].label, i == currentPreset)) {
+            if (ImGui::Selectable(tr(ASPECT_PRESETS[i].label), i == currentPreset)) {
                 if (i == 0) {
                     crop.keepAspectRatio = false;
                 } else if (i == CUSTOM_PRESET) {
@@ -87,11 +90,11 @@ void QuickCropToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& po
 
     ToolboxUI::barSeparator(iconSide);
 
-    if (ToolboxUI::toolButton("Onayla##Crop", Icon::Accept, iconSide, false, "Kırpmayı uygula (Enter)")) {
+    if (ToolboxUI::toolButton("Onayla##Crop", Icon::Accept, iconSide, false, tr("Kırpmayı uygula (Enter)"))) {
         state->tools.lastFiredAction = Kdata::InstantAction::ACCEPT_ACTION;
     }
     ToolboxUI::barNext();
-    if (ToolboxUI::toolButton("Iptal##Crop", Icon::Cancel, iconSide, false, "Vazgeç (Esc)")) {
+    if (ToolboxUI::toolButton("Iptal##Crop", Icon::Cancel, iconSide, false, tr("Vazgeç (Esc)"))) {
         state->tools.lastFiredAction = Kdata::InstantAction::CANCEL_ACTION;
     }
 

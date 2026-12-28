@@ -1,4 +1,5 @@
 #include "Audio/AudioPlayer.h"
+#include "Platform/Locale.h"
 
 #include "Persistence/FileDialogs.h"
 
@@ -12,6 +13,8 @@
 #include <array>
 #include <cctype>
 #include <iostream>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -93,7 +96,7 @@ bool AudioPlayer::ensureEngine() {
 
 bool AudioPlayer::play(Channel channel, const std::string& pathUtf8, float volume, bool loop, std::string* error) {
     if (!ensureEngine()) {
-        if (error) *error = "Ses aygıtı açılamadı.";
+        if (error) *error = tr("Ses aygıtı açılamadı.");
         return false;
     }
     Impl::Slot& slot = impl->slots[static_cast<std::size_t>(channel)];
@@ -103,7 +106,7 @@ bool AudioPlayer::play(Channel channel, const std::string& pathUtf8, float volum
     // Uzun müzik akışla çözülür (belleğe tamamen alınmaz); kısa sesler önceden çözülür.
     const ma_uint32 flags = channel == Channel::MUSIC ? MA_SOUND_FLAG_STREAM : MA_SOUND_FLAG_DECODE;
     if (ma_sound_init_from_file_w(&impl->engine, path.c_str(), flags, nullptr, nullptr, &slot.sound) != MA_SUCCESS) {
-        if (error) *error = "Ses dosyası açılamadı (WAV, MP3, FLAC desteklenir).";
+        if (error) *error = tr("Ses dosyası açılamadı (WAV, MP3, FLAC desteklenir).");
         std::cerr << "[Ses] Acilamadi: " << pathUtf8 << "\n";
         return false;
     }

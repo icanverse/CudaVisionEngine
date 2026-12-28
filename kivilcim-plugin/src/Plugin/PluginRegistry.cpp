@@ -212,7 +212,7 @@ bool loadPlugin(PluginInfo info) {
     const std::string name = info.manifest.id.empty() ? utf8(info.folder.filename()) : info.manifest.id;
     if (info.status == Status::ACTIVE) {
         std::cout << "[Eklenti] Yüklendi: " << name << " " << info.manifest.version.text() << " ("
-                  << tierName(info.manifest.tier) << ", " << originTag(info.origin) << ")"
+                  << tierName(info.manifest.tier, false) << ", " << originTag(info.origin) << ")"
                   << (info.message.empty() ? "" : " - " + info.message) << "\n";
     } else {
         std::cout << "[Eklenti] " << (info.status == Status::FAILED ? "Hatalı" : "Devre dışı") << ": " << name

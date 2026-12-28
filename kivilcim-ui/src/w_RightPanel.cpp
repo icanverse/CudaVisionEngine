@@ -1,4 +1,5 @@
 #include "w_RightPanel.h"
+#include "Platform/Locale.h"
 #include "Codec/RawDecoder.h"
 #include "Persistence/FileDialogs.h"
 #include "w_TopPanel.h"
@@ -31,6 +32,8 @@
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/SircaTheme.h"
+
+using Kcore::tr;
 
 // İsimsiz namespace: Sadece bu dosyaya özel yardımcılar
 namespace {
@@ -106,7 +109,7 @@ void sectionLabel(const char* text) {
 
 // İşletim sistemi pencereleri (Kui::FileDialogs: Unicode, yol UTF-8 döner).
 std::string openFolderDialog(const std::string& initialUtf8) {
-    return Kui::FileDialogs::pickFolder(initialUtf8, "Proje kayıt klasörünü seç");
+    return Kui::FileDialogs::pickFolder(initialUtf8, tr("Proje kayıt klasörünü seç"));
 }
 
 } // namespace
@@ -123,7 +126,7 @@ RightPanel::RightPanel() {
     bgColor[0] = 1.0f; bgColor[1] = 1.0f; bgColor[2] = 1.0f;
     selectedPreset = 0;
 
-    untitledName = "İsimsiz proje";
+    untitledName = tr("İsimsiz proje");
     updatePhysicalFromPixels();
 }
 
@@ -153,7 +156,7 @@ void RightPanel::createFromImage(const std::string& path) {
     }
 
     if (!isSupportedImage(path)) {
-        showStatus("Desteklenmeyen dosya türü: " + lowerExtension(path));
+        showStatus(tr("Desteklenmeyen dosya türü: ") + lowerExtension(path));
         return;
     }
 
@@ -168,7 +171,7 @@ void RightPanel::openImageDialogAndCreate() {
 
     // Birden çok görsel seçilirse ilki projeyi kurar, diğerleri projenin sayfaları olur.
     const std::vector<std::string> paths = Kui::FileDialogs::openFiles(
-        lastImageFolder, "Görselden proje oluştur", "Görseller", Kui::FileDialogs::imageExtensions());
+        lastImageFolder, tr("Görselden proje oluştur"), tr("Görseller"), Kui::FileDialogs::imageExtensions());
     if (!paths.empty()) {
         lastImageFolder = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(paths.front()).parent_path());
         extraImages.assign(paths.begin() + 1, paths.end());
@@ -187,7 +190,7 @@ void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths) {
         return;
     }
     if (isProcessingImage.load()) {
-        showStatus("Önceki görsel hazırlanıyor, bitince yeniden bırak");
+        showStatus(tr("Önceki görsel hazırlanıyor, bitince yeniden bırak"));
         return;
     }
 
@@ -202,7 +205,7 @@ void RightPanel::handleDroppedFiles(const std::vector<std::string>& paths) {
         return;
     }
 
-    showStatus("Desteklenmeyen dosya türü: " + lowerExtension(paths.front()));
+    showStatus(tr("Desteklenmeyen dosya türü: ") + lowerExtension(paths.front()));
 }
 
 void RightPanel::startImageProcessing(const std::string& path) {
@@ -251,10 +254,10 @@ void RightPanel::finishPendingImage() {
         if (!extraImages.empty()) {
             const std::string next = extraImages.front();
             extraImages.erase(extraImages.begin());
-            showStatus("Görsel okunamadı: " + failedName + " (sıradakiyle devam ediliyor)");
+            showStatus(tr("Görsel okunamadı: ") + failedName + tr(" (sıradakiyle devam ediliyor)"));
             createFromImage(next);
         } else {
-            showStatus("Görsel okunamadı: " + failedName);
+            showStatus(tr("Görsel okunamadı: ") + failedName);
         }
         return;
     }
@@ -416,7 +419,7 @@ void RightPanel::render(float displayWidth, float displayHeight) {
 
     // --- BASLIK ---
     SircaTheme::pushFont(FontRole::TITLE);
-    ImGui::TextUnformatted("Yeni proje");
+    ImGui::TextUnformatted(tr("Yeni proje"));
     SircaTheme::popFont();
     ImGui::SameLine();
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Ctrl+N").x);
@@ -432,13 +435,13 @@ void RightPanel::render(float displayWidth, float displayHeight) {
 
     renderDropZone();
 
-    sectionLabel("veya boş tuval");
+    sectionLabel(tr("veya boş tuval"));
     renderPresets();
     renderSizeFields();
     renderBackground();
 
     // --- AD ---
-    sectionLabel("Ad");
+    sectionLabel(tr("Ad"));
     if (focusNameRequested) {
         ImGui::SetKeyboardFocusHere();
         focusNameRequested = false;
@@ -451,9 +454,9 @@ void RightPanel::render(float displayWidth, float displayHeight) {
 
     // --- SUNUM ---
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
-    Kui::SircaWidgets::toggle("Sunum olarak aç", &presentationMode);
-    ImGui::SetItemTooltip("Sayfa şeridi ve sayfa araçlarıyla açılır; birlikte seçilen görseller sayfa olur.\n"
-                          "Kapalıyken her görsel ayrı bir belge (sekme) olarak açılır.");
+    Kui::SircaWidgets::toggle(tr("Sunum olarak aç"), &presentationMode);
+    ImGui::SetItemTooltip(tr("Sayfa şeridi ve sayfa araçlarıyla açılır; birlikte seçilen görseller sayfa olur.\n"
+                          "Kapalıyken her görsel ayrı bir belge (sekme) olarak açılır."));
 
     renderAdvanced();
 
@@ -472,7 +475,7 @@ void RightPanel::render(float displayWidth, float displayHeight) {
     ImGui::PushStyleColor(ImGuiCol_Text, pal().onAccent);
 
     SircaTheme::pushFont(FontRole::MEDIUM);
-    const bool createClicked = ImGui::Button("Oluştur ve aç", ImVec2(-FLT_MIN, CREATE_BUTTON_HEIGHT));
+    const bool createClicked = ImGui::Button(tr("Oluştur ve aç"), ImVec2(-FLT_MIN, CREATE_BUTTON_HEIGHT));
     SircaTheme::popFont();
 
     ImGui::PopStyleColor(4);
@@ -519,15 +522,15 @@ void RightPanel::renderDropZone() {
         const ImU32 color = col(SircaTheme::withAlpha(pal().accent, (120.0f + 135.0f * pulse) / 255.0f));
         ToolboxUI::drawIcon(drawList, Icon::Image_File, ImVec2(centerX - 16.0f, zoneMin.y + 26.0f),
                             ImVec2(centerX + 16.0f, zoneMin.y + 58.0f), color);
-        centeredText(zoneMin.y + 76.0f, col(pal().accent), "Görsel hazırlanıyor...");
+        centeredText(zoneMin.y + 76.0f, col(pal().accent), tr("Görsel hazırlanıyor..."));
         const std::string fileName = std::filesystem::path(pendingImagePath).filename().string();
         centeredText(zoneMin.y + 96.0f, col(pal().textMuted), fileName.c_str());
     } else {
         ToolboxUI::drawIcon(drawList, Icon::Upload, ImVec2(centerX - 16.0f, zoneMin.y + 22.0f),
                             ImVec2(centerX + 16.0f, zoneMin.y + 54.0f), col(pal().accent));
         centeredText(zoneMin.y + 66.0f, hovered ? col(pal().accentHover) : col(pal().text),
-                     "Görseli pencereye sürükle ya da tıkla");
-        centeredText(zoneMin.y + 86.0f, col(pal().textMuted), "Bırakınca proje oluşur ve hemen açılır");
+                     tr("Görseli pencereye sürükle ya da tıkla"));
+        centeredText(zoneMin.y + 86.0f, col(pal().textMuted), tr("Bırakınca proje oluşur ve hemen açılır"));
         centeredText(zoneMin.y + 106.0f, col(pal().textFaint), "PNG · JPG · TIFF · RAW · BMP · TGA");
     }
 
@@ -561,15 +564,15 @@ void RightPanel::renderPresets() {
         drawList->AddRect(cardMin, cardMax, selected ? col(pal().accent) : col(pal().border), 6.0f, 0,
                           selected ? 1.6f : 1.0f);
         drawList->AddText(SircaTheme::font(FontRole::MEDIUM), SircaTheme::fontSize(FontRole::MEDIUM),
-                          ImVec2(cardMin.x + 10.0f, cardMin.y + 7.0f), col(pal().text), PRESETS[i].name);
+                          ImVec2(cardMin.x + 10.0f, cardMin.y + 7.0f), col(pal().text), tr(PRESETS[i].name));
         drawList->AddText(SircaTheme::font(FontRole::SMALL), SircaTheme::fontSize(FontRole::SMALL),
-                          ImVec2(cardMin.x + 10.0f, cardMin.y + 26.0f), col(pal().textMuted), PRESETS[i].detail);
+                          ImVec2(cardMin.x + 10.0f, cardMin.y + 26.0f), col(pal().textMuted), tr(PRESETS[i].detail));
         ImGui::PopID();
     }
 }
 
 void RightPanel::renderSizeFields() {
-    sectionLabel("Boyut");
+    sectionLabel(tr("Boyut"));
 
     const float fieldWidth = 104.0f;
     bool changed = false;
@@ -603,7 +606,7 @@ void RightPanel::renderSizeFields() {
     }
 
     ImGui::SameLine(0.0f, 8.0f);
-    const char* dimMetrics[] = { "px", "inç", "cm" };
+    const char* dimMetrics[] = { "px", tr("inç"), "cm" };
     ImGui::SetNextItemWidth(58.0f);
     ImGui::Combo("##DimMetric", &dimMetric, dimMetrics, IM_ARRAYSIZE(dimMetrics));
 
@@ -621,7 +624,7 @@ void RightPanel::renderSizeFields() {
             orientation = target;
             updatePresetFromSize();
         }
-        ImGui::SetItemTooltip(target == 0 ? "Dikey" : "Yatay");
+        ImGui::SetItemTooltip(target == 0 ? tr("Dikey") : tr("Yatay"));
 
         const bool selected = (orientation == target);
         drawList->AddRectFilled(buttonMin, ImVec2(buttonMin.x + buttonSize.x, buttonMin.y + buttonSize.y),
@@ -640,18 +643,18 @@ void RightPanel::renderSizeFields() {
     if (dimMetric != 0) {
         const bool limited = docWidth == MAX_CANVAS_SIZE || docHeight == MAX_CANVAS_SIZE;
         SircaTheme::pushFont(FontRole::SMALL);
-        ImGui::TextColored(limited ? pal().accent : pal().textMuted, "%d × %d piksel  ·  %d %s%s", docWidth, docHeight,
-                           resolution, resMetric == 1 ? "piksel/cm" : "piksel/inç", limited ? "  ·  en büyük boyut" : "");
+        ImGui::TextColored(limited ? pal().accent : pal().textMuted, tr("%d × %d piksel  ·  %d %s%s"), docWidth, docHeight,
+                           resolution, resMetric == 1 ? "piksel/cm" : tr("piksel/inç"), limited ? tr("  ·  en büyük boyut") : "");
         SircaTheme::popFont();
     }
 }
 
 void RightPanel::renderBackground() {
-    sectionLabel("Arka plan");
+    sectionLabel(tr("Arka plan"));
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const float radius = 13.0f;
-    const char* tooltips[] = { "Beyaz", "Siyah", "Şeffaf", "Özel renk" };
+    const char* tooltips[] = { tr("Beyaz"), tr("Siyah"), tr("Şeffaf"), tr("Özel renk") };
 
     for (int mode = 0; mode < 4; ++mode) {
         if (mode > 0) ImGui::SameLine(0.0f, 10.0f);
@@ -713,8 +716,8 @@ void RightPanel::renderBackground() {
 void RightPanel::renderAdvanced() {
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
-    if (ImGui::CollapsingHeader("Gelişmiş")) {
-        ImGui::TextColored(pal().textMuted, "Kayıt klasörü");
+    if (ImGui::CollapsingHeader(tr("Gelişmiş"))) {
+        ImGui::TextColored(pal().textMuted, tr("Kayıt klasörü"));
 
         char pathBuf[512];
         strncpy(pathBuf, projectSavePath.c_str(), sizeof(pathBuf));
@@ -725,17 +728,17 @@ void RightPanel::renderAdvanced() {
             projectSavePath = pathBuf;
         }
         ImGui::SameLine();
-        if (ImGui::Button("Gözat", ImVec2(-FLT_MIN, 0.0f))) {
+        if (ImGui::Button(tr("Gözat"), ImVec2(-FLT_MIN, 0.0f))) {
             std::string chosenFolder = openFolderDialog(projectSavePath);
             if (!chosenFolder.empty()) projectSavePath = chosenFolder;
         }
 
-        ImGui::TextColored(pal().textMuted, "Çözünürlük");
+        ImGui::TextColored(pal().textMuted, tr("Çözünürlük"));
         ImGui::SetNextItemWidth(104.0f);
         bool resolutionChanged = ImGui::InputInt("##Res", &resolution, 0, 0);
         resolution = std::clamp(resolution, 1, 2400);
         ImGui::SameLine();
-        const char* resMetrics[] = { "piksel/inç", "piksel/cm" };
+        const char* resMetrics[] = { tr("piksel/inç"), "piksel/cm" };
         ImGui::SetNextItemWidth(130.0f);
         resolutionChanged |= ImGui::Combo("##ResMetric", &resMetric, resMetrics, IM_ARRAYSIZE(resMetrics));
         // Birim piksel ise piksel boyutu, inç / cm ise basılı boyut sabit kalır.

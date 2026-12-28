@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_UI_DIALOGS_DIALOGFRAME_H
 #define KIVILCIM_UI_DIALOGS_DIALOGFRAME_H
 
+#include "Platform/Locale.h"
 #include "AssetsManager/IconManager.h"
 #include "imgui.h"
 
@@ -48,7 +49,7 @@ namespace DialogFrame {
     // Enter onaylar, Esc vazgeçer. Onaylanırsa true; cancelled vazgeçince true olur.
     // destructive: onay butonu tehlike renginde (kalıcı silme gibi).
     bool footer(const char* info, const char* confirmLabel, bool confirmEnabled, bool& cancelled,
-                const char* cancelLabel = "Vazgeç", bool destructive = false);
+                const char* cancelLabel = Kcore::tr("Vazgeç"), bool destructive = false);
 
     bool accentButton(const char* label, const ImVec2& size);
     bool secondaryButton(const char* label, const ImVec2& size);

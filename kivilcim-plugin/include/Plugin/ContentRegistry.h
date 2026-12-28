@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_PLUGIN_PLUGIN_CONTENTREGISTRY_H
 #define KIVILCIM_PLUGIN_PLUGIN_CONTENTREGISTRY_H
 
+#include "Platform/Locale.h"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -27,7 +28,7 @@ namespace Kplugin {
         std::string nameEn;
         std::filesystem::path file;
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };

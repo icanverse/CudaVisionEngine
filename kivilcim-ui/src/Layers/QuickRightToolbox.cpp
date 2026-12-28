@@ -1,4 +1,5 @@
 #include "Layers/QuickRightToolbox.h"
+#include "Platform/Locale.h"
 #include "Layers/ToolboxIconButton.h"
 #include "imgui.h"
 
@@ -8,6 +9,8 @@
 #include "Processing/LayerAdjustments.h"
 
 #include <algorithm>
+
+using Kcore::tr;
 
 float QuickRightToolbox::getPanelWidth(float iconSide) {
     return ToolboxUI::buttonSide(iconSide) + ToolboxUI::PANEL_PADDING * 2.0f;
@@ -56,7 +59,7 @@ void QuickRightToolbox::render(Kdata::WorkspaceStateData* state, float displayWi
         }
 
         ImGui::BeginDisabled(!canAdjust && !selected);
-        const std::string tooltip = tool.fromPlugin ? tool.tooltip + "  (eklenti)" : tool.tooltip;
+        const std::string tooltip = tool.fromPlugin ? tool.tooltip + tr("  (eklenti)") : tool.tooltip;
         if (ToolboxUI::toolButton(tool.name.c_str(), tool.icon, Kui::PluginIcons::texture(tool.iconFile), iconSide, selected,
                                   tooltip.c_str())) {
             if (selected) {
@@ -68,7 +71,7 @@ void QuickRightToolbox::render(Kdata::WorkspaceStateData* state, float displayWi
         }
         ImGui::EndDisabled();
         if (!canAdjust) {
-            ImGui::SetItemTooltip("Seçili katmana ayar uygulanamaz (fiziksel veya kilitli katman)");
+            ImGui::SetItemTooltip(tr("Seçili katmana ayar uygulanamaz (fiziksel veya kilitli katman)"));
         }
     }
 
@@ -77,7 +80,7 @@ void QuickRightToolbox::render(Kdata::WorkspaceStateData* state, float displayWi
     for (const Kplugin::UiItem& item : pluginPanels) {
         const bool selected = state->tools.activePluginPanel == item.id && !state->tools.isAdjustmentActive();
         const std::string id = "##panel_" + item.id;
-        const std::string tooltip = item.displayName() + "  (eklenti paneli)";
+        const std::string tooltip = item.displayName() + tr("  (eklenti paneli)");
         if (ToolboxUI::toolButton(id.c_str(), Kui::PluginUi::icon(item), Kui::PluginUi::texture(item), iconSide, selected,
                                   tooltip.c_str())) {
             if (selected) {

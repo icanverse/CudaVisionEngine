@@ -1,4 +1,5 @@
 #include "Tools/TextTool.h"
+#include "Platform/Locale.h"
 
 #include "Data/LayerTree.h"
 #include "Processing/LayerAdjustments.h"
@@ -10,6 +11,8 @@
 #include <cstdio>
 #include <functional>
 #include <initializer_list>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -123,7 +126,7 @@ void TextTool::beginEdit(Kdata::WorkspaceStateData& state, int layerId, const Ku
 
 void TextTool::finish(Kdata::WorkspaceStateData& state) {
     Kdata::Layer* layer = findLayer(state, state.textEdit.layerId);
-    if (layer != nullptr && (layer->text.text.empty() || (state.textEdit.isSample && layer->text.text == SAMPLE_TEXT))) {
+    if (layer != nullptr && (layer->text.text.empty() || (state.textEdit.isSample && layer->text.text == tr(SAMPLE_TEXT)))) {
         // Boş metin katmanı bırakılmaz.
         const auto& layers = state.layers.layers;
         for (int i = 0; i < static_cast<int>(layers.size()); ++i) {
@@ -452,7 +455,7 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
         if (sessionLayerId != editing->id) {
             // Katman yeni eklendi: örnek metin seçili gelir.
             beginEdit(state, editing->id, nullptr, transform);
-            state.textEdit.isSample = state.textEdit.created && editing->text.text == SAMPLE_TEXT;
+            state.textEdit.isSample = state.textEdit.created && editing->text.text == tr(SAMPLE_TEXT);
             if (state.textEdit.isSample) cursor.selectAll(editing->text.text);
         }
         state.textEdit.created = false;
@@ -584,7 +587,7 @@ void TextTool::update(Kdata::WorkspaceStateData& state, const Kutil::CanvasTrans
                     state.textEdit.pendingX = boxed ? std::min(dragStart.x, point.x) : dragStart.x;
                     state.textEdit.pendingY = boxed ? std::min(dragStart.y, point.y) : dragStart.y;
                     state.textEdit.pendingBoxWidth = boxed ? std::fabs(point.x - dragStart.x) : 0.0f;
-                    state.textEdit.pendingText = SAMPLE_TEXT;
+                    state.textEdit.pendingText = tr(SAMPLE_TEXT);
                     if (state.tools.lastFiredAction == Kdata::InstantAction::NONE) {
                         state.tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD_TEXT;
                     }
@@ -706,7 +709,7 @@ void TextTool::draw(ImDrawList* drawList, const Kdata::WorkspaceStateData& state
         drawList->AddLine(ImVec2(mouse.x - 4.0f, mouse.y), ImVec2(mouse.x + 4.0f, mouse.y), caret, 1.5f);
         drawList->AddLine(ImVec2(mouse.x - 4.0f, mouse.y + lineHeight), ImVec2(mouse.x + 4.0f, mouse.y + lineHeight), caret, 1.5f);
         drawList->AddText(ImVec2(mouse.x + 10.0f, mouse.y + lineHeight - ImGui::GetTextLineHeight()),
-                          SircaTheme::u32(palette.textFaint), "Tıkla: metin  ·  Sürükle: kutu");
+                          SircaTheme::u32(palette.textFaint), tr("Tıkla: metin  ·  Sürükle: kutu"));
     }
 }
 

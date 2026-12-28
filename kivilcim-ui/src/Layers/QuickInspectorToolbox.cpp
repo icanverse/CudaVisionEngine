@@ -1,4 +1,5 @@
 #include "Layers/QuickInspectorToolbox.h"
+#include "Platform/Locale.h"
 #include "Layers/AdjustmentEditors.h"
 #include "Plugins/PluginIcons.h"
 #include "Plugins/PluginUi.h"
@@ -24,6 +25,8 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+
+using Kcore::tr;
 
 namespace {
 
@@ -228,7 +231,7 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
 
     Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-    ImGui::TextUnformatted("ÖZELLİKLER");
+    ImGui::TextUnformatted(tr("ÖZELLİKLER"));
     ImGui::PopStyleColor();
     Kui::SircaTheme::popFont();
     Kui::AdjustmentEditors::compositeHistogram(state->colorTools.composite, ImVec2(0.0f, HISTOGRAM_HEIGHT));
@@ -246,12 +249,12 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
     if (state->tools.isAdjustmentActive()) {
         renderAdjustment(state);
     } else if (paintsMask) {
-        toolHeading(Icon::Mask, "Maske fırçası", std::string());
+        toolHeading(Icon::Mask, tr("Maske fırçası"), std::string());
         Kui::MaskMenu::brushPanel(*state);
     } else if (pluginPanel != nullptr) {
         Kui::PluginUi::panel(*pluginPanel);
         ImGui::Dummy(ImVec2(0.0f, 4.0f));
-        if (ImGui::Button("Kapat##EklentiPaneli")) state->tools.activePluginPanel.clear();
+        if (ImGui::Button(tr("Kapat##EklentiPaneli"))) state->tools.activePluginPanel.clear();
     } else if (activeLayer != nullptr && activeLayer->type == Kdata::LayerType::MATERIAL) {
         renderMaterialLayer(state, *activeLayer);
     } else if (activeLayer != nullptr && activeLayer->type == Kdata::LayerType::DEPTH) {
@@ -281,32 +284,38 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
     if (layerAdjustment == nullptr) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
         ImGui::TextWrapped(Kui::LayerAdjustments::canAdjust(state->layers)
-                               ? "Ayar seçili katmana eklenir. Sağdaki panelden bir ayar seçin."
-                               : "Seçili katmana ayar uygulanamaz (fiziksel veya kilitli katman).");
+                               ? tr("Ayar seçili katmana eklenir. Sağdaki panelden bir ayar seçin.")
+                               : tr("Seçili katmana ayar uygulanamaz (fiziksel veya kilitli katman)."));
         ImGui::PopStyleColor();
         return;
     }
 
     const Kdata::Layer& owner = state->layers.layers[state->layers.activeLayerIndex];
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::Text("%s · %s", owner.name.c_str(), layerAdjustment->pixelMask.exists() ? "maske" : (layerAdjustment->hasMask() ? "seçim" : "tüm katman"));
+    ImGui::Text("%s · %s", owner.name.c_str(), layerAdjustment->pixelMask.exists() ? tr("maske") : (layerAdjustment->hasMask() ? tr("seçim") : tr("tüm katman")));
     ImGui::PopStyleColor();
 
     // Maske: aktif seçimden alınır veya kaldırılır (ayar tüm katmana döner).
     const bool hasSelection = state->selection.hasSelection();
-    if (!layerAdjustment->hasMask()) ImGui::SameLine(0.0f, 10.0f);   // kısa düğme aynı satıra sığar
-    if (ImGui::SmallButton("Maskeyi boya##AdjMask")) Kui::MaskOperations::beginEditing(*state);
-    ImGui::SetItemTooltip("Ayarın nerede etkili olacağını fırçayla boya");
+    if (!layerAdjustment->hasMask()) {
+        // Düğmeler sığıyorsa aynı satırda, uzun katman adında alt satırda.
+        const float buttons = ImGui::CalcTextSize(tr("Maskeyi boya##AdjMask"), nullptr, true).x +
+                              ImGui::CalcTextSize(tr("Seçime uygula##AdjMask"), nullptr, true).x +
+                              ImGui::GetStyle().FramePadding.x * 4.0f + ImGui::GetStyle().ItemSpacing.x + 10.0f;
+        if (ImGui::GetItemRectSize().x + buttons <= ImGui::GetContentRegionAvail().x) ImGui::SameLine(0.0f, 10.0f);
+    }
+    if (ImGui::SmallButton(tr("Maskeyi boya##AdjMask"))) Kui::MaskOperations::beginEditing(*state);
+    ImGui::SetItemTooltip(tr("Ayarın nerede etkili olacağını fırçayla boya"));
     ImGui::SameLine();
     ImGui::BeginDisabled(!hasSelection);
-    if (ImGui::SmallButton(layerAdjustment->hasMask() ? "Seçimle güncelle##AdjMask" : "Seçime uygula##AdjMask")) {
+    if (ImGui::SmallButton(layerAdjustment->hasMask() ? tr("Seçimle güncelle##AdjMask") : tr("Seçime uygula##AdjMask"))) {
         Kui::LayerAdjustments::setMaskFromSelection(*state);
     }
     ImGui::EndDisabled();
-    if (!hasSelection) ImGui::SetItemTooltip("Önce tuvalde bir alan seçin");
+    if (!hasSelection) ImGui::SetItemTooltip(tr("Önce tuvalde bir alan seçin"));
     if (layerAdjustment->hasMask()) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Kaldır##AdjMask")) {
+        if (ImGui::SmallButton(tr("Kaldır##AdjMask"))) {
             Kui::LayerAdjustments::clearMask(*state);
         }
     }
@@ -316,10 +325,10 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
     const Krender::AdjustmentDefinition* definition = Kui::LayerAdjustments::definition(*layerAdjustment);
     if (definition == nullptr) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-        ImGui::TextWrapped("Eklenti bulunamadı: %s", layerAdjustment->kind.c_str());
+        ImGui::TextWrapped(tr("Eklenti bulunamadı: %s"), layerAdjustment->kind.c_str());
         ImGui::PopStyleColor();
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-        ImGui::TextWrapped("Ayar etkisiz geçer; değerleri proje kaydında korunur. Eklenti kurulunca yeniden etkinleşir.");
+        ImGui::TextWrapped(tr("Ayar etkisiz geçer; değerleri proje kaydında korunur. Eklenti kurulunca yeniden etkinleşir."));
         ImGui::PopStyleColor();
     } else {
         // Uzun listeler kendi içinde kayar; alttaki düğmeler hep görünür.
@@ -332,17 +341,17 @@ void QuickInspectorToolbox::renderAdjustment(Kdata::WorkspaceStateData* state) {
 
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
     ImGui::BeginDisabled(definition == nullptr);
-    if (ImGui::Button("Sıfırla##Adjustment")) {
+    if (ImGui::Button(tr("Sıfırla##Adjustment"))) {
         Kui::LayerAdjustments::reset(*layerAdjustment);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Kapat##Adjustment")) {
+    if (ImGui::Button(tr("Kapat##Adjustment"))) {
         Kui::LayerAdjustments::deselect(*state);
     }
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-    if (ImGui::Button("Ayarı sil##Adjustment")) {
+    if (ImGui::Button(tr("Ayarı sil##Adjustment"))) {
         Kui::LayerAdjustments::removeActive(*state);
     }
     ImGui::PopStyleColor();
@@ -363,7 +372,7 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
     if (info == nullptr) {
         ImGui::Dummy(ImVec2(0.0f, 16.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-        ImGui::TextWrapped("Soldaki panelden bir araç veya sağdaki panelden bir ayar seçin.");
+        ImGui::TextWrapped(tr("Soldaki panelden bir araç veya sağdaki panelden bir ayar seçin."));
         ImGui::PopStyleColor();
         return;
     }
@@ -384,21 +393,21 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
                 // Silgide renk yok: çark yerine büyük önizleme, seçenekler yanında.
                 eraserStage(radius);
                 columns.stageDone();
-                scaleSlider("Boyut", "##InsRadius", &radius, 1.0f, 300.0f, columns.next(), "%.0f px", true, 15.0f);
-                scalePercent("Opaklık", "##InsEraseOpacity", &tools.eraseCtx.opacity, columns.next(), 1.0f);
+                scaleSlider(tr("Boyut"), "##InsRadius", &radius, 1.0f, 300.0f, columns.next(), "%.0f px", true, 15.0f);
+                scalePercent(tr("Opaklık"), "##InsEraseOpacity", &tools.eraseCtx.opacity, columns.next(), 1.0f);
             } else {
                 colorStage("##InsBrushColor", tools.brushCtx.color, true);
                 columns.stageDone();
-                scaleSlider("Boyut", "##InsRadius", &radius, 1.0f, 300.0f, columns.next(), "%.0f px", true, 15.0f);
-                scalePercent("Sertlik", "##InsHardness", &tools.brushCtx.hardness, columns.next(), 0.5f);
+                scaleSlider(tr("Boyut"), "##InsRadius", &radius, 1.0f, 300.0f, columns.next(), "%.0f px", true, 15.0f);
+                scalePercent(tr("Sertlik"), "##InsHardness", &tools.brushCtx.hardness, columns.next(), 0.5f);
             }
 
             swatchRow(erasing ? nullptr : tools.brushCtx.color);
-            if (ToolboxUI::toolButton("Firca##Ins", Icon::Brush, 18.0f, !erasing, "Fırça")) tools.activeCanvasTool = Kdata::CanvasTool::BRUSH;
+            if (ToolboxUI::toolButton("Firca##Ins", Icon::Brush, 18.0f, !erasing, tr("Fırça"))) tools.activeCanvasTool = Kdata::CanvasTool::BRUSH;
             ImGui::SameLine();
-            if (ToolboxUI::toolButton("Silgi##Ins", Icon::Erase, 18.0f, erasing, "Silgi")) tools.activeCanvasTool = Kdata::CanvasTool::ERASE;
+            if (ToolboxUI::toolButton("Silgi##Ins", Icon::Erase, 18.0f, erasing, tr("Silgi"))) tools.activeCanvasTool = Kdata::CanvasTool::ERASE;
             ImGui::SameLine(0.0f, 12.0f);
-            hintText(erasing ? "Yalnızca piksel katmanında siler." : "Opaklık çarkın altındaki alfa çubuğunda.");
+            hintText(erasing ? tr("Yalnızca piksel katmanında siler.") : tr("Opaklık çarkın altındaki alfa çubuğunda."));
             break;
         }
 
@@ -408,32 +417,32 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             StageColumns columns(2);
             colorStage("##InsTextColor", text.color, false);
             columns.stageDone();
-            if (scaleSlider("Boyut", "##InsTextSize", &size, 6.0f, 2000.0f, columns.next(), "%.0f pt", true, 24.0f)) {
+            if (scaleSlider(tr("Boyut"), "##InsTextSize", &size, 6.0f, 2000.0f, columns.next(), "%.0f pt", true, 24.0f)) {
                 text.fontSize = static_cast<int>(std::lround(size));
             }
             float letter = text.letterSpacing * 100.0f;
-            if (scaleSlider("Aralık", "##InsLetterSpacing", &letter, -20.0f, 100.0f, columns.next(), "%.0f%%", false, 0.0f)) {
+            if (scaleSlider(tr("Aralık"), "##InsLetterSpacing", &letter, -20.0f, 100.0f, columns.next(), "%.0f%%", false, 0.0f)) {
                 text.letterSpacing = letter / 100.0f;
             }
 
             swatchRow(text.color);
             static const struct { Kdata::TextAlignment value; const char* id; Icon icon; const char* tip; } aligns[] = {
-                { Kdata::TextAlignment::LEFT,   "Sola##InsText", Icon::Align_Left,   "Sola hizala" },
-                { Kdata::TextAlignment::CENTER, "Orta##InsText", Icon::Align_Center, "Ortala" },
-                { Kdata::TextAlignment::RIGHT,  "Saga##InsText", Icon::Align_Right,  "Sağa hizala" }
+                { Kdata::TextAlignment::LEFT,   tr("Sola##InsText"), Icon::Align_Left,   tr("Sola hizala") },
+                { Kdata::TextAlignment::CENTER, tr("Orta##InsText"), Icon::Align_Center, tr("Ortala") },
+                { Kdata::TextAlignment::RIGHT,  "Saga##InsText", Icon::Align_Right,  tr("Sağa hizala") }
             };
             for (const auto& align : aligns) {
                 if (ToolboxUI::toolButton(align.id, align.icon, 18.0f, text.alignment == align.value, align.tip)) text.alignment = align.value;
                 ImGui::SameLine();
             }
             ImGui::SameLine(0.0f, 12.0f);
-            if (ToolboxUI::toolButton("Kalin##InsText", Icon::Bold, 18.0f, text.isBold, "Kalın")) text.isBold = !text.isBold;
+            if (ToolboxUI::toolButton("Kalin##InsText", Icon::Bold, 18.0f, text.isBold, tr("Kalın"))) text.isBold = !text.isBold;
             ImGui::SameLine();
-            if (ToolboxUI::toolButton("Italik##InsText", Icon::Italic, 18.0f, text.isItalic, "İtalik")) text.isItalic = !text.isItalic;
+            if (ToolboxUI::toolButton("Italik##InsText", Icon::Italic, 18.0f, text.isItalic, tr("İtalik"))) text.isItalic = !text.isItalic;
             ImGui::SameLine();
-            if (ToolboxUI::toolButton("Alti##InsText", Icon::Text_Underline, 18.0f, text.isUnderline, "Altı çizili")) text.isUnderline = !text.isUnderline;
+            if (ToolboxUI::toolButton("Alti##InsText", Icon::Text_Underline, 18.0f, text.isUnderline, tr("Altı çizili"))) text.isUnderline = !text.isUnderline;
             ImGui::SameLine();
-            if (ToolboxUI::toolButton("Ustu##InsText", Icon::Text_Strike, 18.0f, text.isStrikethrough, "Üstü çizili")) text.isStrikethrough = !text.isStrikethrough;
+            if (ToolboxUI::toolButton("Ustu##InsText", Icon::Text_Strike, 18.0f, text.isStrikethrough, tr("Üstü çizili"))) text.isStrikethrough = !text.isStrikethrough;
             break;
         }
 
@@ -444,9 +453,9 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             colorStage("##InsShapeColor", shape.style.color, true);
             columns.stageDone();
             ImGui::BeginDisabled(shape.style.drawMode == Kdata::ShapeDrawMode::FILL && shape.currentShape != Kdata::ShapeType::LINE);
-            scaleSlider("Kalınlık", "##InsThickness", &shape.style.thickness, 0.5f, 300.0f, columns.next(), "%.1f px", true, 4.0f);
+            scaleSlider(tr("Kalınlık"), "##InsThickness", &shape.style.thickness, 0.5f, 300.0f, columns.next(), "%.1f px", true, 4.0f);
             ImGui::EndDisabled();
-            if (isSquare) scaleSlider("Köşe", "##InsCorner", &shape.style.cornerRadius, 0.0f, 500.0f, columns.next(), "%.0f px", true, 0.0f);
+            if (isSquare) scaleSlider(tr("Köşe"), "##InsCorner", &shape.style.cornerRadius, 0.0f, 500.0f, columns.next(), "%.0f px", true, 0.0f);
 
             swatchRow(shape.style.color);
             for (const auto& option : UIRegistry::ToolRegistry::getShapeTools()) {
@@ -457,16 +466,16 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
                 ImGui::SameLine();
             }
             ImGui::SameLine(0.0f, 12.0f);
-            if (ToolboxUI::toolButton("Kontur##InsShape", Icon::Shape_Stroke, 18.0f, shape.style.drawMode == Kdata::ShapeDrawMode::STROKE, "Kontur")) {
+            if (ToolboxUI::toolButton("Kontur##InsShape", Icon::Shape_Stroke, 18.0f, shape.style.drawMode == Kdata::ShapeDrawMode::STROKE, tr("Kontur"))) {
                 shape.style.drawMode = Kdata::ShapeDrawMode::STROKE;
             }
             ImGui::SameLine();
-            if (ToolboxUI::toolButton("Dolgu##InsShape", Icon::Shape_Fill, 18.0f, shape.style.drawMode == Kdata::ShapeDrawMode::FILL, "Dolgu")) {
+            if (ToolboxUI::toolButton("Dolgu##InsShape", Icon::Shape_Fill, 18.0f, shape.style.drawMode == Kdata::ShapeDrawMode::FILL, tr("Dolgu"))) {
                 shape.style.drawMode = Kdata::ShapeDrawMode::FILL;
             }
             if (shape.currentShape == Kdata::ShapeType::VECTOR) {
                 ImGui::SameLine(0.0f, 12.0f);
-                if (ToolboxUI::toolButton("Yumusak##InsShape", Icon::Curves, 18.0f, shape.style.smooth, "Yumuşak eğri")) {
+                if (ToolboxUI::toolButton("Yumusak##InsShape", Icon::Curves, 18.0f, shape.style.smooth, tr("Yumuşak eğri"))) {
                     shape.style.smooth = !shape.style.smooth;
                 }
             }
@@ -478,7 +487,7 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
         case Kdata::CanvasTool::SELECT_MAGNETIC:
         case Kdata::CanvasTool::SELECT_WAND: {
             Kdata::SelectionToolContext& selection = tools.selectionCtx;
-            fieldLabel("Birleştirme");
+            fieldLabel(tr("Birleştirme"));
             for (const auto& mode : UIRegistry::ToolRegistry::getSelectionModes()) {
                 const std::string id = mode.name + "Ins";
                 if (ToolboxUI::toolButton(id.c_str(), mode.icon, 22.0f, selection.mode == mode.id, mode.tooltip.c_str())) {
@@ -490,25 +499,25 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
             if (activeTool == Kdata::CanvasTool::SELECT_WAND) {
                 Kdata::ColorSelectContext& color = tools.colorSelectCtx;
-                propertySlider("Tolerans", "##InsTolerance", &color.tolerance, 0.0f, 100.0f, "%.0f", 12.0f);
+                propertySlider(tr("Tolerans"), "##InsTolerance", &color.tolerance, 0.0f, 100.0f, "%.0f", 12.0f);
                 ImGui::BeginDisabled(color.range);
-                Kui::SircaWidgets::toggle("Yalnız bitişik alan", &color.contiguous);
+                Kui::SircaWidgets::toggle(tr("Yalnız bitişik alan"), &color.contiguous);
                 ImGui::EndDisabled();
                 ImGui::AlignTextToFramePadding();
-                fieldLabel("Örnek");
+                fieldLabel(tr("Örnek"));
                 ImGui::SameLine(90.0f);
                 QuickRetouchToolbox::scopeCombo("##InsColorScope", color.scope, -FLT_MIN);
             }
-            propertySlider("Yumuşatma", "##InsFeather", &selection.feather, 0.0f, 250.0f, "%.0f px", 0.0f);
+            propertySlider(tr("Yumuşatma"), "##InsFeather", &selection.feather, 0.0f, 250.0f, "%.0f px", 0.0f);
             ImGui::Dummy(ImVec2(0.0f, 6.0f));
 
-            if (ImGui::Button("Tümünü seç  Ctrl+A")) state->selection.shapes.assign(1, Kutil::makeFullShape());
+            if (ImGui::Button(tr("Tümünü seç  Ctrl+A"))) state->selection.shapes.assign(1, Kutil::makeFullShape());
             ImGui::SameLine();
             ImGui::BeginDisabled(!state->selection.hasSelection());
-            if (ImGui::Button("Seçimi kaldır  Ctrl+D")) state->selection.clear();
+            if (ImGui::Button(tr("Seçimi kaldır  Ctrl+D"))) state->selection.clear();
             ImGui::EndDisabled();
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
-            hintText("Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim");
+            hintText(tr("Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim"));
             if (state->selection.hasSelection()) QuickRetouchToolbox::renderFill(*state);
             break;
         }
@@ -520,9 +529,9 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
 
         case Kdata::CanvasTool::CROP: {
             Kdata::CropToolContext& crop = tools.cropCtx;
-            fieldLabel("Oran");
+            fieldLabel(tr("Oran"));
             static const struct { const char* label; float x; float y; } presets[] = {
-                { "Serbest", 0.0f, 0.0f }, { "1:1", 1.0f, 1.0f }, { "4:3", 4.0f, 3.0f },
+                { tr("Serbest"), 0.0f, 0.0f }, { "1:1", 1.0f, 1.0f }, { "4:3", 4.0f, 3.0f },
                 { "3:2", 3.0f, 2.0f }, { "16:9", 16.0f, 9.0f }
             };
             for (const auto& preset : presets) {
@@ -542,12 +551,12 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             }
             ImGui::NewLine();
             ImGui::Dummy(ImVec2(0.0f, 8.0f));
-            if (ImGui::Button("Uygula  Enter", ImVec2(150.0f, 0.0f))) tools.lastFiredAction = Kdata::InstantAction::ACCEPT_ACTION;
+            if (ImGui::Button(tr("Uygula  Enter"), ImVec2(150.0f, 0.0f))) tools.lastFiredAction = Kdata::InstantAction::ACCEPT_ACTION;
             ImGui::SameLine();
-            if (ImGui::Button("Vazgeç  Esc", ImVec2(150.0f, 0.0f))) tools.lastFiredAction = Kdata::InstantAction::CANCEL_ACTION;
+            if (ImGui::Button(tr("Vazgeç  Esc"), ImVec2(150.0f, 0.0f))) tools.lastFiredAction = Kdata::InstantAction::CANCEL_ACTION;
             ImGui::Dummy(ImVec2(0.0f, 4.0f));
             ImGui::BeginDisabled(!state->crop.isCropped());
-            if (ImGui::Button("Kırpmayı kaldır")) state->crop.reset();
+            if (ImGui::Button(tr("Kırpmayı kaldır"))) state->crop.reset();
             ImGui::EndDisabled();
             break;
         }
@@ -557,24 +566,24 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             break;
 
         default:
-            hintText("Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla");
+            hintText(tr("Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla"));
             break;
     }
 }
 
 // Fiziksel katman tuvalde çizilmez: ne işe yaradığı ve sonraki adım burada gösterilir.
 void QuickInspectorToolbox::renderDepthLayer(Kdata::WorkspaceStateData* state, const Kdata::Layer& layer) {
-    toolHeading(Icon::Depth_Map, layer.name, "Derinlik hazır. Tuvalde görünmez; etkisini görmek için ışık ya da materyal ekleyin.");
+    toolHeading(Icon::Depth_Map, layer.name, tr("Derinlik hazır. Tuvalde görünmez; etkisini görmek için ışık ya da materyal ekleyin."));
     const ImVec2 size(-FLT_MIN, 0.0f);
-    if (Kui::DialogFrame::accentButton("Sanal ışık ekle...##Depth", size)) {
+    if (Kui::DialogFrame::accentButton(tr("Sanal ışık ekle...##Depth"), size)) {
         state->editors.lightingCtx.editingLayerId = -1;
         state->editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
     }
-    if (Kui::DialogFrame::secondaryButton("Materyal ekle...##Depth", size)) {
+    if (Kui::DialogFrame::secondaryButton(tr("Materyal ekle...##Depth"), size)) {
         state->editors.nodeGraphCtx.galleryLayerId = -1;
         state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
     }
-    if (Kui::DialogFrame::secondaryButton("Derinliği düzenle...##Depth", size)) {
+    if (Kui::DialogFrame::secondaryButton(tr("Derinliği düzenle...##Depth"), size)) {
         state->editors.isoDepthCtx.editingLayerId = layer.id;
         state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
     }
@@ -610,29 +619,29 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
     const std::string source = material.filePath.empty()
         ? std::string()
         : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(material.filePath).filename());
-    toolHeading(Icon::Material, materialParsed ? materialGraph.name : layer.name, source);
+    toolHeading(Icon::Material, materialParsed ? tr(materialGraph.name) : layer.name, source);
 
     const std::string& status = state->editors.nodeGraphCtx.activeLayerStatus;
     if (!status.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, (status.find("hata") != std::string::npos || status.find("okunamadı") != std::string::npos) ? palette.danger : palette.accent);
-        ImGui::TextWrapped("%s", status.c_str());
+        ImGui::TextWrapped("%s", tr(status).c_str());
         ImGui::PopStyleColor();
     }
 
     ImGui::BeginChild("##MaterialLayerBody", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
 
-    if (ImGui::Button("Materyali değiştir...##Mat")) {
+    if (ImGui::Button(tr("Materyali değiştir...##Mat"))) {
         state->editors.nodeGraphCtx.galleryLayerId = layer.id;
         state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Gelişmiş düzenle##Mat")) {
+    if (ImGui::Button(tr("Gelişmiş düzenle##Mat"))) {
         state->editors.nodeGraphCtx.editingMaterialLayerId = layer.id;
         state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
     }
     if (fileDiffers) {
         ImGui::SameLine();
-        if (ImGui::Button("Dosyadan güncelle##Mat")) {
+        if (ImGui::Button(tr("Dosyadan güncelle##Mat"))) {
             material.graphText = fileText;
             // Dosyada artık dışarı açık olmayan değerler atılır (bir sonraki karede grafik yeniden okunur).
             Knode::NodeGraph updated;
@@ -647,16 +656,16 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
                 material.values = std::move(kept);
             }
         }
-        ImGui::SetItemTooltip("Materyal dosyası değişmiş; katmandaki kopyayı dosyadakiyle değiştirir.");
+        ImGui::SetItemTooltip(tr("Materyal dosyası değişmiş; katmandaki kopyayı dosyadakiyle değiştirir."));
     }
 
     // Dışarı açık değerler (grafikte girişe sağ tık › Dışarı aç)
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
-    Kui::DialogFrame::sectionHeader("Ayarlar");
+    Kui::DialogFrame::sectionHeader(tr("Ayarlar"));
     if (!materialParsed) {
-        hintText("Materyal okunamadı.");
+        hintText(tr("Materyal okunamadı."));
     } else if (materialGraph.exposed().empty()) {
-        hintText("Bu materyalin ayarı yok. Gelişmiş düzenlemede bir değerin yanındaki düğmeyle buraya eklenebilir.");
+        hintText(tr("Bu materyalin ayarı yok. Gelişmiş düzenlemede bir değerin yanındaki düğmeyle buraya eklenebilir."));
     }
     const std::vector<Knode::ExposedInput> exposedInputs = materialParsed ? materialGraph.exposed() : std::vector<Knode::ExposedInput>{};
     for (const Knode::ExposedInput& exposedInput : exposedInputs) {
@@ -674,8 +683,9 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
         float xyz[3] = {stored ? stored->x : graphValue.x, stored ? stored->y : graphValue.y, stored ? stored->z : graphValue.z};
 
         ImGui::PushID(exposedInput.node * 64 + exposedInput.input);
-        const std::string label = !exposedInput.label.empty() ? exposedInput.label
-            : std::string(definition->name(Knode::Language::TURKISH)) + " · " + Knode::portName(port, Knode::Language::TURKISH);
+        const Knode::Language nodeLanguage = Kcore::Locale::english() ? Knode::Language::ENGLISH : Knode::Language::TURKISH;
+        const std::string label = !exposedInput.label.empty() ? tr(exposedInput.label)
+            : std::string(definition->name(nodeLanguage)) + " · " + Knode::portName(port, nodeLanguage);
         bool changed = false;
         switch (port.type) {
             case Knode::PortType::NUMBER: {
@@ -711,7 +721,7 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
             }
         }
         if (stored != nullptr && ImGui::BeginPopupContextItem("##ExposedMenu")) {
-            if (ImGui::MenuItem("Materyaldeki değere döndür")) {
+            if (ImGui::MenuItem(tr("Materyaldeki değere döndür"))) {
                 for (auto it = material.values.begin(); it != material.values.end(); ++it) {
                     if (&*it == stored) { material.values.erase(it); break; }
                 }
@@ -723,35 +733,35 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
 
     // Desenin yerleşimi
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
-    Kui::DialogFrame::sectionHeader("Yerleşim");
-    propertySlider("Ölçek", "##MatScale", &material.scale, 0.1f, 10.0f, "%.2f", 1.0f);
-    propertySlider("Döndürme", "##MatRotation", &material.rotation, -180.0f, 180.0f, "%.0f°", 0.0f);
-    propertySlider("Kaydır X", "##MatOffsetX", &material.offsetX, -2.0f, 2.0f, "%.2f", 0.0f);
-    propertySlider("Kaydır Y", "##MatOffsetY", &material.offsetY, -2.0f, 2.0f, "%.2f", 0.0f);
+    Kui::DialogFrame::sectionHeader(tr("Yerleşim"));
+    propertySlider(tr("Ölçek"), "##MatScale", &material.scale, 0.1f, 10.0f, "%.2f", 1.0f);
+    propertySlider(tr("Döndürme"), "##MatRotation", &material.rotation, -180.0f, 180.0f, "%.0f°", 0.0f);
+    propertySlider(tr("Kaydır X"), "##MatOffsetX", &material.offsetX, -2.0f, 2.0f, "%.2f", 0.0f);
+    propertySlider(tr("Kaydır Y"), "##MatOffsetY", &material.offsetY, -2.0f, 2.0f, "%.2f", 0.0f);
     const bool usesTime = std::any_of(materialGraph.nodes().begin(), materialGraph.nodes().end(),
                                       [](const Knode::Node& node) { return node.type == "zaman"; });
-    if (usesTime) propertySlider("Zaman", "##MatTime", &material.time, 0.0f, 60.0f, "%.1f s", 0.0f);
+    if (usesTime) propertySlider(tr("Zaman"), "##MatTime", &material.time, 0.0f, 60.0f, "%.1f s", 0.0f);
 
     // İzdüşüm: düz veya fiziksel katmanın derinliğine sarılı
     std::vector<const Kdata::Layer*> depthLayers;
     for (const Kdata::Layer& candidate : state->layers.layers) {
         if (candidate.type == Kdata::LayerType::DEPTH) depthLayers.push_back(&candidate);
     }
-    fieldLabel("Yüzey");
+    fieldLabel(tr("Yüzey"));
     ImGui::SameLine(110.0f);
     int projection = static_cast<int>(material.projection);
-    if (ImGui::RadioButton("Düz##MatProj", projection == 0)) projection = 0;
+    if (ImGui::RadioButton(tr("Düz##MatProj"), projection == 0)) projection = 0;
     ImGui::SameLine();
     ImGui::BeginDisabled(depthLayers.empty());
-    if (ImGui::RadioButton("Derinliği izle##MatProj", projection == 1)) projection = 1;
+    if (ImGui::RadioButton(tr("Derinliği izle##MatProj"), projection == 1)) projection = 1;
     ImGui::EndDisabled();
     if (depthLayers.empty()) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Derinlik oluştur...##Mat")) {
+        if (ImGui::SmallButton(tr("Derinlik oluştur...##Mat"))) {
             state->editors.isoDepthCtx.editingLayerId = -1;
             state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
         }
-        ImGui::SetItemTooltip("Materyalin görüntüdeki biçime uyması için önce fiziksel derinlik katmanı gerekir.");
+        ImGui::SetItemTooltip(tr("Materyalin görüntüdeki biçime uyması için önce fiziksel derinlik katmanı gerekir."));
     }
     if (projection != static_cast<int>(material.projection)) {
         material.projection = static_cast<Kdata::MaterialProjection>(projection);
@@ -764,35 +774,35 @@ void QuickInspectorToolbox::renderMaterialLayer(Kdata::WorkspaceStateData* state
         for (const Kdata::Layer* candidate : depthLayers) {
             if (candidate->id == material.depthLayerId) current = candidate;
         }
-        fieldLabel("Derinlik");
+        fieldLabel(tr("Derinlik"));
         ImGui::SameLine(110.0f);
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##MatDepth", current != nullptr ? current->name.c_str() : "(yok)")) {
+        if (ImGui::BeginCombo("##MatDepth", current != nullptr ? current->name.c_str() : tr("(yok)"))) {
             for (const Kdata::Layer* candidate : depthLayers) {
                 if (ImGui::Selectable(candidate->name.c_str(), candidate == current)) material.depthLayerId = candidate->id;
             }
             ImGui::EndCombo();
         }
-        propertySlider("Kabartma", "##MatRelief", &material.relief, 0.0f, 0.3f, "%.3f", 0.06f);
+        propertySlider(tr("Kabartma"), "##MatRelief", &material.relief, 0.0f, 0.3f, "%.3f", 0.06f);
     }
 
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
-    Kui::DialogFrame::sectionHeader("Alan");
+    Kui::DialogFrame::sectionHeader(tr("Alan"));
     // Maske
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::Text("Alan: %s", material.maskShapes.empty() ? "tüm görüntü" : "seçim (maskeli)");
+    ImGui::Text(tr("Alan: %s"), material.maskShapes.empty() ? tr("tüm görüntü") : tr("seçim (maskeli)"));
     ImGui::PopStyleColor();
     const bool hasSelection = state->selection.hasSelection();
     ImGui::BeginDisabled(!hasSelection);
-    if (ImGui::SmallButton(material.maskShapes.empty() ? "Seçime uygula##MatMask" : "Maskeyi seçimle güncelle##MatMask")) {
+    if (ImGui::SmallButton(material.maskShapes.empty() ? tr("Seçime uygula##MatMask") : tr("Maskeyi seçimle güncelle##MatMask"))) {
         material.maskShapes = state->selection.shapes;
         material.maskFeather = state->tools.selectionCtx.feather;
     }
     ImGui::EndDisabled();
-    if (!hasSelection) ImGui::SetItemTooltip("Önce tuvalde bir alan seçin");
+    if (!hasSelection) ImGui::SetItemTooltip(tr("Önce tuvalde bir alan seçin"));
     if (!material.maskShapes.empty()) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Maskeyi kaldır##MatMask")) {
+        if (ImGui::SmallButton(tr("Maskeyi kaldır##MatMask"))) {
             material.maskShapes.clear();
             material.maskFeather = 0.0f;
         }

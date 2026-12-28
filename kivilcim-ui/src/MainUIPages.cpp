@@ -6,6 +6,7 @@
 // değişince sıfırlanır (sayfanın değişiklikleri kaybolmaz, yalnızca geri alınamaz).
 
 #include "MainUI.h"
+#include "Platform/Locale.h"
 
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
@@ -20,6 +21,8 @@
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
+
+using Kcore::tr;
 
 namespace {
 
@@ -450,7 +453,7 @@ std::string MainUI::uniquePageName(const std::string& base) const {
                            [&](const Kdata::PageData& page) { return page.name == name; });
     };
     if (!base.empty() && !taken(base)) return base;
-    const std::string stem = base.empty() ? "Sayfa" : base;
+    const std::string stem = base.empty() ? tr("Sayfa") : base;
     for (int n = base.empty() ? appState.pages.count() + 1 : 2;; ++n) {
         const std::string name = stem + " " + std::to_string(n);
         if (!taken(name)) return name;
@@ -545,18 +548,18 @@ void MainUI::importImages() {
     if (appState.editors.importCtx.target == Kdata::ImportContext::AS_LAYER) {
         const int added = addLayersFromImages(paths);
         if (added == 0) {
-            importDialog.reportFailure(total > 1 ? "Görseller okunamadı ya da ekran kartı belleği yetmedi."
-                                                 : "Görsel okunamadı ya da ekran kartı belleği yetmedi.");
+            importDialog.reportFailure(total > 1 ? tr("Görseller okunamadı ya da ekran kartı belleği yetmedi.")
+                                                 : tr("Görsel okunamadı ya da ekran kartı belleği yetmedi."));
             return;
         }
         importDialog.close(appState);
-        if (added < total) showDocumentMessage(std::to_string(total - added) + " görsel eklenemedi.", true);
+        if (added < total) showDocumentMessage(std::to_string(total - added) + tr(" görsel eklenemedi."), true);
         return;
     }
 
     const int first = addPagesFromImages(paths, appState.pages.activeIndex + 1);
     if (first < 0) {
-        importDialog.reportFailure("Seçilen dosyalar sayfa olarak eklenemedi.");
+        importDialog.reportFailure(tr("Seçilen dosyalar sayfa olarak eklenemedi."));
         return;
     }
     appState.pages.presentation = true;   // çok sayfalı belge sunumdur
@@ -610,7 +613,7 @@ void MainUI::duplicatePage(int index) {
 
     Kdata::PageData page = source;
     page.id = pages.nextPageId++;
-    page.name = uniquePageName(source.name + " kopya");
+    page.name = uniquePageName(source.name + tr(" kopya"));
     page.thumbnail = 0;
     page.modified = true;
     const int insertAt = index + 1;
@@ -670,7 +673,7 @@ void MainUI::handlePageRequest() {
         case Kdata::PageRequest::ADD_BLANK: addBlankPage(index < 0 ? pages.activeIndex + 1 : index); break;
         case Kdata::PageRequest::ADD_IMAGES: {
             const std::vector<std::string> paths = Kui::FileDialogs::openFiles(
-                documentProject.imagePath, "Görselden sayfa ekle", "Görseller", Kui::FileDialogs::imageExtensions());
+                documentProject.imagePath, tr("Görselden sayfa ekle"), tr("Görseller"), Kui::FileDialogs::imageExtensions());
             const int first = addPagesFromImages(paths, index < 0 ? pages.activeIndex + 1 : index);
             if (first >= 0) switchPage(first);
             break;
@@ -817,7 +820,7 @@ void MainUI::handleDocumentRequest() {
 }
 
 void MainUI::showDocumentMessage(const std::string& text, bool error) {
-    appState.documents.message = text;
+    appState.documents.message = tr(text);
     appState.documents.messageError = error;
     appState.documents.messageUntil = ImGui::GetTime() + 5.0;
 }
@@ -898,11 +901,11 @@ bool MainUI::renderSourcePage(int projectId, int pageId, std::vector<unsigned ch
 bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& message) {
     Kdata::ProjectData* target = leftPanel.getProjectByID(request.targetProject);
     if (target == nullptr || target->isTrashed || target->id == documentProject.id) {
-        message = "Hedef belge bulunamadı.";
+        message = tr("Hedef belge bulunamadı.");
         return false;
     }
     if (!appState.pages.valid(request.pageIndex)) {
-        message = "Aktarılacak sayfa bulunamadı.";
+        message = tr("Aktarılacak sayfa bulunamadı.");
         return false;
     }
 
@@ -914,7 +917,7 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
     Kdata::CropData crop;
     bool fullResolution = false;
     if (!renderPageComposite(request.pageIndex, composite, compositeWidth, compositeHeight, crop, fullResolution)) {
-        message = "Sayfa üretilemedi.";
+        message = tr("Sayfa üretilemedi.");
         return false;
     }
     std::vector<unsigned char> image;
@@ -932,7 +935,7 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
 
     Kdata::PagesData targetPages;
     Kui::ProjectStore::loadPages(*target, targetPages);
-    const std::string suffix = request.linked ? " (bağlantılı)." : ".";
+    const std::string suffix = request.linked ? tr(" (bağlantılı).") : ".";
 
     if (!request.asLayer) {
         Kdata::PageData page;
@@ -945,7 +948,7 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
         std::filesystem::create_directories(folder, error);
         page.imagePath = Kui::FileDialogs::toUtf8(folder / TRANSFERRED_IMAGE);
         if (!TextureUtility::savePixelsPng(page.imagePath, image.data(), imageWidth, imageHeight, 4)) {
-            message = "Görüntü hedef belgeye yazılamadı.";
+            message = tr("Görüntü hedef belgeye yazılamadı.");
             return false;
         }
         int thumbWidth = 0, thumbHeight = 0;
@@ -953,21 +956,21 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
                                        thumbWidth, thumbHeight);
         targetPages.pages.push_back(page);
         if (!Kui::ProjectStore::savePages(*target, targetPages)) {
-            message = "Hedef belgenin sayfa listesi yazılamadı.";
+            message = tr("Hedef belgenin sayfa listesi yazılamadı.");
             return false;
         }
         if (request.linked) {
             link.layerId = -1;
             Kui::ProjectStore::saveLinks(folder, {link});
         }
-        message = "“" + target->name + "” belgesine yeni sayfa olarak aktarıldı" + suffix;
+        message = "“" + target->name + tr("” belgesine yeni sayfa olarak aktarıldı") + suffix;
         return true;
     }
 
     // Katman: hedefin etkin sayfasına, belge boyutunun %80'ine sığdırılmış ve ortalanmış.
     const int pageIndex = targetPages.valid(targetPages.activeIndex) ? targetPages.activeIndex : 0;
     if (!targetPages.valid(pageIndex)) {
-        message = "Hedef belgenin sayfası bulunamadı.";
+        message = tr("Hedef belgenin sayfası bulunamadı.");
         return false;
     }
     const Kdata::PageData& page = targetPages.pages[pageIndex];
@@ -1010,7 +1013,7 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
     snapshot.pixels[layer.id] = std::move(pixels);
 
     if (!Kui::ProjectStore::write(folder, pageData, snapshot)) {
-        message = "Katman hedef belgeye yazılamadı.";
+        message = tr("Katman hedef belgeye yazılamadı.");
         return false;
     }
     if (request.linked) {
@@ -1030,7 +1033,7 @@ bool MainUI::transferPage(const Kdata::TransferRequest& request, std::string& me
         downscale(targetComposite, targetWidth, targetHeight, THUMBNAIL_SIDE, preview, previewWidth, previewHeight);
         Kui::ProjectStore::savePreview(folder, preview, previewWidth, previewHeight);
     }
-    message = "“" + target->name + "” belgesinin " + std::to_string(pageIndex + 1) + ". sayfasına katman olarak aktarıldı" + suffix;
+    message = "“" + target->name + tr("” belgesinin ") + std::to_string(pageIndex + 1) + tr(". sayfasına katman olarak aktarıldı") + suffix;
     return true;
 }
 
@@ -1145,7 +1148,7 @@ int MainUI::createFromTemplate(const std::string& templateId) {
         const Kui::TemplatePage& templatePage = source->pages[i];
         Kdata::PageData page;
         page.id = static_cast<int>(i);
-        page.name = templatePage.name;
+        page.name = tr(templatePage.name);   // hazır şablonların örnek yazıları arayüz dilinde
         page.width = source->width;
         page.height = source->height;
         std::copy(templatePage.background, templatePage.background + 3, page.bgColor);
@@ -1166,8 +1169,8 @@ int MainUI::createFromTemplate(const std::string& templateId) {
             Kdata::Layer layer;
             layer.id = nextId++;
             layer.type = Kdata::LayerType::TEXT;
-            layer.name = text.text.substr(0, std::min<std::size_t>(text.text.size(), 40));
-            layer.text.text = text.text;
+            layer.text.text = tr(text.text);
+            layer.name = layer.text.text.substr(0, std::min<std::size_t>(layer.text.text.size(), 40));
             layer.text.x = text.x;
             layer.text.y = text.y;
             layer.text.boxWidth = text.boxWidth;

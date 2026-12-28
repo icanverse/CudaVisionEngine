@@ -1,4 +1,5 @@
 #include "Layers/QuickScriptPanel.h"
+#include "Platform/Locale.h"
 
 #include "Headless/ScriptRunner.h"
 #include "Layers/ToolboxIconButton.h"
@@ -15,6 +16,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+
+using Kcore::tr;
 
 namespace {
 
@@ -211,7 +214,7 @@ void QuickScriptPanel::syncWithWorkspace(const Kdata::WorkspaceStateData& state,
         generated = Kui::ScriptGenerator::fromWorkspace(state, language);
     } catch (const std::exception& exception) {
         // Üretim hatası paneli (ve uygulamayı) düşürmez; bir kez bildirilir.
-        if (lastGenerated != "#!") appendOutput(true, std::string("Betik üretilemedi: ") + exception.what());
+        if (lastGenerated != "#!") appendOutput(true, std::string(tr("Betik üretilemedi: ")) + exception.what());
         lastGenerated = "#!";
         return;
     }
@@ -226,7 +229,7 @@ void QuickScriptPanel::analyzeNow() {
     for (const Kscript::Diagnostic& diagnostic : analysis.diagnostics) {
         std::string& marker = markers[diagnostic.range.line + 1];   // editör satırları 1 tabanlı
         if (!marker.empty()) marker += "\n";
-        marker += diagnostic.message;
+        marker += tr(diagnostic.message);
     }
     editor.SetErrorMarkers(markers);
     analyzeAt = -1.0;
@@ -247,32 +250,32 @@ void QuickScriptPanel::newScript() {
 }
 
 void QuickScriptPanel::openScript() {
-    const std::string path = Kui::FileDialogs::openFile(filePath, "Betik aç", FILTER_NAME, Kscript::FILE_EXTENSION);
+    const std::string path = Kui::FileDialogs::openFile(filePath, tr("Betik aç"), tr(FILTER_NAME), Kscript::FILE_EXTENSION);
     if (path.empty()) return;
     filePath = path;
     setText(readFile(path), false);
     dirty = false;
-    appendOutput(false, "Açıldı: " + path);
+    appendOutput(false, tr("Açıldı: ") + path);
 }
 
 bool QuickScriptPanel::saveScript(bool askPath) {
     std::string path = filePath;
     if (askPath || path.empty()) {
         path = Kui::FileDialogs::saveFile(filePath.empty() ? std::string("betik") + Kscript::FILE_EXTENSION : filePath,
-                                          "Betiği kaydet", FILTER_NAME, Kscript::FILE_EXTENSION);
+                                          tr("Betiği kaydet"), tr(FILTER_NAME), Kscript::FILE_EXTENSION);
         if (path.empty()) return false;
     }
     std::ofstream file(Kui::FileDialogs::fromUtf8(path), std::ios::binary | std::ios::trunc);
     const std::string text = editor.GetText();
     file.write(text.data(), static_cast<std::streamsize>(text.size()));
     if (!file) {
-        appendOutput(true, "Kaydedilemedi: " + path);
+        appendOutput(true, tr("Kaydedilemedi: ") + path);
         return false;
     }
     filePath = path;
     dirty = false;
     userEdited = true;   // kaydedilen betik artık çalışma alanını izlemez
-    appendOutput(false, "Kaydedildi: " + path);
+    appendOutput(false, tr("Kaydedildi: ") + path);
     return true;
 }
 
@@ -283,7 +286,7 @@ void QuickScriptPanel::runScript() {
     }
     analyzeNow();
     if (analysis.hasErrors()) {
-        appendOutput(true, "Betikte hata var; önce düzeltin.");
+        appendOutput(true, tr("Betikte hata var; önce düzeltin."));
         return;
     }
     if (worker.joinable()) worker.join();
@@ -293,18 +296,18 @@ void QuickScriptPanel::runScript() {
         output.clear();
     }
     const std::string source = editor.GetText();
-    const std::string name = filePath.empty() ? std::string("adsız") : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(filePath).filename());
+    const std::string name = filePath.empty() ? std::string(tr("adsız")) : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(filePath).filename());
     const Language runLanguage = language;
     running = true;
     cancelRequested = false;
-    appendOutput(false, "Çalışıyor…");
+    appendOutput(false, tr("Çalışıyor…"));
 
     worker = std::thread([this, source, name, runLanguage]() {
         Kheadless::ScriptRunner::Options options;
         options.language = runLanguage;
         options.log = [this](const std::string& line) {
             const bool error = line.find(": hata: ") != std::string::npos;
-            appendOutput(error, line);
+            appendOutput(error, error ? tr(line) : line);
         };
         options.cancelled = [this]() { return cancelRequested.load(); };
         // Göreli yollar uygulamanın çalışma klasörüne göre çözülür (çalışma klasörü değiştirilmez:
@@ -411,17 +414,17 @@ void QuickScriptPanel::render(Kdata::WorkspaceStateData* state, float displayWid
         }
         SircaTheme::pushFont(Kui::FontRole::SMALL);
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-        ImGui::Text("Satır %d, Sütun %d", cursor.mLine + 1, cursor.mColumn + 1);
+        ImGui::Text(tr("Satır %d, Sütun %d"), cursor.mLine + 1, cursor.mColumn + 1);
         ImGui::SameLine(0.0f, 14.0f);
         ImGui::PopStyleColor();
-        if (errors > 0) ImGui::TextColored(palette.danger, "%d hata", errors);
-        else ImGui::TextColored(palette.textFaint, "hata yok");
+        if (errors > 0) ImGui::TextColored(palette.danger, tr("%d hata"), errors);
+        else ImGui::TextColored(palette.textFaint, tr("hata yok"));
         if (warnings > 0) {
             ImGui::SameLine(0.0f, 8.0f);
-            ImGui::TextColored(palette.accent, "%d uyarı", warnings);
+            ImGui::TextColored(palette.accent, tr("%d uyarı"), warnings);
         }
         ImGui::SameLine(0.0f, 14.0f);
-        ImGui::TextColored(palette.textFaint, "%s  ·  Ctrl+Boşluk: öneriler", language == Language::ENGLISH ? "English" : "Türkçe");
+        ImGui::TextColored(palette.textFaint, tr("%s  ·  Ctrl+Boşluk: öneriler"), language == Language::ENGLISH ? "English" : tr("Türkçe"));
         SircaTheme::popFont();
     }
 
@@ -439,14 +442,14 @@ void QuickScriptPanel::renderToolbar(Kdata::WorkspaceStateData& state) {
     SircaTheme::pushFont(Kui::FontRole::SMALL);
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("BETİK");
+    ImGui::TextUnformatted(tr("BETİK"));
     ImGui::PopStyleColor();
     ImGui::SameLine(0.0f, 10.0f);
-    const std::string name = filePath.empty() ? std::string("adsız") + Kscript::FILE_EXTENSION
+    const std::string name = filePath.empty() ? std::string(tr("adsız")) + Kscript::FILE_EXTENSION
                                               : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(filePath).filename());
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("%s%s%s", name.c_str(), dirty ? "  •" : "", userEdited ? "" : "  (çalışma alanını izliyor)");
+    ImGui::Text("%s%s%s", name.c_str(), dirty ? "  •" : "", userEdited ? "" : tr("  (çalışma alanını izliyor)"));
     ImGui::PopStyleColor();
     SircaTheme::popFont();
 
@@ -457,13 +460,13 @@ void QuickScriptPanel::renderToolbar(Kdata::WorkspaceStateData& state) {
         const char* tooltip;
     };
     const Action actions[] = {
-        {"##ScriptRefresh", Icon::Refresh, "Çalışma alanından yeniden üret (yazdıklarınız gider)"},
-        {"##ScriptNew", Icon::New_File, "Boş betik"},
-        {"##ScriptOpen", Icon::Open, "Betik aç"},
-        {"##ScriptSave", Icon::Save, "Kaydet"},
-        {"##ScriptSaveAs", Icon::Oversave, "Farklı kaydet"},
-        {"##ScriptRun", running ? Icon::Stop : Icon::Play, running ? "Durdur" : "Çalıştır (klasördeki resimlere uygular)"},
-        {"##ScriptClose", Icon::Window_Close, "Paneli kapat"},
+        {"##ScriptRefresh", Icon::Refresh, tr("Çalışma alanından yeniden üret (yazdıklarınız gider)")},
+        {"##ScriptNew", Icon::New_File, tr("Boş betik")},
+        {"##ScriptOpen", Icon::Open, tr("Betik aç")},
+        {"##ScriptSave", Icon::Save, tr("Kaydet")},
+        {"##ScriptSaveAs", Icon::Oversave, tr("Farklı kaydet")},
+        {"##ScriptRun", running ? Icon::Stop : Icon::Play, running ? tr("Durdur") : tr("Çalıştır (klasördeki resimlere uygular)")},
+        {"##ScriptClose", Icon::Window_Close, tr("Paneli kapat")},
     };
     const float buttonSide = HEADER_ICON + 10.0f;
     const float spacing = 2.0f;
@@ -475,7 +478,7 @@ void QuickScriptPanel::renderToolbar(Kdata::WorkspaceStateData& state) {
         const bool highlight = i == 5 && running;
         if (!ToolboxUI::toolButton(actions[i].id, actions[i].icon, HEADER_ICON, highlight, actions[i].tooltip)) continue;
         switch (i) {
-            case 0: syncWithWorkspace(state, true); appendOutput(false, "Çalışma alanından yeniden üretildi."); break;
+            case 0: syncWithWorkspace(state, true); appendOutput(false, tr("Çalışma alanından yeniden üretildi.")); break;
             case 1: newScript(); break;
             case 2: openScript(); break;
             case 3: saveScript(false); break;
@@ -654,8 +657,8 @@ void QuickScriptPanel::renderOutput(float height) {
         const bool error = diagnostic.severity == Kscript::Severity::FAILURE;
         ImGui::PushID(static_cast<int>(i));
         ImGui::PushStyleColor(ImGuiCol_Text, error ? palette.danger : palette.accent);
-        const std::string label = std::string(error ? "hata  " : "uyarı  ") + std::to_string(diagnostic.range.line + 1) + ":" +
-                                  std::to_string(diagnostic.range.column + 1) + "  " + diagnostic.message;
+        const std::string label = std::string(error ? tr("hata  ") : tr("uyarı  ")) + std::to_string(diagnostic.range.line + 1) + ":" +
+                                  std::to_string(diagnostic.range.column + 1) + "  " + tr(diagnostic.message);
         if (ImGui::Selectable(label.c_str(), false)) {
             editor.SetCursorPosition(TextEditor::Coordinates(diagnostic.range.line, 0));
         }
@@ -679,8 +682,8 @@ void QuickScriptPanel::renderOutput(float height) {
     if (analysis.diagnostics.empty() && output.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
         ImGui::TextWrapped(userEdited || !editor.GetText().empty()
-                               ? "Sorun yok. Çalıştır: betiği klasördeki resimlere uygular."
-                               : "Çalışma alanında düzenleme yok. Ayar ekledikçe betik burada belirir; ya da yazmaya başlayın.");
+                               ? tr("Sorun yok. Çalıştır: betiği klasördeki resimlere uygular.")
+                               : tr("Çalışma alanında düzenleme yok. Ayar ekledikçe betik burada belirir; ya da yazmaya başlayın."));
         ImGui::PopStyleColor();
     }
 

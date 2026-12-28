@@ -1,4 +1,5 @@
 #include "Presentation/TransitionPicker.h"
+#include "Platform/Locale.h"
 
 #include "Data/WorkspaceStateData.h"
 #include "Dialogs/DialogFrame.h"
@@ -10,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -102,8 +105,8 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
     const ThemePalette& palette = SircaTheme::palette();
     ImGui::PushID("gecis_secici");
 
-    if (pageIndex > 0) ImGui::TextColored(palette.textMuted, "%d. sayfadan %d. sayfaya geçiş", pageIndex, pageIndex + 1);
-    else ImGui::TextColored(palette.textMuted, "1. sayfanın açılışı (siyahtan)");
+    if (pageIndex > 0) ImGui::TextColored(palette.textMuted, tr("%d. sayfadan %d. sayfaya geçiş"), pageIndex, pageIndex + 1);
+    else ImGui::TextColored(palette.textMuted, tr("1. sayfanın açılışı (siyahtan)"));
 
     // Üzerinde durulan geçiş kendi varsayılanlarıyla önizlenir; durulmuyorsa seçili olan.
     const Krender::TransitionDefinition* hoveredDefinition = hoveredId.empty() ? nullptr : Krender::TransitionRegistry::find(hoveredId);
@@ -130,7 +133,7 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
         ImGui::PopID();
         return pressed;
     };
-    if (choice("Yok", "yok", transition.id.empty())) transition = Kdata::PageTransition{};
+    if (choice(tr("Yok"), "yok", transition.id.empty())) transition = Kdata::PageTransition{};
     for (const Krender::TransitionDefinition* definition : all) {
         if (choice(definition->displayName().c_str(), definition->id.c_str(), transition.id == definition->id) &&
             transition.id != definition->id) {
@@ -138,7 +141,7 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
             previewStart = ImGui::GetTime();
         }
         if (ImGui::IsItemHovered()) hoveredId = definition->id;
-        if (!definition->descriptionTr.empty()) ImGui::SetItemTooltip("%s", definition->descriptionTr.c_str());
+        if (!definition->description().empty()) ImGui::SetItemTooltip("%s", definition->description().c_str());
     }
 
     // Ayar alanı en çok ayarlı geçişe göre sabit yükseklikte: pencere aşağıdan demirli olduğundan, uzasaydı
@@ -154,7 +157,7 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
     selected = transitionOf(page);
     if (!transition.id.empty() && selected == nullptr) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-        ImGui::TextWrapped("\"%s\" geçişinin eklentisi kurulu değil. Gösterimde atlanır, seçim korunur.", transition.id.c_str());
+        ImGui::TextWrapped(tr("\"%s\" geçişinin eklentisi kurulu değil. Gösterimde atlanır, seçim korunur."), transition.id.c_str());
         ImGui::PopStyleColor();
     }
     if (selected != nullptr) {
@@ -162,14 +165,14 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
         const std::optional<Kplugin::PluginInfo> plugin = Kplugin::PluginRegistry::find(selected->pluginId);
         if (plugin && plugin->status == Kplugin::Status::FAILED) {
             ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-            ImGui::TextWrapped("Geçiş çalışmadı: %s", plugin->message.c_str());
+            ImGui::TextWrapped(tr("Geçiş çalışmadı: %s"), tr(plugin->message).c_str());
             ImGui::PopStyleColor();
         }
         SircaWidgets::SliderOptions durationOptions;
         durationOptions.resetValue = selected->duration;
-        SircaWidgets::propertySlider("Süre", "##sure", &transition.duration, 0.2f, 5.0f, "%.1f sn", durationOptions);
+        SircaWidgets::propertySlider(tr("Süre"), "##sure", &transition.duration, 0.2f, 5.0f, tr("%.1f sn"), durationOptions);
         if (selected->directional) {
-            static const char* const labels[] = {"Sola", "Sağa", "Yukarı", "Aşağı"};
+            const char* const labels[] = {tr("Sola"), tr("Sağa"), tr("Yukarı"), tr("Aşağı")};
             DialogFrame::segmented("##yon", &transition.direction, labels, 4);
         }
         for (const Krender::ParameterDefinition& parameter : selected->parameters) {
@@ -191,7 +194,7 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
 
     if (pages.count() > 2) {
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
-        if (DialogFrame::secondaryButton("Tüm sayfa aralarına uygula", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
+        if (DialogFrame::secondaryButton(tr("Tüm sayfa aralarına uygula"), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
             const Kdata::PageTransition chosen = transition;
             for (int i = 1; i < pages.count(); ++i) {
                 if (pages.pages[i].transition == chosen) continue;

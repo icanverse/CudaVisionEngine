@@ -1,4 +1,5 @@
 #include "Theme/SircaWidgets.h"
+#include "Platform/Locale.h"
 #include "Theme/SircaTheme.h"
 #include "imgui_internal.h"
 
@@ -6,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+
+using Kcore::tr;
 
 namespace Kui {
 namespace SircaWidgets {
@@ -142,7 +145,7 @@ bool slider(const char* id, float* value, float minValue, float maxValue, const 
             changed = true;
         }
         if (boxHovered || boxActive) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-        if (boxHovered && !boxActive) ImGui::SetItemTooltip("Sürükle: ince ayar  ·  Çift tık: değer yaz");
+        if (boxHovered && !boxActive) ImGui::SetItemTooltip(tr("Sürükle: ince ayar  ·  Çift tık: değer yaz"));
 
         char text[48];
         std::snprintf(text, sizeof(text), format, *value);
@@ -258,7 +261,7 @@ bool verticalSlider(const char* label, const char* id, float* value, float minVa
         changed = true;
     }
     if (hovered || active) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-    if (hovered && !active && options.resetValue != NO_RESET) ImGui::SetItemTooltip("Çift tık: varsayılana döndür");
+    if (hovered && !active && options.resetValue != NO_RESET) ImGui::SetItemTooltip(tr("Çift tık: varsayılana döndür"));
     ImGui::PopID();
 
     const float ratio = mapping.toRatio(*value);

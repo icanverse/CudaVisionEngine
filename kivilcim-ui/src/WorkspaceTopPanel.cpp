@@ -1,4 +1,5 @@
 #include "Layers/MaskMenu.h"
+#include "Platform/Locale.h"
 #include "Processing/LayerStack.h"
 #include "WorkspaceTopPanel.h"
 #include "Plugins/PluginUi.h"
@@ -23,6 +24,8 @@
 
 #include <GLFW/glfw3.h>
 #include <string>
+
+using Kcore::tr;
 
 namespace {
 constexpr float WORKSPACE_PANEL_HEIGHT = 48.0f;
@@ -238,88 +241,88 @@ bool WorkspaceTopPanel::render(
     Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
 
     ImGui::SetCursorPos(ImVec2(nextX, menuY));
-    menuButton("Dosya", "WorkspaceFileMenu");
+    menuButton(tr("Dosya"), "WorkspaceFileMenu");
     pushMenuStyle();
     if (ImGui::BeginPopup("WorkspaceFileMenu")) {
         // İleride dosya modallarını tetikleyeceğin yerler
-        if (ImGui::MenuItem("Kaydet", "Ctrl+S")) state->saveRequested = true;
+        if (ImGui::MenuItem(tr("Kaydet"), "Ctrl+S")) state->saveRequested = true;
         ImGui::Separator();
-        if (ImGui::MenuItem("İçe aktar...")) state->editors.activeEditor = Kdata::ExclusiveEditor::IMPORT_DIALOG;
+        if (ImGui::MenuItem(tr("İçe aktar..."))) state->editors.activeEditor = Kdata::ExclusiveEditor::IMPORT_DIALOG;
         ImGui::Separator();
-        if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S")) state->editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
-        if (ImGui::MenuItem("Dışa aktar...", "Ctrl+Shift+E")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        if (ImGui::MenuItem(tr("Farklı kaydet..."), "Ctrl+Shift+S")) state->editors.activeEditor = Kdata::ExclusiveEditor::SAVE_AS_DIALOG;
+        if (ImGui::MenuItem(tr("Dışa aktar..."), "Ctrl+Shift+E")) state->editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
         ImGui::Separator();
         Kdata::PagesData& pages = state->pages;
         if (!pages.presentation) {
-            if (ImGui::MenuItem("Sunuma çevir")) {
+            if (ImGui::MenuItem(tr("Sunuma çevir"))) {
                 pages.presentation = true;
                 pages.stripOpen = true;
                 pages.structureModified = true;
             }
-            ImGui::SetItemTooltip("Sayfa şeridi ve sayfa araçları açılır; sayfa ekleyebilir, sunum olarak dışa aktarabilirsiniz.");
+            ImGui::SetItemTooltip(tr("Sayfa şeridi ve sayfa araçları açılır; sayfa ekleyebilir, sunum olarak dışa aktarabilirsiniz."));
         } else {
-            if (ImGui::MenuItem("Sunumdan çık", nullptr, false, pages.count() <= 1)) {
+            if (ImGui::MenuItem(tr("Sunumdan çık"), nullptr, false, pages.count() <= 1)) {
                 pages.presentation = false;
                 pages.gridView = false;
                 pages.structureModified = true;
             }
-            ImGui::SetItemTooltip(pages.count() <= 1 ? "Belge tek görsel olarak düzenlenir; sayfa şeridi gizlenir."
-                                                     : "Önce tek sayfa kalacak şekilde diğer sayfaları silin.");
+            ImGui::SetItemTooltip(pages.count() <= 1 ? tr("Belge tek görsel olarak düzenlenir; sayfa şeridi gizlenir.")
+                                                     : tr("Önce tek sayfa kalacak şekilde diğer sayfaları silin."));
             if (Kui::PresentationFeature::available()) {
-                if (ImGui::MenuItem("Sunum ayarları...")) pages.settingsOpen = true;
-                ImGui::SetItemTooltip("Slayt boyutu, arka plan müziği, sayfa sesleri, otomatik geçiş.");
-                if (ImGui::MenuItem("Gösterimi başlat", "F5")) {
+                if (ImGui::MenuItem(tr("Sunum ayarları..."))) pages.settingsOpen = true;
+                ImGui::SetItemTooltip(tr("Slayt boyutu, arka plan müziği, sayfa sesleri, otomatik geçiş."));
+                if (ImGui::MenuItem(tr("Gösterimi başlat"), "F5")) {
                     pages.showRequested = true;
                     pages.showFromCurrent = false;
                 }
             } else {
-                if (ImGui::MenuItem("Sunum araçlarını ekle...")) Kui::PresentationFeature::openPluginPage(*state);
-                ImGui::SetItemTooltip("Tam ekran gösterim, müzik, sayfa sesleri ve geçişler Sunum eklentisiyle gelir.\n"
-                                      "Eklentiler sayfasını açar.");
+                if (ImGui::MenuItem(tr("Sunum araçlarını ekle..."))) Kui::PresentationFeature::openPluginPage(*state);
+                ImGui::SetItemTooltip(tr("Tam ekran gösterim, müzik, sayfa sesleri ve geçişler Sunum eklentisiyle gelir.\n"
+                                      "Eklentiler sayfasını açar."));
             }
         }
         Kui::PluginUi::menuItems(Kplugin::MenuSlot::FILE, true);   // eklenti katkıları
         ImGui::Separator();
-        if (ImGui::MenuItem("Çalışma alanını kapat", "otomatik kaydedilir")) closeWorkspace = true;
+        if (ImGui::MenuItem(tr("Çalışma alanını kapat"), tr("otomatik kaydedilir"))) closeWorkspace = true;
         ImGui::EndPopup();
     }
     popMenuStyle();
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Düzen", "WorkspaceEditMenu");
+    menuButton(tr("Düzen"), "WorkspaceEditMenu");
     pushMenuStyle();
     if (ImGui::BeginPopup("WorkspaceEditMenu")) {
-        if (ImGui::MenuItem("Geri al", "Ctrl+Z", false, state->history.canUndo)) state->tools.lastFiredAction = Kdata::InstantAction::UNDO;
-        if (ImGui::MenuItem("Yinele", "Ctrl+Y", false, state->history.canRedo)) state->tools.lastFiredAction = Kdata::InstantAction::REDO;
+        if (ImGui::MenuItem(tr("Geri al"), "Ctrl+Z", false, state->history.canUndo)) state->tools.lastFiredAction = Kdata::InstantAction::UNDO;
+        if (ImGui::MenuItem(tr("Yinele"), "Ctrl+Y", false, state->history.canRedo)) state->tools.lastFiredAction = Kdata::InstantAction::REDO;
 
         ImGui::Separator();
 
         // Seçim ve kırpma (Kdata::SelectionData / CropData doğrudan değişir; geçmiş yakalar)
         // Pano (seçim varsa yalnızca seçili alan; arka planda kes / taşı kopyala gibi davranır)
-        if (ImGui::MenuItem("Kopyala", "Ctrl+C")) state->tools.lastFiredAction = Kdata::InstantAction::COPY;
-        if (ImGui::MenuItem("Kes", "Ctrl+X")) state->tools.lastFiredAction = Kdata::InstantAction::CUT;
-        if (ImGui::MenuItem("Yapıştır (yeni katman)", "Ctrl+V")) state->tools.lastFiredAction = Kdata::InstantAction::PASTE;
-        if (ImGui::MenuItem("Seçimi yeni katmana kopyala", "Ctrl+J")) state->tools.lastFiredAction = Kdata::InstantAction::COPY_TO_LAYER;
-        if (ImGui::MenuItem("Seçimi yeni katmana taşı", "Ctrl+Shift+J")) state->tools.lastFiredAction = Kdata::InstantAction::CUT_TO_LAYER;
-        if (ImGui::MenuItem("Seçili pikselleri sil", "Delete", false, state->selection.hasSelection())) {
+        if (ImGui::MenuItem(tr("Kopyala"), "Ctrl+C")) state->tools.lastFiredAction = Kdata::InstantAction::COPY;
+        if (ImGui::MenuItem(tr("Kes"), "Ctrl+X")) state->tools.lastFiredAction = Kdata::InstantAction::CUT;
+        if (ImGui::MenuItem(tr("Yapıştır (yeni katman)"), "Ctrl+V")) state->tools.lastFiredAction = Kdata::InstantAction::PASTE;
+        if (ImGui::MenuItem(tr("Seçimi yeni katmana kopyala"), "Ctrl+J")) state->tools.lastFiredAction = Kdata::InstantAction::COPY_TO_LAYER;
+        if (ImGui::MenuItem(tr("Seçimi yeni katmana taşı"), "Ctrl+Shift+J")) state->tools.lastFiredAction = Kdata::InstantAction::CUT_TO_LAYER;
+        if (ImGui::MenuItem(tr("Seçili pikselleri sil"), "Delete", false, state->selection.hasSelection())) {
             state->tools.lastFiredAction = Kdata::InstantAction::ACTION_DELETE;
         }
-        if (ImGui::MenuItem("Seçimi içerikle doldur", "Shift+Delete", false, state->selection.hasSelection())) {
+        if (ImGui::MenuItem(tr("Seçimi içerikle doldur"), "Shift+Delete", false, state->selection.hasSelection())) {
             state->tools.lastFiredAction = Kdata::InstantAction::CONTENT_FILL;
         }
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Tümünü seç", "Ctrl+A")) state->selection.shapes.assign(1, Kutil::makeFullShape());
-        if (ImGui::MenuItem("Seçimi kaldır", "Ctrl+D", false, state->selection.hasSelection())) state->selection.clear();
-        if (ImGui::MenuItem("Kırp...", nullptr, false)) state->tools.activeCanvasTool = Kdata::CanvasTool::CROP;
-        if (ImGui::MenuItem("Katmanı dönüştür", "Ctrl+T")) state->tools.activeCanvasTool = Kdata::CanvasTool::TRANSFORM;
-        if (ImGui::MenuItem("Kırpmayı kaldır", nullptr, false, state->crop.isCropped())) state->crop.reset();
+        if (ImGui::MenuItem(tr("Tümünü seç"), "Ctrl+A")) state->selection.shapes.assign(1, Kutil::makeFullShape());
+        if (ImGui::MenuItem(tr("Seçimi kaldır"), "Ctrl+D", false, state->selection.hasSelection())) state->selection.clear();
+        if (ImGui::MenuItem(tr("Kırp..."), nullptr, false)) state->tools.activeCanvasTool = Kdata::CanvasTool::CROP;
+        if (ImGui::MenuItem(tr("Katmanı dönüştür"), "Ctrl+T")) state->tools.activeCanvasTool = Kdata::CanvasTool::TRANSFORM;
+        if (ImGui::MenuItem(tr("Kırpmayı kaldır"), nullptr, false, state->crop.isCropped())) state->crop.reset();
 
         ImGui::Separator();
 
         // Ayarlar penceresini MainUI çizer; burada yalnızca bayrak kaldırılır.
-        if (ImGui::MenuItem("Motor tercihleri...")) {
+        if (ImGui::MenuItem(tr("Motor tercihleri..."))) {
             state->showPreferences = true;
         }
 
@@ -329,7 +332,7 @@ bool WorkspaceTopPanel::render(
     popMenuStyle();
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Katmanlar", "WorkspaceLayersMenu");
+    menuButton(tr("Katmanlar"), "WorkspaceLayersMenu");
     pushMenuStyle();
     if (ImGui::BeginPopup("WorkspaceLayersMenu")) {
         const Kdata::LayerData& layerData = state->layers;
@@ -337,38 +340,38 @@ bool WorkspaceTopPanel::render(
         const Kdata::Layer* active = hasActive ? &layerData.layers[layerData.activeLayerIndex] : nullptr;
         const bool activeMovable = active != nullptr && !active->isBackground && !active->isLocked;
 
-        if (ImGui::MenuItem("Yeni katman")) {
+        if (ImGui::MenuItem(tr("Yeni katman"))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_ADD;
         }
-        if (ImGui::MenuItem("Katmanı çoğalt", nullptr, false,
+        if (ImGui::MenuItem(tr("Katmanı çoğalt"), nullptr, false,
                             Kui::LayerStack::canDuplicate(layerData))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
         }
-        if (ImGui::MenuItem("Katmanı sil", nullptr, false, activeMovable)) {
+        if (ImGui::MenuItem(tr("Katmanı sil"), nullptr, false, activeMovable)) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DELETE;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Yukarı taşı", nullptr, false,
+        if (ImGui::MenuItem(tr("Yukarı taşı"), nullptr, false,
                             Kui::LayerStack::canMove(layerData, +1))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_UP;
         }
-        if (ImGui::MenuItem("Aşağı taşı", nullptr, false, Kui::LayerStack::canMove(layerData, -1))) {
+        if (ImGui::MenuItem(tr("Aşağı taşı"), nullptr, false, Kui::LayerStack::canMove(layerData, -1))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DOWN;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Grupla", "Ctrl+G", false, active != nullptr && (active->isBackground || !active->isLocked))) {
+        if (ImGui::MenuItem(tr("Grupla"), "Ctrl+G", false, active != nullptr && (active->isBackground || !active->isLocked))) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
         }
-        if (ImGui::MenuItem("Grubu çöz", "Ctrl+Shift+G", false,
+        if (ImGui::MenuItem(tr("Grubu çöz"), "Ctrl+Shift+G", false,
                             active != nullptr && active->type == Kdata::LayerType::GROUP && !active->isLocked)) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_UNGROUP;
         }
-        if (ImGui::BeginMenu("Maske", state->layers.activeMask() != nullptr)) {
+        if (ImGui::BeginMenu(tr("Maske"), state->layers.activeMask() != nullptr)) {
             Kui::MaskMenu::items(*state);
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Fiziksel katman oluştur...")) {
+        if (ImGui::MenuItem(tr("Fiziksel katman oluştur..."))) {
             state->editors.isoDepthCtx.editingLayerId = -1;
             state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
         }
@@ -376,16 +379,16 @@ bool WorkspaceTopPanel::render(
         ImGui::Separator();
 
         // Araç çubukları: gizlenen çubuk buradan yeniden açılır.
-        if (ImGui::BeginMenu("Araç Çubukları")) {
+        if (ImGui::BeginMenu(tr("Araç Çubukları"))) {
             Kdata::ToolbarVisibility& toolbars = state->editors.toolbars;
-            ImGui::MenuItem("Baz Bar", nullptr, &toolbars.baseBar);
-            ImGui::MenuItem("Bağlam barı (aktif araç)", nullptr, &toolbars.contextBar);
-            ImGui::MenuItem("Sol Araç Paneli", nullptr, &toolbars.leftPanel);
-            ImGui::MenuItem("Sağ Araç Paneli", nullptr, &toolbars.rightPanel);
-            ImGui::MenuItem("Özellikler", nullptr, &toolbars.properties);
-            ImGui::MenuItem("Katmanlar", nullptr, &toolbars.layers);
+            ImGui::MenuItem(tr("Baz Bar"), nullptr, &toolbars.baseBar);
+            ImGui::MenuItem(tr("Bağlam barı (aktif araç)"), nullptr, &toolbars.contextBar);
+            ImGui::MenuItem(tr("Sol Araç Paneli"), nullptr, &toolbars.leftPanel);
+            ImGui::MenuItem(tr("Sağ Araç Paneli"), nullptr, &toolbars.rightPanel);
+            ImGui::MenuItem(tr("Özellikler"), nullptr, &toolbars.properties);
+            ImGui::MenuItem(tr("Katmanlar"), nullptr, &toolbars.layers);
             ImGui::Separator();
-            if (ImGui::MenuItem("Tümünü göster", nullptr, false, !toolbars.allVisible())) toolbars.showAll();
+            if (ImGui::MenuItem(tr("Tümünü göster"), nullptr, false, !toolbars.allVisible())) toolbars.showAll();
             ImGui::EndMenu();
         }
 
@@ -393,7 +396,7 @@ bool WorkspaceTopPanel::render(
 
         // Katmanları doğrudan merkez (state) yapıdan çekiyoruz
         if (state->layers.layers.empty()) {
-            ImGui::TextDisabled("Gösterilecek katman yok");
+            ImGui::TextDisabled(tr("Gösterilecek katman yok"));
         } else {
             for (auto it = state->layers.layers.rbegin(); it != state->layers.layers.rend(); ++it) {
                 auto& layer = *it;
@@ -408,7 +411,7 @@ bool WorkspaceTopPanel::render(
     popMenuStyle();
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Filtreler", "WorkspaceFiltersMenu");
+    menuButton(tr("Filtreler"), "WorkspaceFiltersMenu");
     pushMenuStyle();
     if (ImGui::BeginPopup("WorkspaceFiltersMenu")) {
         // Ayarlar seçili katmana alt öğe olarak eklenir.
@@ -418,7 +421,7 @@ bool WorkspaceTopPanel::render(
         for (const UIRegistry::AdjustmentUI_Info& tool : UIRegistry::ToolRegistry::getAdjustmentTools()) {
             if (tool.fromPlugin && !pluginHeader) {
                 ImGui::Separator();
-                ImGui::TextDisabled("Eklentiler");
+                ImGui::TextDisabled(tr("Eklentiler"));
                 pluginHeader = true;
             }
             const std::string label = tool.tooltip + "##Filter_" + tool.id;
@@ -430,9 +433,9 @@ bool WorkspaceTopPanel::render(
         const std::vector<Kplugin::ContentItem> presets = Kplugin::ContentRegistry::ofKind(Kplugin::ContentKinds::PRESET);
         if (!presets.empty()) {
             ImGui::Separator();
-            if (ImGui::BeginMenu("Ön ayarlar", canAdjust)) {
+            if (ImGui::BeginMenu(tr("Ön ayarlar"), canAdjust)) {
                 for (const Kplugin::ContentItem& item : presets) {
-                    const std::string label = item.nameTr + "##Preset_" + item.id;
+                    const std::string label = item.displayName() + "##Preset_" + item.id;
                     if (!ImGui::MenuItem(label.c_str())) continue;
                     Krender::AdjustmentPreset preset;
                     std::string error;
@@ -448,15 +451,15 @@ bool WorkspaceTopPanel::render(
         ImGui::Separator();
         const bool hasAdjustments = state->layers.hasActiveLayer() &&
                                     Kui::LayerAdjustments::hasVisible(state->layers.layers[state->layers.activeLayerIndex].adjustments);
-        if (ImGui::MenuItem("Ayarları LUT olarak kaydet...", nullptr, false, hasAdjustments)) state->colorTools.exportRequested = true;
-        ImGui::SetItemTooltip("Seçili katmanın ayarlarını .cube dosyasına yazar; başka programlarda da kullanılır.");
-        if (ImGui::MenuItem("Eklentileri yönet...")) {
+        if (ImGui::MenuItem(tr("Ayarları LUT olarak kaydet..."), nullptr, false, hasAdjustments)) state->colorTools.exportRequested = true;
+        ImGui::SetItemTooltip(tr("Seçili katmanın ayarlarını .cube dosyasına yazar; başka programlarda da kullanılır."));
+        if (ImGui::MenuItem(tr("Eklentileri yönet..."))) {
             Kivilcim::UI::PreferencesPanel::requestTab(Kivilcim::UI::PreferencesPanel::PLUGINS_TAB);
             state->showPreferences = true;
         }
         if (!canAdjust) {
             ImGui::Separator();
-            ImGui::TextDisabled("Seçili katmana ayar uygulanamaz");
+            ImGui::TextDisabled(tr("Seçili katmana ayar uygulanamaz"));
         }
         Kui::PluginUi::menuItems(Kplugin::MenuSlot::FILTERS, true);   // eklenti katkıları
         ImGui::EndPopup();
@@ -464,39 +467,39 @@ bool WorkspaceTopPanel::render(
     popMenuStyle();
 
     ImGui::SameLine(0.0f, 2.0f);
-    menuButton("Araçlar", "WorkspaceToolsMenu");
+    menuButton(tr("Araçlar"), "WorkspaceToolsMenu");
     pushMenuStyle();
     if (ImGui::BeginPopup("WorkspaceToolsMenu")) {
-        if (ImGui::BeginMenu("Oluştur")) {
-            if (ImGui::MenuItem("Fiziksel derinlik katmanı")) {
+        if (ImGui::BeginMenu(tr("Oluştur"))) {
+            if (ImGui::MenuItem(tr("Fiziksel derinlik katmanı"))) {
                 state->editors.isoDepthCtx.editingLayerId = -1;
                 state->editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
             }
             // Sanal ışık fiziksel katmanın derinliğini kullanır (editör yoksa bilgi verir).
-            if (ImGui::MenuItem("Sanal ışık")) {
+            if (ImGui::MenuItem(tr("Sanal ışık"))) {
                 state->editors.lightingCtx.editingLayerId = -1;
                 state->editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
             }
-            ImGui::SetItemTooltip("Fiziksel katmanın derinliğiyle sahneyi yeniden aydınlatır (yeni Işık katmanı).");
-            if (ImGui::MenuItem("Materyal...")) {
+            ImGui::SetItemTooltip(tr("Fiziksel katmanın derinliğiyle sahneyi yeniden aydınlatır (yeni Işık katmanı)."));
+            if (ImGui::MenuItem(tr("Materyal..."))) {
                 state->editors.nodeGraphCtx.galleryLayerId = -1;
                 state->editors.activeEditor = Kdata::ExclusiveEditor::MATERIAL_GALLERY;
             }
-            ImGui::SetItemTooltip("Hazır materyalleri kendi görüntünüzde gösterir; tıklanan hemen uygulanır.");
+            ImGui::SetItemTooltip(tr("Hazır materyalleri kendi görüntünüzde gösterir; tıklanan hemen uygulanır."));
             ImGui::EndMenu();
         }
         ImGui::Separator();
         // Betik düzenleyici: çalışma alanındaki düzenlemeler betiğe çevrilir; klasöre toplu uygulanır.
-        if (ImGui::MenuItem("Betik düzenleyici", nullptr, state->editors.script.open)) {
+        if (ImGui::MenuItem(tr("Betik düzenleyici"), nullptr, state->editors.script.open)) {
             state->editors.script.open = !state->editors.script.open;
             if (state->editors.script.open) state->editors.script.generateRequested = true;
         }
-        ImGui::SetItemTooltip("Düzenlemeleri Kıvılcım betiği olarak gösterir; bir klasördeki tüm görsellere uygulanabilir.");
+        ImGui::SetItemTooltip(tr("Düzenlemeleri Kıvılcım betiği olarak gösterir; bir klasördeki tüm görsellere uygulanabilir."));
         // Materyal grafiği: shader düğümlerini bağlayarak materyal üretir (kivilcim-nodegraph).
-        if (ImGui::MenuItem("Materyal düğümleri (gelişmiş)", nullptr, state->editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH)) {
+        if (ImGui::MenuItem(tr("Materyal düğümleri (gelişmiş)"), nullptr, state->editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH)) {
             state->editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
         }
-        ImGui::SetItemTooltip("Düğümleri bağlayarak kendi materyalinizi üretirsiniz. Hazır olanlar: Oluştur › Materyal...");
+        ImGui::SetItemTooltip(tr("Düğümleri bağlayarak kendi materyalinizi üretirsiniz. Hazır olanlar: Oluştur › Materyal..."));
         Kui::PluginUi::menuItems(Kplugin::MenuSlot::TOOLS, true);   // eklenti katkıları
         ImGui::EndPopup();
     }
@@ -560,7 +563,7 @@ bool WorkspaceTopPanel::render(
                 drawList->AddLine(ImVec2(closeCenter.x - 3.5f, closeCenter.y - 3.5f), ImVec2(closeCenter.x + 3.5f, closeCenter.y + 3.5f), cross, 1.4f);
                 drawList->AddLine(ImVec2(closeCenter.x + 3.5f, closeCenter.y - 3.5f), ImVec2(closeCenter.x - 3.5f, closeCenter.y + 3.5f), cross, 1.4f);
             }
-            if (overClose) ImGui::SetTooltip("Kapat (açık değişiklikler kaydedilir)");
+            if (overClose) ImGui::SetTooltip(tr("Kapat (açık değişiklikler kaydedilir)"));
             ImGui::PopID();
             x += width + 4.0f;
         }
@@ -581,15 +584,15 @@ bool WorkspaceTopPanel::render(
                     const auto item = [&](const char* label, bool asLayer, bool linked) {
                         if (ImGui::MenuItem(label)) documents.transfer = Kdata::TransferRequest{page, tab->projectId, asLayer, linked};
                     };
-                    ImGui::TextDisabled("Etkin sayfayı buraya aktar");
-                    item("Yeni sayfa olarak", false, false);
-                    item("Yeni sayfa olarak (bağlantılı)", false, true);
-                    item("Katman olarak", true, false);
-                    item("Katman olarak (bağlantılı)", true, true);
+                    ImGui::TextDisabled(tr("Etkin sayfayı buraya aktar"));
+                    item(tr("Yeni sayfa olarak"), false, false);
+                    item(tr("Yeni sayfa olarak (bağlantılı)"), false, true);
+                    item(tr("Katman olarak"), true, false);
+                    item(tr("Katman olarak (bağlantılı)"), true, true);
                     ImGui::Separator();
-                    if (ImGui::MenuItem("Bu belgeye geç")) documents.switchRequest = tab->projectId;
+                    if (ImGui::MenuItem(tr("Bu belgeye geç"))) documents.switchRequest = tab->projectId;
                 }
-                if (ImGui::MenuItem("Kapat")) documents.closeRequest = tab->projectId;
+                if (ImGui::MenuItem(tr("Kapat"))) documents.closeRequest = tab->projectId;
             }
             ImGui::EndPopup();
         }
@@ -649,7 +652,7 @@ bool WorkspaceTopPanel::render(
     if (barButton("##WorkspaceTheme", Icon::Contrast, SETTINGS_BUTTON_WIDTH, palette.topBarIcon)) {
         state->themeToggleRequested = true;
     }
-    ImGui::SetItemTooltip(isLight ? "Koyu moda geç" : "Açık moda geç");
+    ImGui::SetItemTooltip(isLight ? tr("Koyu moda geç") : tr("Açık moda geç"));
 
     // --- Ayarlar ---
     ImGui::SameLine(0.0f, 0.0f);
@@ -657,7 +660,7 @@ bool WorkspaceTopPanel::render(
     if (barButton("##WorkspaceSettings", Icon::Settings, SETTINGS_BUTTON_WIDTH, settingsTint)) {
         state->showPreferences = !state->showPreferences;
     }
-    ImGui::SetItemTooltip("Ayarlar");
+    ImGui::SetItemTooltip(tr("Ayarlar"));
 
     // Ayarlar ile pencere butonları arasındaki ince ayraç
     ImGui::SameLine(0.0f, 0.0f);
@@ -674,14 +677,14 @@ bool WorkspaceTopPanel::render(
     if (barButton("##WorkspaceMinimize", Icon::Window_Minimize, WINDOW_BUTTON_WIDTH, palette.topBarIcon)) {
         glfwIconifyWindow(window);
     }
-    ImGui::SetItemTooltip("Küçült");
+    ImGui::SetItemTooltip(tr("Küçült"));
 
     ImGui::SameLine(0.0f, 0.0f);
     if (barButton("##WorkspaceMaximize", maximized ? Icon::Window_Restore : Icon::Window_Maximize,
                   WINDOW_BUTTON_WIDTH, palette.topBarIcon)) {
         toggleMaximize(window);
     }
-    ImGui::SetItemTooltip(maximized ? "Eski boyut" : "Büyüt");
+    ImGui::SetItemTooltip(maximized ? tr("Eski boyut") : tr("Büyüt"));
 
     ImGui::PopStyleColor(2);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.1f, 0.15f, 1.0f));
@@ -689,7 +692,7 @@ bool WorkspaceTopPanel::render(
 
     ImGui::SameLine(0.0f, 0.0f);
     const bool closeButtonClicked = barButton("##WorkspaceClose", Icon::Window_Close, WINDOW_BUTTON_WIDTH, palette.topBarIcon);
-    ImGui::SetItemTooltip("Çalışma alanını kapat");
+    ImGui::SetItemTooltip(tr("Çalışma alanını kapat"));
 
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();

@@ -1,4 +1,5 @@
 #include "CanvasPanel.h"
+#include "Platform/Locale.h"
 #include "Data/WorkspaceStateData.h" // Kdata namespace'i ve struct'ları için
 #include "Theme/SircaTheme.h"
 
@@ -8,6 +9,8 @@
 #include <cstdio>
 #include <string>
 #include <utility>
+
+using Kcore::tr;
 
 namespace {
 
@@ -37,19 +40,19 @@ bool isSelectionTool(Kdata::CanvasTool tool) {
 }
 
 const char* toolHint(Kdata::CanvasTool tool) {
-    if (isSelectionTool(tool)) return "Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
-    if (tool == Kdata::CanvasTool::CROP) return "Tutamakları sürükle  ·  Enter: uygula  ·  Esc: vazgeç";
-    if (tool == Kdata::CanvasTool::TRANSFORM) return "Köşe: ölçek  ·  Dışı: döndür  ·  İçi: taşı  ·  Shift: oran / 15°  ·  Alt: ortadan  ·  Enter: bitti  ·  Esc: vazgeç";
-    if (tool == Kdata::CanvasTool::SELECT_WAND) return "Tıkla: benzer rengi seç  ·  Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır";
-    if (isRetouchTool(tool)) return "Alt+tık: kaynak seç  ·  Boya: rötuş katmanına yazar  ·  Seçim varsa yalnızca içine";
-    if (tool == Kdata::CanvasTool::COLOR_PICKER) return "Tıkla ya da basılı gezdir: rengi fırçaya, şekle ve yeni metne verir";
-    if (tool == Kdata::CanvasTool::SHAPES) return "Sürükle: çiz  ·  Shift: eşit / 45°  ·  Alt: ortadan  ·  Vektör: tıkla, Enter ile bitir  ·  Esc: seçimi bırak";
-    if (tool == Kdata::CanvasTool::BRUSH) return "Seçim varsa yalnızca içine boyar  ·  Alt: renk al  ·  Orta tuş: kaydır";
-    if (isPaintTool(tool)) return "Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır";
-    if (tool == Kdata::CanvasTool::MOVE) return "Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır";
-    if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return "Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç";
-    if (tool == Kdata::CanvasTool::TEXT) return "Tıkla: yeni metin  ·  Sürükle: kutu  ·  Metne tıkla: düzenle  ·  Kenarından tut: taşı  ·  Esc: bitir";
-    return "Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla";
+    if (isSelectionTool(tool)) return tr("Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır");
+    if (tool == Kdata::CanvasTool::CROP) return tr("Tutamakları sürükle  ·  Enter: uygula  ·  Esc: vazgeç");
+    if (tool == Kdata::CanvasTool::TRANSFORM) return tr("Köşe: ölçek  ·  Dışı: döndür  ·  İçi: taşı  ·  Shift: oran / 15°  ·  Alt: ortadan  ·  Enter: bitti  ·  Esc: vazgeç");
+    if (tool == Kdata::CanvasTool::SELECT_WAND) return tr("Tıkla: benzer rengi seç  ·  Shift: ekle  ·  Alt: çıkar  ·  Shift+Alt: kesişim  ·  Ctrl+D: seçimi kaldır");
+    if (isRetouchTool(tool)) return tr("Alt+tık: kaynak seç  ·  Boya: rötuş katmanına yazar  ·  Seçim varsa yalnızca içine");
+    if (tool == Kdata::CanvasTool::COLOR_PICKER) return tr("Tıkla ya da basılı gezdir: rengi fırçaya, şekle ve yeni metne verir");
+    if (tool == Kdata::CanvasTool::SHAPES) return tr("Sürükle: çiz  ·  Shift: eşit / 45°  ·  Alt: ortadan  ·  Vektör: tıkla, Enter ile bitir  ·  Esc: seçimi bırak");
+    if (tool == Kdata::CanvasTool::BRUSH) return tr("Seçim varsa yalnızca içine boyar  ·  Alt: renk al  ·  Orta tuş: kaydır");
+    if (isPaintTool(tool)) return tr("Seçim varsa yalnızca içine boyar  ·  Orta tuş: kaydır");
+    if (tool == Kdata::CanvasTool::MOVE) return tr("Seçim varsa sürükle: pikselleri taşı  ·  Yoksa tuvali kaydır");
+    if (tool == Kdata::CanvasTool::SELECT_MAGNETIC) return tr("Tıkla: çapa  ·  Başlangıca tıkla / çift tık / Enter: kapat  ·  Backspace: geri  ·  Esc: vazgeç");
+    if (tool == Kdata::CanvasTool::TEXT) return tr("Tıkla: yeni metin  ·  Sürükle: kutu  ·  Metne tıkla: düzenle  ·  Kenarından tut: taşı  ·  Esc: bitir");
+    return tr("Orta tuş: kaydır  ·  Tekerlek: yakınlaştır  ·  Çift tık: sıfırla");
 }
 
 } // namespace
@@ -256,7 +259,7 @@ void CanvasPanel::render(
         magneticTool.draw(drawList, *state, transform);
         rangeTool.draw(drawList);
     } else {
-        const char* emptyText = "Tuval boş veya görsel yüklenmedi";
+        const char* emptyText = tr("Tuval boş veya görsel yüklenmedi");
         const ImVec2 textSize = ImGui::CalcTextSize(emptyText);
         drawList->AddText(ImVec2(fitCenter.x - textSize.x * 0.5f, fitCenter.y - textSize.y * 0.5f),
                           Kui::SircaTheme::u32(palette.textFaint), emptyText);
@@ -450,12 +453,12 @@ void CanvasPanel::drawStatus(ImDrawList* drawList, const Kdata::WorkspaceStateDa
     const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
 
     char info[160];
-    const std::string name = state->project.name.empty() ? "İsimsiz Proje" : state->project.name;
+    const std::string name = state->project.name.empty() ? tr("İsimsiz Proje") : state->project.name;
     if (state->project.projectWidth > 0 && state->project.projectHeight > 0) {
         const int shownWidth = static_cast<int>(std::lround(state->project.projectWidth * state->crop.width()));
         const int shownHeight = static_cast<int>(std::lround(state->project.projectHeight * state->crop.height()));
         std::snprintf(info, sizeof(info), "%.0f%%  ·  %d × %d%s", state->viewport.zoomLevel * 100.0f,
-                      shownWidth, shownHeight, state->crop.isCropped() ? "  ·  kırpıldı" : "");
+                      shownWidth, shownHeight, state->crop.isCropped() ? tr("  ·  kırpıldı") : "");
     } else {
         std::snprintf(info, sizeof(info), "%.0f%%", state->viewport.zoomLevel * 100.0f);
     }

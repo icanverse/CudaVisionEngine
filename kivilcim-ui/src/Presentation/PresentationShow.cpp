@@ -1,4 +1,5 @@
 #include "Presentation/PresentationShow.h"
+#include "Platform/Locale.h"
 
 #include "Presentation/PresentationFeature.h"
 
@@ -12,6 +13,8 @@
 #include <chrono>
 #include <cstdio>
 #include <iostream>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -212,7 +215,7 @@ void PresentationShow::update(Kdata::WorkspaceStateData& state, GLFWwindow* work
             pages.showFromCurrent = false;
             pages.showFromIndex = -1;
             if (keyStart) {
-                state.documents.message = "Gösterim için Sunum eklentisi gerekli: Dosya › Sunum araçlarını ekle...";
+                state.documents.message = tr("Gösterim için Sunum eklentisi gerekli: Dosya › Sunum araçlarını ekle...");
                 state.documents.messageError = false;
                 state.documents.messageUntil = ImGui::GetTime() + 5.0;
             }
@@ -331,7 +334,7 @@ void PresentationShow::draw(Kdata::WorkspaceStateData& state, unsigned int textu
     }
     const Kdata::PagesData& pages = state.pages;
     char text[96];
-    std::snprintf(text, sizeof(text), "%d / %d   ·   Ok tuşları: geç   ·   Esc: çık", pages.activeIndex + 1, pages.count());
+    std::snprintf(text, sizeof(text), tr("%d / %d   ·   Ok tuşları: geç   ·   Esc: çık"), pages.activeIndex + 1, pages.count());
     const ImVec2 size = ImGui::CalcTextSize(text);
     const ImVec2 pos(max.x - size.x - 24.0f, max.y - size.y - 18.0f);
     drawList->AddRectFilled(ImVec2(pos.x - 10.0f, pos.y - 6.0f), ImVec2(pos.x + size.x + 10.0f, pos.y + size.y + 6.0f),

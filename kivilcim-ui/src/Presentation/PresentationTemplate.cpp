@@ -1,5 +1,6 @@
 #include "Presentation/PresentationTemplate.h"
 
+#include "Platform/Locale.h"
 #include "Plugin/ContentRegistry.h"
 #include "Plugin/KvlcmText.h"
 #include "Theme/SircaTheme.h"
@@ -92,6 +93,7 @@ bool PresentationTemplates::parse(const std::filesystem::path& file, Presentatio
                 if (words.size() >= 3) out.nameEn = words[2];
             } else if (keyword == "ACIKLAMA" && words.size() >= 2) {
                 out.descriptionTr = words[1];
+                if (words.size() >= 3) out.descriptionEn = words[2];
             } else if (keyword == "BOYUT" && words.size() >= 3) {
                 if (!Kplugin::parseInteger(words[1], out.width) || !Kplugin::parseInteger(words[2], out.height) ||
                     out.width < 16 || out.height < 16 || out.width > MAX_SIDE || out.height > MAX_SIDE) {
@@ -105,7 +107,7 @@ bool PresentationTemplates::parse(const std::filesystem::path& file, Presentatio
                 }
                 out.pages.emplace_back();
                 page = &out.pages.back();
-                page->name = words.size() >= 2 ? words[1] : "Sayfa " + std::to_string(out.pages.size());
+                page->name = words.size() >= 2 ? words[1] : std::string(Kcore::tr("Sayfa ")) + std::to_string(out.pages.size());
             } else {
                 error = at(line.number, "bilinmeyen komut '" + keyword + "'");
                 return false;
@@ -254,17 +256,18 @@ void PresentationTemplates::drawMiniature(ImDrawList* drawList, const Presentati
     drawList->PushClipRect(min, max, true);
     ImFont* font = ImGui::GetFont();
     for (const TemplateText& text : page.texts) {
+        const std::string content = Kcore::tr(text.text);
         const float size = std::max(4.0f, static_cast<float>(text.style.fontSize) * scale);
         const ImU32 color = ImGui::ColorConvertFloat4ToU32(
             ImVec4(text.style.color[0], text.style.color[1], text.style.color[2], text.style.color[3]));
         const float wrap = text.boxWidth > 0.0f ? text.boxWidth * width : 0.0f;
-        const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, wrap, text.text.c_str());
+        const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, wrap, content.c_str());
         float x = min.x + text.x * width;
         if (text.boxWidth <= 0.0f) {
             if (text.style.alignment == Kutil::TextAlignment::CENTER) x -= extent.x * 0.5f;
             else if (text.style.alignment == Kutil::TextAlignment::RIGHT) x -= extent.x;
         }
-        drawList->AddText(font, size, ImVec2(x, min.y + text.y * height), color, text.text.c_str(), nullptr, wrap);
+        drawList->AddText(font, size, ImVec2(x, min.y + text.y * height), color, content.c_str(), nullptr, wrap);
     }
     drawList->PopClipRect();
     if (!page.image.empty()) {

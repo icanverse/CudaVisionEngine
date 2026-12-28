@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_PLUGIN_PLUGIN_PLUGINREGISTRY_H
 #define KIVILCIM_PLUGIN_PLUGIN_PLUGINREGISTRY_H
 
+#include "Platform/Locale.h"
 #include "Plugin/Manifest.h"
 
 #include <filesystem>
@@ -25,8 +26,8 @@ namespace Kplugin {
         FAILED      // hatalı (manifest, katkı ya da çalışırken derleme hatası); uygulama etkilenmez
     };
 
-    const char* originName(Origin origin, bool english = false);
-    const char* statusName(Status status, bool english = false);
+    const char* originName(Origin origin, bool english = Kcore::Locale::english());
+    const char* statusName(Status status, bool english = Kcore::Locale::english());
 
     struct PluginInfo {
         Manifest manifest;

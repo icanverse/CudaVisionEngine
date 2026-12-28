@@ -1,4 +1,5 @@
 #include "../include/PreferencesPanel.h"
+#include "Platform/Locale.h"
 #include "Theme/SircaWidgets.h"
 #include "imgui.h"
 
@@ -25,6 +26,8 @@
 #include <windows.h> // ÖNCE windows.h GELMELİDİR!
 #include <shellapi.h>
 #endif
+
+using Kcore::tr;
 
 namespace Kivilcim {
     namespace UI {
@@ -110,7 +113,7 @@ namespace Kivilcim {
                     changed = true;
                 }
                 ImGui::SameLine();
-                if (Kui::DialogFrame::secondaryButton("Seç…", ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
+                if (Kui::DialogFrame::secondaryButton(tr("Seç…"), ImVec2(buttonWidth, ImGui::GetFrameHeight()))) {
                     if (const std::string picked = Kui::FileDialogs::pickFolder(path, pickerTitle); !picked.empty()) {
                         path = picked;
                         changed = true;
@@ -118,7 +121,7 @@ namespace Kivilcim {
                 }
                 ImGui::SameLine();
                 ImGui::BeginDisabled(path.empty());
-                if (Kui::DialogFrame::secondaryButton("Varsayılan", ImVec2(defaultWidth, ImGui::GetFrameHeight()))) {
+                if (Kui::DialogFrame::secondaryButton(tr("Varsayılan"), ImVec2(defaultWidth, ImGui::GetFrameHeight()))) {
                     path.clear();
                     changed = true;
                 }
@@ -126,7 +129,7 @@ namespace Kivilcim {
                 std::error_code error;
                 if (!path.empty() && !std::filesystem::is_directory(Kui::FileDialogs::fromUtf8(path), error)) {
                     ImGui::SetCursorPosX(LABEL_COLUMN);
-                    ImGui::TextColored(Kui::SircaTheme::palette().danger, "Klasör bulunamadı, varsayılan kullanılıyor.");
+                    ImGui::TextColored(Kui::SircaTheme::palette().danger, tr("Klasör bulunamadı, varsayılan kullanılıyor."));
                 }
                 ImGui::PopID();
                 return changed;
@@ -228,12 +231,12 @@ namespace Kivilcim {
             Kui::DialogFrame::drawBackdrop(drawList, winPos, ImVec2(winPos.x + winSize.x, winPos.y + winSize.y),
                                            ownsViewport ? 0.0f : 14.0f);
 
-            if (Kui::DialogFrame::header(Icon::Settings, "Ayarlar", "Uygulama, görünüm ve donanım tercihleri",
+            if (Kui::DialogFrame::header(Icon::Settings, tr("Ayarlar"), tr("Uygulama, görünüm ve donanım tercihleri"),
                                          "##PreferencesClose")) {
                 isOpen = false;
             }
 
-            static const char* const tabs[] = {"Merhaba", "Genel", "Performans", "Konumlar", "Eklentiler"};
+            const char* const tabs[] = {tr("Merhaba"), tr("Genel"), tr("Performans"), tr("Konumlar"), tr("Eklentiler")};
             Kui::DialogFrame::segmented("##PreferencesTabs", &activeTab, tabs, 5);
 
             // ==========================================
@@ -254,15 +257,15 @@ namespace Kivilcim {
                     ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
                     Kui::SircaTheme::pushFont(Kui::FontRole::TITLE);
-                    ImGui::TextUnformatted("Kıvılcım Görüntü Motoruna hoş geldin");
+                    ImGui::TextUnformatted(tr("Kıvılcım Görüntü Motoruna hoş geldin"));
                     Kui::SircaTheme::popFont();
                     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
                     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
                     ImGui::TextWrapped(
-                        "Bu yazılım, yüksek performanslı CUDA ve modern C++ mimarisiyle "
+                        tr("Bu yazılım, yüksek performanslı CUDA ve modern C++ mimarisiyle "
                         "geliştirilmiş yeni nesil bir görsel işleme ve katman yönetim motorudur. "
-                        "Arka planda akıp giden likit shader, motorun grafik gücünü simgeler."
+                        "Arka planda akıp giden likit shader, motorun grafik gücünü simgeler.")
                     );
                     ImGui::PopStyleColor();
 
@@ -270,7 +273,7 @@ namespace Kivilcim {
 
                     // TIKLANABİLİR BAĞLANTI (LINK)
                     ImGui::PushStyleColor(ImGuiCol_Text, palette.accent);
-                    ImGui::TextUnformatted("GitHub deposunu ziyaret et  →");
+                    ImGui::TextUnformatted(tr("GitHub deposunu ziyaret et  →"));
                     ImGui::PopStyleColor();
                     if (ImGui::IsItemHovered()) {
                         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -286,24 +289,24 @@ namespace Kivilcim {
                     }
 
                     // --- DONANIM LİSTELEME ---
-                    sectionHeader("Sistem donanımın");
+                    sectionHeader(tr("Sistem donanımın"));
 
-                    infoRow("İşlemci (CPU)", userPrefs.hw_cpuModel.c_str());
-                    infoRow("Grafik kartı (GPU)", userPrefs.hw_gpuModel.c_str());
+                    infoRow(tr("İşlemci (CPU)"), tr(userPrefs.hw_cpuModel).c_str());
+                    infoRow(tr("Grafik kartı (GPU)"), tr(userPrefs.hw_gpuModel).c_str());
 
                     if (userPrefs.hw_cudaCores > 0) {
-                        fieldLabel("CUDA çekirdekleri");
+                        fieldLabel(tr("CUDA çekirdekleri"));
                         Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
-                        ImGui::TextColored(palette.accent, "%d çekirdek", userPrefs.hw_cudaCores);
+                        ImGui::TextColored(palette.accent, tr("%d çekirdek"), userPrefs.hw_cudaCores);
                         Kui::SircaTheme::popFont();
                     }
 
-                    fieldLabel("Sistem belleği (RAM)");
+                    fieldLabel(tr("Sistem belleği (RAM)"));
                     Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
                     ImGui::Text("%d MB", userPrefs.hw_totalRamMB);
                     Kui::SircaTheme::popFont();
 
-                    fieldLabel("Video belleği (VRAM)");
+                    fieldLabel(tr("Video belleği (VRAM)"));
                     Kui::SircaTheme::pushFont(Kui::FontRole::MEDIUM);
                     ImGui::Text("%d MB", userPrefs.hw_totalVramMB);
                     Kui::SircaTheme::popFont();
@@ -311,7 +314,7 @@ namespace Kivilcim {
                     // --- OPTİMİZE BUTONU ---
                     ImGui::Dummy(ImVec2(0.0f, 12.0f));
 
-                    if (ImGui::Button("Sistemi optimize et")) {
+                    if (ImGui::Button(tr("Sistemi optimize et"))) {
                         // Sınırlar şu anki boş belleğe göre: diğer programların kullandığı pay dışarıda kalır.
                         constexpr std::size_t STEP = 256, MINIMUM = 1024, SYSTEM_RESERVE = 4096;
                         const Kcore::GpuMemory::Usage memory = Kcore::GpuMemory::usage();
@@ -327,11 +330,11 @@ namespace Kivilcim {
                             userPrefs.enableHardwareCuda = true;
                         }
                         userPrefs.enableSharedMemory = true;
-                        optimizeMessage = "Boş belleğe göre ayarlandı: VRAM sınırı " + memoryText(userPrefs.vram_limit * MEGABYTE) +
-                                          ", ek bellek sınırı " + memoryText(userPrefs.ram_limit * MEGABYTE) + ".";
+                        optimizeMessage = tr("Boş belleğe göre ayarlandı: VRAM sınırı ") + memoryText(userPrefs.vram_limit * MEGABYTE) +
+                                          tr(", ek bellek sınırı ") + memoryText(userPrefs.ram_limit * MEGABYTE) + ".";
                         isChanged = true;
                     }
-                    ImGui::SetItemTooltip("VRAM ve ek bellek sınırlarını şu an boş olan belleğe göre seçer.");
+                    ImGui::SetItemTooltip(tr("VRAM ve ek bellek sınırlarını şu an boş olan belleğe göre seçer."));
                     if (!optimizeMessage.empty()) hintText(optimizeMessage.c_str());
 
                 }
@@ -340,68 +343,68 @@ namespace Kivilcim {
                 // SEKME 1: GENEL VE KULLANICI AYARLARI
                 // ------------------------------------------
                 if (activeTab == 1) {
-                    sectionHeader("Kullanıcı bilgileri");
+                    sectionHeader(tr("Kullanıcı bilgileri"));
 
                     char nameBuf[128];
                     strncpy(nameBuf, userPrefs.userName.c_str(), sizeof(nameBuf));
                     nameBuf[sizeof(nameBuf) - 1] = '\0';
-                    fieldLabel("Kullanıcı adı");
+                    fieldLabel(tr("Kullanıcı adı"));
                     ImGui::SetNextItemWidth(260.0f);
                     if (ImGui::InputText("##UserName", nameBuf, sizeof(nameBuf))) {
                         userPrefs.userName = std::string(nameBuf);
                         isChanged = true;
                     }
 
-                    const char* langs[] = { "Türkçe (tr_TR)", "English (en_US)" };
+                    const char* langs[] = { tr("Türkçe (tr_TR)"), "English (en_US)" };
                     int currentLangIdx = (userPrefs.language == "tr_TR") ? 0 : 1;
-                    fieldLabel("Arayüz dili");
+                    fieldLabel(tr("Arayüz dili"));
                     ImGui::SetNextItemWidth(200.0f);
                     if (ImGui::Combo("##Language", &currentLangIdx, langs, IM_ARRAYSIZE(langs))) {
                         userPrefs.language = (currentLangIdx == 0) ? "tr_TR" : "en_US";
                         isChanged = true;
                     }
 
-                    sectionHeader("Görünüm");
+                    sectionHeader(tr("Görünüm"));
 
-                    fieldLabel("Tema");
+                    fieldLabel(tr("Tema"));
                     int themeIdx = (userPrefs.theme == Kdata::UITheme::LIGHT) ? 1 : 0;
-                    if (ImGui::RadioButton("Koyu", &themeIdx, 0)) isChanged = true;
+                    if (ImGui::RadioButton(tr("Koyu"), &themeIdx, 0)) isChanged = true;
                     ImGui::SameLine(0.0f, 16.0f);
-                    if (ImGui::RadioButton("Açık", &themeIdx, 1)) isChanged = true;
+                    if (ImGui::RadioButton(tr("Açık"), &themeIdx, 1)) isChanged = true;
                     userPrefs.theme = (themeIdx == 1) ? Kdata::UITheme::LIGHT : Kdata::UITheme::DARK;
 
-                    fieldLabel("Arayüz boyutu");
-                    static const char* const interfaceSizes[] = {"Sıkı", "Orta", "Büyük"};
+                    fieldLabel(tr("Arayüz boyutu"));
+                    const char* const interfaceSizes[] = {tr("Sıkı"), tr("Orta"), tr("Büyük")};
                     if (Kui::DialogFrame::segmented("##InterfaceSize", &userPrefs.interfaceSize, interfaceSizes, 3, 260.0f)) {
                         isChanged = true;
                     }
 
-                    sectionHeader("Betik");
-                    fieldLabel("Komut dili");
-                    static const char* const scriptLanguages[] = {"Türkçe", "English"};
+                    sectionHeader(tr("Betik"));
+                    fieldLabel(tr("Komut dili"));
+                    const char* const scriptLanguages[] = {tr("Türkçe"), "English"};
                     if (Kui::DialogFrame::segmented("##ScriptLanguage", &userPrefs.scriptLanguage, scriptLanguages, 2, 220.0f)) {
                         isChanged = true;
                     }
-                    hintText("Betik düzenleyicinin önerileri ve ürettiği kod bu dilde olur; iki dil de her zaman çalışır.");
+                    hintText(tr("Betik düzenleyicinin önerileri ve ürettiği kod bu dilde olur; iki dil de her zaman çalışır."));
 
-                    sectionHeader("Motor ve otomatik kayıt");
+                    sectionHeader(tr("Motor ve otomatik kayıt"));
 
-                    if (Kui::SircaWidgets::toggle("Otomatik kayıt", &userPrefs.enableAutoSave)) isChanged = true;
+                    if (Kui::SircaWidgets::toggle(tr("Otomatik kayıt"), &userPrefs.enableAutoSave)) isChanged = true;
 
                     if (userPrefs.enableAutoSave) {
-                        fieldLabel("Kayıt aralığı");
+                        fieldLabel(tr("Kayıt aralığı"));
                         ImGui::SetNextItemWidth(220.0f);
-                        if (Kui::SircaWidgets::sliderInt("##AutoSaveInterval", &userPrefs.autoSaveIntervalMinutes, 1, 60, "%d dakika")) isChanged = true;
+                        if (Kui::SircaWidgets::sliderInt("##AutoSaveInterval", &userPrefs.autoSaveIntervalMinutes, 1, 60, tr("%d dakika"))) isChanged = true;
                     }
-                    hintText("Kaydedilmemiş çalışmanın ayrı bir kurtarma kopyası yazılır, projenin kaydı değişmez. "
-                             "Program beklenmedik biçimde kapanırsa bir sonraki açılışta önerilir.");
+                    hintText(tr("Kaydedilmemiş çalışmanın ayrı bir kurtarma kopyası yazılır, projenin kaydı değişmez. "
+                             "Program beklenmedik biçimde kapanırsa bir sonraki açılışta önerilir."));
 
-                    sectionHeader("Hata günlüğü");
-                    if (Kui::DialogFrame::secondaryButton("Günlük klasörünü aç", ImVec2(180.0f, 32.0f))) {
+                    sectionHeader(tr("Hata günlüğü"));
+                    if (Kui::DialogFrame::secondaryButton(tr("Günlük klasörünü aç"), ImVec2(180.0f, 32.0f))) {
                         Kui::FileDialogs::revealInExplorer(Kui::AppPaths::utf8(Kui::AppPaths::logDirectory()));
                     }
-                    hintText("Sorun bildirirken en yeni günlük dosyasını ekleyin. Günlükler yalnızca bu bilgisayarda durur; "
-                             "açtığınız dosyaların adlarını içerir.");
+                    hintText(tr("Sorun bildirirken en yeni günlük dosyasını ekleyin. Günlükler yalnızca bu bilgisayarda durur; "
+                             "açtığınız dosyaların adlarını içerir."));
 
                 }
 
@@ -409,60 +412,60 @@ namespace Kivilcim {
                 // SEKME 2: DONANIM VE PERFORMANS
                 // ------------------------------------------
                 if (activeTab == 2) {
-                    sectionHeader("Donanım hızlandırması");
+                    sectionHeader(tr("Donanım hızlandırması"));
 
-                    if (Kui::SircaWidgets::toggle("Donanım hızlandırması kullan", &userPrefs.enableHardwareAcceleration)) isChanged = true;
-                    ImGui::SetItemTooltip("Ekran kartı (GPU) üzerinden işlem yapılmasını sağlar.");
+                    if (Kui::SircaWidgets::toggle(tr("Donanım hızlandırması kullan"), &userPrefs.enableHardwareAcceleration)) isChanged = true;
+                    ImGui::SetItemTooltip(tr("Ekran kartı (GPU) üzerinden işlem yapılmasını sağlar."));
 
                     if (userPrefs.enableHardwareAcceleration) {
                         ImGui::Indent(24.0f);
-                        if (Kui::SircaWidgets::toggle("NVIDIA CUDA motoru", &userPrefs.enableHardwareCuda)) isChanged = true;
+                        if (Kui::SircaWidgets::toggle(tr("NVIDIA CUDA motoru"), &userPrefs.enableHardwareCuda)) isChanged = true;
                         ImGui::SameLine(0.0f, 12.0f);
                         ImGui::AlignTextToFramePadding();
-                        hintText("Kapatma henüz mevcut değil, motor hep CUDA ile çalışır.");
-                        if (Kui::SircaWidgets::toggle("OpenCL motoru", &userPrefs.enableHardwareOpenCL)) isChanged = true;
+                        hintText(tr("Kapatma henüz mevcut değil, motor hep CUDA ile çalışır."));
+                        if (Kui::SircaWidgets::toggle(tr("OpenCL motoru"), &userPrefs.enableHardwareOpenCL)) isChanged = true;
                         ImGui::SameLine(0.0f, 12.0f);
                         ImGui::AlignTextToFramePadding();
-                        hintText("Henüz mevcut değil.");
+                        hintText(tr("Henüz mevcut değil."));
                         ImGui::Unindent(24.0f);
                     } else {
                         userPrefs.enableHardwareCPU = true;
                         ImGui::Indent(24.0f);
-                        hintText("CPU modu henüz mevcut değil, motor CUDA ile çalışmayı sürdürür.");
+                        hintText(tr("CPU modu henüz mevcut değil, motor CUDA ile çalışmayı sürdürür."));
                         ImGui::Unindent(24.0f);
                     }
 
-                    sectionHeader("Bellek");
+                    sectionHeader(tr("Bellek"));
 
                     const Kcore::GpuMemory::Usage memory = Kcore::GpuMemory::usage();
                     const std::size_t inUse = memory.deviceTotal - std::min(memory.deviceTotal, memory.deviceFree);
                     const std::size_t others = inUse > memory.deviceBytes ? inUse - memory.deviceBytes : 0;
                     const std::size_t systemTotal = Kcore::GpuMemory::systemMemory();
                     memoryBar("VRAM", memory.deviceBytes, others, memory.deviceLimit, memory.deviceTotal,
-                              "Sırça " + memoryText(memory.deviceBytes) + "  ·  diğer " + memoryText(others) + "  ·  toplam " +
+                              tr("Sırça ") + memoryText(memory.deviceBytes) + tr("  ·  diğer ") + memoryText(others) + tr("  ·  toplam ") +
                                   memoryText(memory.deviceTotal));
-                    memoryBar("Ek bellek (RAM)", memory.hostBytes, 0, memory.hostLimit, systemTotal,
-                              userPrefs.enableSharedMemory ? "Sırça " + memoryText(memory.hostBytes) + "  ·  sınır " + memoryText(memory.hostLimit) +
-                                                                 "  ·  sistemde " + memoryText(systemTotal)
-                                                           : std::string("Kapalı"));
+                    memoryBar(tr("Ek bellek (RAM)"), memory.hostBytes, 0, memory.hostLimit, systemTotal,
+                              userPrefs.enableSharedMemory ? tr("Sırça ") + memoryText(memory.hostBytes) + tr("  ·  sınır ") + memoryText(memory.hostLimit) +
+                                                                 tr("  ·  sistemde ") + memoryText(systemTotal)
+                                                           : std::string(tr("Kapalı")));
 
                     ImGui::Dummy(ImVec2(0.0f, 4.0f));
                     const int maxVram = std::max(1024, memory.deviceTotal > 0 ? static_cast<int>(memory.deviceTotal / MEGABYTE) : userPrefs.hw_totalVramMB);
                     const int maxRam = std::max(2048, static_cast<int>(systemTotal / MEGABYTE) * 3 / 4);
-                    fieldLabel("VRAM sınırı");
+                    fieldLabel(tr("VRAM sınırı"));
                     ImGui::SetNextItemWidth(320.0f);
                     if (Kui::SircaWidgets::sliderInt("##VramLimit", &userPrefs.vram_limit, 512, maxVram, "%d MB")) isChanged = true;
 
-                    if (Kui::SircaWidgets::toggle("Ek bellek kullan", &userPrefs.enableSharedMemory)) isChanged = true;
+                    if (Kui::SircaWidgets::toggle(tr("Ek bellek kullan"), &userPrefs.enableSharedMemory)) isChanged = true;
                     if (userPrefs.enableSharedMemory) {
-                        fieldLabel("Ek bellek sınırı");
+                        fieldLabel(tr("Ek bellek sınırı"));
                         ImGui::SetNextItemWidth(320.0f);
                         if (Kui::SircaWidgets::sliderInt("##RamLimit", &userPrefs.ram_limit, 1024, maxRam, "%d MB")) isChanged = true;
                     }
                     hintText(userPrefs.enableSharedMemory
-                                 ? "VRAM azalınca geri alma adımları ve gizli katmanlar sistem RAM'ine iner, gerekince geri döner. "
-                                   "VRAM tamamen dolarsa işlemler RAM'den sürer: yavaşlar ama durmaz."
-                                 : "Kapalıyken VRAM azalınca en eski geri alma adımları silinir.");
+                                 ? tr("VRAM azalınca geri alma adımları ve gizli katmanlar sistem RAM'ine iner, gerekince geri döner. "
+                                   "VRAM tamamen dolarsa işlemler RAM'den sürer: yavaşlar ama durmaz.")
+                                 : tr("Kapalıyken VRAM azalınca en eski geri alma adımları silinir."));
 
                 }
 
@@ -470,15 +473,15 @@ namespace Kivilcim {
                 // SEKME 3: DOSYA YOLLARI VE YÖNETİM
                 // ------------------------------------------
                 if (activeTab == 3) {
-                    sectionHeader("Önbellek ve çıktı");
+                    sectionHeader(tr("Önbellek ve çıktı"));
 
-                    if (folderField("Önbellek klasörü", "CachePath", userPrefs.cache_path, "Kullanıcı klasörü", "Önbellek klasörünü seçin")) isChanged = true;
-                    hintText("Kütüphanedeki küçük resimler burada saklanır; silinirse yeniden üretilir.");
-                    if (folderField("Dışa aktarma klasörü", "ExportPath", userPrefs.default_export_path, "Resimler", "Varsayılan dışa aktarma klasörünü seçin")) isChanged = true;
-                    hintText("Dışa aktar penceresi bu klasörle açılır.");
+                    if (folderField(tr("Önbellek klasörü"), "CachePath", userPrefs.cache_path, tr("Kullanıcı klasörü"), tr("Önbellek klasörünü seçin"))) isChanged = true;
+                    hintText(tr("Kütüphanedeki küçük resimler burada saklanır; silinirse yeniden üretilir."));
+                    if (folderField(tr("Dışa aktarma klasörü"), "ExportPath", userPrefs.default_export_path, tr("Resimler"), tr("Varsayılan dışa aktarma klasörünü seçin"))) isChanged = true;
+                    hintText(tr("Dışa aktar penceresi bu klasörle açılır."));
 
                     ImGui::Dummy(ImVec2(0.0f, 6.0f));
-                    hintText("Kütüphane ve tercih dosyaları kullanıcı klasöründe tutulur:");
+                    hintText(tr("Kütüphane ve tercih dosyaları kullanıcı klasöründe tutulur:"));
                     const std::string dataDirectory = Kui::AppPaths::utf8(Kui::AppPaths::dataDirectory());
                     hintText(dataDirectory.c_str());
 
@@ -507,8 +510,8 @@ namespace Kivilcim {
             // 3. ALT ÇUBUK: İPTAL / KAYDET
             // ==========================================
             bool cancelled = false;
-            const bool saved = Kui::DialogFrame::footer(userPrefs.isPreferencesChanged ? "Kaydedilmemiş değişiklikler var" : "",
-                                                        "Kaydet", true, cancelled, "İptal");
+            const bool saved = Kui::DialogFrame::footer(userPrefs.isPreferencesChanged ? tr("Kaydedilmemiş değişiklikler var") : "",
+                                                        tr("Kaydet"), true, cancelled, tr("İptal"));
             if (saved) {
                 std::vector<Kdata::PreferenceData> prefsToSave = { userPrefs };
                 Kivilcim::KvlcmSerializer::savePreferences(".kvlcm-user-pref", Kui::AppPaths::preferencesFile(), prefsToSave);

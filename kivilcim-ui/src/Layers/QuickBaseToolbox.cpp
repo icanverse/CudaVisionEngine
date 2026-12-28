@@ -1,13 +1,16 @@
 #include "Layers/QuickBaseToolbox.h"
+#include "Platform/Locale.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+
+using Kcore::tr;
 
 float QuickBaseToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide) {
     if (!state) return 0.0f;
 
     const auto& availableTools = UIRegistry::ToolRegistry::getBaseTools();
 
-    ToolboxUI::beginBar("Baz Bar", position, iconSide);
+    ToolboxUI::beginBar(tr("Baz Bar"), position, iconSide);
 
     for (std::size_t i = 0; i < availableTools.size(); ++i) {
         const auto& tool = availableTools[i];

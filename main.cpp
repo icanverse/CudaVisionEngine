@@ -38,6 +38,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 // kivilcim-core
 #include "Cuda/GpuCheck.h"
 #include "Platform/AppLog.h"
+#include "Platform/Locale.h"
 #include "Platform/FatalDialog.h"
 #include "Platform/Resources.h"
 
@@ -155,7 +156,9 @@ void loadCustomCursor(GLFWwindow* window, CursorHandle& cursor) {
 int main() {
     // Konsol ciktisi gunluge de yazilir; yakalanmayan hatanin yeri gunlukte kalir.
     Kcore::AppLog::start(Kui::AppPaths::logDirectory(), "Sirca (derleme " __DATE__ " " __TIME__ ")");
-    Kcore::AppLog::installCrashHandler(Kcore::FatalDialog::runtimeTitle(), Kcore::FatalDialog::crashMessage());
+    // Tercihler okunana kadar iletiler Windows'un dilinde; sonra arayüzün dilinde (MainUI::applySettings).
+    const bool systemEnglish = Kcore::Locale::systemLanguage() != "tr_TR";
+    Kcore::AppLog::installCrashHandler(Kcore::FatalDialog::runtimeTitle(systemEnglish), Kcore::FatalDialog::crashMessage(systemEnglish));
     bool started = false;   // pencere acildiktan sonraki hata "baslatilamadi" diye gosterilmez
     try {
         // GPU denetimi pencere acilmadan yapilir: uygun kart yoksa kullaniciya nedenini
@@ -164,7 +167,7 @@ int main() {
         std::cout << "[Kivilcim] CUDA aygiti hazirlaniyor...\n";
         const Kcore::GpuSelection gpu = Kcore::GpuCheck::select(Kcore::GpuPolicy::DISPLAY_FIRST);
         if (!gpu.ok()) {
-            Kcore::FatalDialog::show(Kcore::FatalDialog::gpuTitle(), Kcore::GpuCheck::message(gpu));
+            Kcore::FatalDialog::show(Kcore::FatalDialog::gpuTitle(systemEnglish), Kcore::GpuCheck::message(gpu, systemEnglish));
             return 3;
         }
         std::cout << "[Kivilcim] " << Kcore::GpuCheck::message(gpu) << "\n";
@@ -369,10 +372,13 @@ int main() {
 
         return 0;
     } catch (const std::exception& error) {
-        Kcore::FatalDialog::show(started ? Kcore::FatalDialog::runtimeTitle() : Kcore::FatalDialog::startupTitle(), error.what());
+        const bool english = started ? Kcore::Locale::english() : systemEnglish;
+        Kcore::FatalDialog::show(started ? Kcore::FatalDialog::runtimeTitle(english) : Kcore::FatalDialog::startupTitle(english), error.what());
         return 1;
     } catch (...) {
-        Kcore::FatalDialog::show(started ? Kcore::FatalDialog::runtimeTitle() : Kcore::FatalDialog::startupTitle(), "Bilinmeyen kritik hata.");
+        const bool english = started ? Kcore::Locale::english() : systemEnglish;
+        Kcore::FatalDialog::show(started ? Kcore::FatalDialog::runtimeTitle(english) : Kcore::FatalDialog::startupTitle(english),
+                                 english ? "Unknown critical error." : "Bilinmeyen kritik hata.");
         return 1;
     }
 }

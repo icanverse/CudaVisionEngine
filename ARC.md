@@ -1111,6 +1111,21 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   işlemi olmadığı için yalnızca `OperationWrapper` katmanına kadar çıkar
   (`EngineFactory` metodu yoktur).
 
+### Arayüz dili (Kcore::Locale)
+
+- Anahtar, kaynak koddaki Türkçe metindir: `tr("Kaydet")`. Çeviriler `resources/dil/<dil>.kvlcm-dil` dosyasında
+  `"Türkçe" = "English"` satırlarıdır. Çevirisi olmayan metin Türkçe görünür.
+- Kullanıcıya görünen her yeni metin `tr()` ile yazılır ve sözlüğe eklenir; ardından `python tools/dil_denetle.py`
+  çalıştırılır (eksik çeviri, `%d` / `%s` ve `{}` uyuşmazlığı hata sayılır).
+- `"Aç##kimlik"`: yalnızca `##` öncesi çevrilir. `tr()` sonucu kareler arasında saklanmaz; statik tablolar Türkçe kalır,
+  gösterilirken çevrilir (dil Ayarlar'dan canlı değişir).
+- Motor modülleri iletiyi Türkçe üretir, `tr()` çağırmaz. Arayüz gösterirken `tr(std::string)` ile kalıptan çevirir:
+  `"'{}' işlemi yok."`. İç iletiler de çevrilir; tırnak içindeki ad (`'{}'`) olduğu gibi kalır.
+- Yeni katman, sayfa ve proje adları o anki dilde üretilir ve belgede veri olarak saklanır; sonradan çevrilmez.
+- Eklenti, ayar ve geçiş adları manifestteki ikinci adı (`"Ad" "Name"`) kullanır. Hazır materyal ve sunum şablonu
+  yazıları sözlüktedir. Konsol günlüğü Türkçe kalır.
+- İlk açılışta dil Windows'tan alınır (Türkçe → `tr_TR`, diğerleri `en_US`).
+
 ### Kullanıcı dosyaları
 
 Kullanıcıya ait dosyalar kaynak koda yazılmış mutlak yollarla değil,

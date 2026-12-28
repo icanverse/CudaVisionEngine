@@ -5,6 +5,7 @@
 // iş parçacığında indirilir, diske yazma arka plandadır.
 
 #include "MainUI.h"
+#include "Platform/Locale.h"
 
 #include "Persistence/ProjectStore.h"
 #include "imgui.h"
@@ -13,6 +14,8 @@
 #include <chrono>
 #include <iostream>
 #include <memory>
+
+using Kcore::tr;
 
 void MainUI::resetRecoveryClock() {
     recoveryClock = ImGui::GetTime();
@@ -26,7 +29,7 @@ void MainUI::updateRecovery() {
         recoveryActivity = true;
     }
     if (recoveryStore.takeFailure()) {
-        showDocumentMessage("Otomatik kayıt kopyası yazılamadı. Diskte yer kalmamış olabilir.", true);
+        showDocumentMessage(tr("Otomatik kayıt kopyası yazılamadı. Diskte yer kalmamış olabilir."), true);
     }
     if (!userPrefs.enableAutoSave || !recoveryActivity || !adjustmentPipeline.isReady()) return;
 
@@ -139,7 +142,7 @@ void MainUI::openRecovered(const Kui::RecoveryStore::Entry& entry) {
     openingRecovery = nullptr;
     if (currentMode == AppMode::WORKSPACE && documentProject.id == projectId) {
         if (projectId != entry.project.id) recoveryStore.discard(entry.project.id);   // içerik artık bellekte, yeni kimlikle
-        showDocumentMessage("Kurtarılan hâl açıldı. Kaydedince projenin son kaydının yerine geçer.", false);
+        showDocumentMessage(tr("Kurtarılan hâl açıldı. Kaydedince projenin son kaydının yerine geçer."), false);
     }
 }
 

@@ -1,7 +1,10 @@
 #include "Layers/QuickShapeToolbox.h"
+#include "Platform/Locale.h"
 #include "Theme/SircaWidgets.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+
+using Kcore::tr;
 
 void QuickShapeToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& position, float iconSide) {
     if (!state) return;
@@ -26,12 +29,12 @@ void QuickShapeToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& p
     const bool isLine = shape.currentShape == Kdata::ShapeType::LINE;
     const bool stroke = isLine || shape.style.drawMode == Kdata::ShapeDrawMode::STROKE;
 
-    if (ToolboxUI::toolButton("Kontur##Shape", Icon::Shape_Stroke, iconSide, stroke, "Kontur")) {
+    if (ToolboxUI::toolButton("Kontur##Shape", Icon::Shape_Stroke, iconSide, stroke, tr("Kontur"))) {
         shape.style.drawMode = Kdata::ShapeDrawMode::STROKE;
     }
     ToolboxUI::barNext();
     ImGui::BeginDisabled(isLine);
-    if (ToolboxUI::toolButton("Dolgu##Shape", Icon::Shape_Fill, iconSide, !stroke, "Dolgu")) {
+    if (ToolboxUI::toolButton("Dolgu##Shape", Icon::Shape_Fill, iconSide, !stroke, tr("Dolgu"))) {
         shape.style.drawMode = Kdata::ShapeDrawMode::FILL;
     }
     ImGui::EndDisabled();
@@ -39,7 +42,7 @@ void QuickShapeToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& p
     ToolboxUI::barSeparator(iconSide);
 
     if (stroke) {
-        ToolboxUI::barLabel("Kalınlık", iconSide);
+        ToolboxUI::barLabel(tr("Kalınlık"), iconSide);
         ToolboxUI::barNext();
         ToolboxUI::pushInlineFieldStyle(iconSide);
         ImGui::SetNextItemWidth(170.0f);
@@ -49,7 +52,7 @@ void QuickShapeToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& p
     }
 
     if (shape.currentShape == Kdata::ShapeType::SQUARE) {
-        ToolboxUI::barLabel("Köşe", iconSide);
+        ToolboxUI::barLabel(tr("Köşe"), iconSide);
         ToolboxUI::barNext();
         ToolboxUI::pushInlineFieldStyle(iconSide);
         ImGui::SetNextItemWidth(130.0f);
@@ -57,7 +60,7 @@ void QuickShapeToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& p
         ToolboxUI::popInlineFieldStyle();
         ToolboxUI::barNext();
     } else if (shape.currentShape == Kdata::ShapeType::VECTOR) {
-        if (ToolboxUI::toolButton("Yumusak##Shape", Icon::Curves, iconSide, shape.style.smooth, "Yumuşak eğri")) {
+        if (ToolboxUI::toolButton("Yumusak##Shape", Icon::Curves, iconSide, shape.style.smooth, tr("Yumuşak eğri"))) {
             shape.style.smooth = !shape.style.smooth;
         }
         ToolboxUI::barNext();
@@ -66,7 +69,7 @@ void QuickShapeToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2& p
     ToolboxUI::pushInlineFieldStyle(iconSide);
     ToolboxUI::colorSwatch("##ShapeColor", shape.style.color);
     ToolboxUI::popInlineFieldStyle();
-    ImGui::SetItemTooltip("Şekil rengi");
+    ImGui::SetItemTooltip(tr("Şekil rengi"));
 
     ToolboxUI::endBar();
 }

@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_RENDER_RENDER_CUBELUT_H
 #define KIVILCIM_RENDER_RENDER_CUBELUT_H
 
+#include "Platform/Locale.h"
 #include "Render/AdjustmentRegistry.h"
 
 #include <filesystem>
@@ -44,7 +45,7 @@ namespace Krender {
         std::string nameEn;
         std::string pluginId;                         // kullanıcının dosyasında boş
         std::filesystem::path file;
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };

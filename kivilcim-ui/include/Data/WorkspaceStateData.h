@@ -10,6 +10,7 @@
 #include "HistoryData.h"
 #include "ResourceData.h"
 #include "PageData.h"
+#include "Platform/Locale.h"
 #include "PreferenceData.h"
 
 namespace Kdata {
@@ -54,12 +55,12 @@ namespace Kdata {
 
         // Proje ayağa kalktığında ilk verilerle başlatılır
         WorkspaceStateData()
-            : project(0, "Yeni Kıvılcım Projesi") {
+            : project(0, Kcore::tr("Yeni Kıvılcım Projesi")) {
 
             // Varsayılan bir arkaplan katmanı oluştur
             Layer bgLayer;
             bgLayer.id = 0;
-            bgLayer.name = "Arka plan";
+            bgLayer.name = Kcore::tr("Arka plan");
             bgLayer.isBackground = true;
             layers.layers.push_back(bgLayer);
             layers.activeLayerIndex = 0;

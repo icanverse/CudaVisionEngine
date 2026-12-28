@@ -1,4 +1,5 @@
 #include "Dialogs/RecoveryDialog.h"
+#include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
 #include "TextureUtility/TextureUtility.h"
@@ -6,6 +7,8 @@
 
 #include <ctime>
 #include <string>
+
+using Kcore::tr;
 
 namespace Kui {
 
@@ -68,7 +71,7 @@ RecoveryDialog::Choice RecoveryDialog::render(ImGuiID viewportId) {
     if (!DialogFrame::begin(POPUP_ID, viewportId, DIALOG_WIDTH)) return Choice::NONE;
     const ThemePalette& palette = SircaTheme::palette();
 
-    DialogFrame::header(Icon::Recently, "Kaydedilmemiş çalışma bulundu", "Sırça geçen sefer beklenmedik biçimde kapandı.");
+    DialogFrame::header(Icon::Recently, tr("Kaydedilmemiş çalışma bulundu"), tr("Sırça geçen sefer beklenmedik biçimde kapandı."));
 
     if (previewTexture != 0) {
         DialogFrame::preview(previewTexture, previewAspect, ImVec2(PREVIEW_WIDTH, PREVIEW_HEIGHT));
@@ -76,40 +79,40 @@ RecoveryDialog::Choice RecoveryDialog::render(ImGuiID viewportId) {
     }
     ImGui::BeginGroup();
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
-    DialogFrame::fieldLabel("Proje");
+    DialogFrame::fieldLabel(tr("Proje"));
     ImGui::TextUnformatted(current.project.name.c_str());
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
-    DialogFrame::fieldLabel("Kurtarılan hâl");
+    DialogFrame::fieldLabel(tr("Kurtarılan hâl"));
     std::string saved = dateText(current.savedAt);
-    if (pageCount > 1) saved += " · " + std::to_string(pageCount) + " sayfa";
+    if (pageCount > 1) saved += " · " + std::to_string(pageCount) + tr(" sayfa");
     ImGui::TextUnformatted(saved.c_str());
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
-    DialogFrame::fieldLabel("Projenin son kaydı");
-    ImGui::TextUnformatted(current.projectSavedAt > 0 ? dateText(current.projectSavedAt).c_str() : "Henüz kaydedilmemiş");
+    DialogFrame::fieldLabel(tr("Projenin son kaydı"));
+    ImGui::TextUnformatted(current.projectSavedAt > 0 ? dateText(current.projectSavedAt).c_str() : tr("Henüz kaydedilmemiş"));
     ImGui::PopTextWrapPos();
     ImGui::EndGroup();
 
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-    ImGui::TextWrapped("Kurtarılan hâli açmak projenin kaydını hemen değiştirmez. Kaydettiğinizde ya da çalışma alanını "
-                       "kapattığınızda son kaydın yerine geçer; ikisini de saklamak için Farklı kaydet'i kullanın.");
+    ImGui::TextWrapped(tr("Kurtarılan hâli açmak projenin kaydını hemen değiştirmez. Kaydettiğinizde ya da çalışma alanını "
+                       "kapattığınızda son kaydın yerine geçer; ikisini de saklamak için Farklı kaydet'i kullanın."));
     ImGui::PopStyleColor();
 
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
     Choice choice = Choice::NONE;
     if (!discardAsked) {
-        if (DialogFrame::secondaryButton("Kurtarılan hâli sil…", ImVec2(170.0f, 30.0f))) discardAsked = true;
+        if (DialogFrame::secondaryButton(tr("Kurtarılan hâli sil…"), ImVec2(170.0f, 30.0f))) discardAsked = true;
     } else {
-        if (DialogFrame::dangerButton("Kalıcı olarak sil", ImVec2(170.0f, 30.0f))) choice = Choice::DISCARD;
+        if (DialogFrame::dangerButton(tr("Kalıcı olarak sil"), ImVec2(170.0f, 30.0f))) choice = Choice::DISCARD;
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-        ImGui::TextUnformatted("Geri alınamaz; proje son kaydıyla kalır.");
+        ImGui::TextUnformatted(tr("Geri alınamaz; proje son kaydıyla kalır."));
         ImGui::PopStyleColor();
     }
 
     bool cancelled = false;
-    if (DialogFrame::footer("", "Kurtarılanı aç", true, cancelled, "Daha sonra")) choice = Choice::OPEN;
+    if (DialogFrame::footer("", tr("Kurtarılanı aç"), true, cancelled, tr("Daha sonra"))) choice = Choice::OPEN;
     else if (cancelled) choice = Choice::LATER;
 
     if (choice != Choice::NONE) {

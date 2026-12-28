@@ -1,10 +1,13 @@
 #include "Dialogs/DialogFrame.h"
+#include "Platform/Locale.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Theme/SircaTheme.h"
 #include "Shaders/LiquidShader.cuh"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
 #include <algorithm>
+
+using Kcore::tr;
 
 namespace Kui {
 namespace DialogFrame {
@@ -145,7 +148,7 @@ bool header(Icon icon, const char* title, const char* subtitle, const char* clos
         ImGui::SetCursorScreenPos(ImVec2(rightEdge - button, origin.y + (badge - button) * 0.5f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 6.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, button * 0.5f);
-        closed = ToolboxUI::toolButton(closeId, Icon::Window_Close, side, false, "Kapat");
+        closed = ToolboxUI::toolButton(closeId, Icon::Window_Close, side, false, tr("Kapat"));
         ImGui::PopStyleVar(2);
     }
 
@@ -235,13 +238,20 @@ void preview(unsigned int textureId, float imageAspect, const ImVec2& size,
     ImGui::Dummy(size);
 }
 
+// Verilen genişlik çeviriye dar gelirse düğme metne göre büyür.
+static ImVec2 fitted(const char* label, const ImVec2& size) {
+    if (size.x <= 0.0f) return size;
+    const float needed = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    return ImVec2(std::max(size.x, needed), size.y);
+}
+
 bool accentButton(const char* label, const ImVec2& size) {
     const ThemePalette& palette = SircaTheme::palette();
     ImGui::PushStyleColor(ImGuiCol_Button, palette.accent);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
     ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-    const bool pressed = ImGui::Button(label, size);
+    const bool pressed = ImGui::Button(label, fitted(label, size));
     ImGui::PopStyleColor(4);
     return pressed;
 }
@@ -251,7 +261,7 @@ bool secondaryButton(const char* label, const ImVec2& size) {
     ImGui::PushStyleColor(ImGuiCol_Button, palette.button);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.buttonHovered);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.buttonActive);
-    const bool pressed = ImGui::Button(label, size);
+    const bool pressed = ImGui::Button(label, fitted(label, size));
     ImGui::PopStyleColor(3);
     return pressed;
 }
@@ -262,7 +272,7 @@ bool dangerButton(const char* label, const ImVec2& size) {
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SircaTheme::withAlpha(palette.danger, 0.85f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, SircaTheme::withAlpha(palette.danger, 0.7f));
     ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-    const bool pressed = ImGui::Button(label, size);
+    const bool pressed = ImGui::Button(label, fitted(label, size));
     ImGui::PopStyleColor(4);
     return pressed;
 }
@@ -279,7 +289,7 @@ bool footer(const char* info, const char* confirmLabel, bool confirmEnabled, boo
                       SircaTheme::u32(palette.border));
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
 
-    const ImVec2 cancelSize(104.0f, BUTTON_HEIGHT);
+    const ImVec2 cancelSize(std::max(104.0f, ImGui::CalcTextSize(cancelLabel).x + 28.0f), BUTTON_HEIGHT);
     const ImVec2 confirmSize(std::max(130.0f, ImGui::CalcTextSize(confirmLabel).x + 36.0f), BUTTON_HEIGHT);
     const float buttonsWidth = cancelSize.x + confirmSize.x + ImGui::GetStyle().ItemSpacing.x;
     const float rowStart = ImGui::GetCursorPosX();

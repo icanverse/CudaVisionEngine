@@ -1,6 +1,7 @@
 #ifndef KIVILCIM_RENDER_RENDER_ADJUSTMENTREGISTRY_H
 #define KIVILCIM_RENDER_RENDER_ADJUSTMENTREGISTRY_H
 
+#include "Platform/Locale.h"
 #include "Render/ToneCurve.h"
 
 #include <array>
@@ -58,7 +59,7 @@ namespace Krender {
         // Metin bu türe uygun mu (boş metin her zaman uygundur).
         [[nodiscard]] bool accepts(const std::string& text, std::string& error) const;
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };
@@ -67,7 +68,7 @@ namespace Krender {
     struct ParameterGroup {
         std::string nameTr;
         std::string nameEn;
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
     };
@@ -96,10 +97,10 @@ namespace Krender {
         AdjustmentFunction apply;
         std::function<bool()> prepare;   // çekirdeği önceden derler (yoksa gerekmez)
 
-        [[nodiscard]] const std::string& displayName(bool english = false) const {
+        [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
             return english && !nameEn.empty() ? nameEn : nameTr;
         }
-        [[nodiscard]] const std::string& description(bool english = false) const {
+        [[nodiscard]] const std::string& description(bool english = Kcore::Locale::english()) const {
             return english && !descriptionEn.empty() ? descriptionEn : descriptionTr;
         }
         [[nodiscard]] bool isBuiltin() const;

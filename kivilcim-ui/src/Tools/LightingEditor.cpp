@@ -1,4 +1,5 @@
 #include "Tools/LightingEditor.h"
+#include "Platform/Locale.h"
 #include "Dialogs/DialogFrame.h"
 #include "Theme/SircaWidgets.h"
 
@@ -14,6 +15,8 @@
 #include <string>
 #include <vector>
 
+using Kcore::tr;
+
 namespace Kui {
 
 namespace {
@@ -25,9 +28,9 @@ constexpr float PI = 3.14159265358979f;
 
 const char* lightTypeName(Klight::LightType type) {
     switch (type) {
-        case Klight::LightType::DIRECTIONAL: return "Güneş (yönlü)";
+        case Klight::LightType::DIRECTIONAL: return tr("Güneş (yönlü)");
         case Klight::LightType::SPOT:        return "Spot";
-        default:                             return "Nokta";
+        default:                             return tr("Nokta");
     }
 }
 
@@ -145,7 +148,7 @@ void LightingEditor::render(Kdata::WorkspaceStateData& state, LayerStack& layerS
     ImGui::SetNextWindowSize(ImVec2(1180.0f, 760.0f), ImGuiCond_FirstUseEver);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
-    const bool visible = ImGui::Begin("Sanal Işık###LightingEditor", &windowOpen,
+    const bool visible = ImGui::Begin(tr("Sanal Işık###LightingEditor"), &windowOpen,
                                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
@@ -155,9 +158,9 @@ void LightingEditor::render(Kdata::WorkspaceStateData& state, LayerStack& layerS
         if (layer == nullptr) {
             ImGui::Dummy(ImVec2(0.0f, 24.0f));
             ImGui::Indent(24.0f);
-            ImGui::TextWrapped("Sanal ışık, fiziksel katmanın derinliğini kullanır. Önce bir fiziksel katman oluşturun.");
+            ImGui::TextWrapped(tr("Sanal ışık, fiziksel katmanın derinliğini kullanır. Önce bir fiziksel katman oluşturun."));
             ImGui::Dummy(ImVec2(0.0f, 8.0f));
-            if (ImGui::Button("Fiziksel katman oluştur...")) {
+            if (ImGui::Button(tr("Fiziksel katman oluştur..."))) {
                 state.editors.isoDepthCtx.editingLayerId = -1;
                 state.editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
                 isOpen = false;
@@ -306,7 +309,7 @@ void LightingEditor::renderCanvas(Kdata::WorkspaceStateData& state, Kdata::Layer
     if (hovered) {
         SircaTheme::pushFont(FontRole::SMALL);
         drawList->AddText(ImVec2(canvasMin.x + 12.0f, canvasMax.y - 24.0f), SircaTheme::u32(palette.textFaint),
-                          "Tutamakları sürükle: konum  ·  spot: hedef  ·  güneş: yön (merkeze yakın = tepeden)");
+                          tr("Tutamakları sürükle: konum  ·  spot: hedef  ·  güneş: yön (merkeze yakın = tepeden)"));
         SircaTheme::popFont();
     }
 }
@@ -317,15 +320,15 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
     std::vector<Klight::LightSource>& lights = settings.lights;
 
     SircaTheme::pushFont(FontRole::TITLE);
-    ImGui::TextUnformatted("Sanal Işık");
+    ImGui::TextUnformatted(tr("Sanal Işık"));
     SircaTheme::popFont();
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
-    ImGui::TextWrapped("Fiziksel katmanın derinliğiyle altındaki katmanları aydınlatır; sonuç çalışma alanında canlı görünür.");
+    ImGui::TextWrapped(tr("Fiziksel katmanın derinliğiyle altındaki katmanları aydınlatır; sonuç çalışma alanında canlı görünür."));
     ImGui::PopStyleColor();
 
     // ------------------------------------------------ derinlik kaynağı
-    sectionTitle("Derinlik kaynağı");
-    std::string currentName = "(yok)";
+    sectionTitle(tr("Derinlik kaynağı"));
+    std::string currentName = tr("(yok)");
     for (const Kdata::Layer& candidate : state.layers.layers) {
         if (candidate.id == layer.lightDepthLayerId) currentName = candidate.name;
     }
@@ -343,7 +346,7 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
     }
 
     // ------------------------------------------------ ışıklar
-    sectionTitle("Işıklar");
+    sectionTitle(tr("Işıklar"));
     const auto addLight = [&](Klight::LightType type) {
         if (static_cast<int>(lights.size()) >= Klight::LightingRenderer::MAX_LIGHTS) return;
         Klight::LightSource light;
@@ -353,9 +356,9 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
         lights.push_back(light);
         selectedLight = static_cast<int>(lights.size()) - 1;
     };
-    if (ImGui::Button("+ Nokta")) addLight(Klight::LightType::POINT);
+    if (ImGui::Button(tr("+ Nokta"))) addLight(Klight::LightType::POINT);
     ImGui::SameLine();
-    if (ImGui::Button("+ Güneş")) addLight(Klight::LightType::DIRECTIONAL);
+    if (ImGui::Button(tr("+ Güneş"))) addLight(Klight::LightType::DIRECTIONAL);
     ImGui::SameLine();
     if (ImGui::Button("+ Spot")) addLight(Klight::LightType::SPOT);
 
@@ -364,7 +367,7 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
         Klight::LightSource& light = lights[i];
         ImGui::PushID(i);
         Kui::SircaWidgets::toggle("##Enabled", &light.enabled);
-        ImGui::SetItemTooltip("Aç / kapat");
+        ImGui::SetItemTooltip(tr("Aç / kapat"));
         ImGui::SameLine();
         ImGui::ColorButton("##Swatch", ImVec4(light.color[0], light.color[1], light.color[2], 1.0f),
                            ImGuiColorEditFlags_NoTooltip, ImVec2(16.0f, 16.0f));
@@ -374,7 +377,7 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
             selectedLight = i;
         }
         ImGui::SameLine();
-        if (ToolboxUI::toolButton("Sil##Light", Icon::Remove, 14.0f, false, "Işığı sil")) removeIndex = i;
+        if (ToolboxUI::toolButton("Sil##Light", Icon::Remove, 14.0f, false, tr("Işığı sil"))) removeIndex = i;
         ImGui::PopID();
     }
     if (removeIndex >= 0) {
@@ -388,47 +391,47 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
         sectionTitle(lightTypeName(light.type));
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::ColorEdit3("##LightColor", light.color, ImGuiColorEditFlags_PickerHueWheel);
-        slider("Yoğunluk", "##Intensity", &light.intensity, 0.0f, 4.0f, "%.2f");
+        slider(tr("Yoğunluk"), "##Intensity", &light.intensity, 0.0f, 4.0f, "%.2f");
         if (light.type == Klight::LightType::DIRECTIONAL) {
-            slider("Yön", "##Azimuth", &light.azimuth, 0.0f, 360.0f, "%.0f°");
-            slider("Yükseklik açısı", "##Elevation", &light.elevation, 1.0f, 90.0f, "%.0f°");
+            slider(tr("Yön"), "##Azimuth", &light.azimuth, 0.0f, 360.0f, "%.0f°");
+            slider(tr("Yükseklik açısı"), "##Elevation", &light.elevation, 1.0f, 90.0f, "%.0f°");
         } else {
-            slider("Yükseklik", "##Height", &light.height, 0.01f, 1.0f, "%.2f");
-            slider("Erişim", "##Radius", &light.radius, 0.05f, 2.5f, "%.2f");
+            slider(tr("Yükseklik"), "##Height", &light.height, 0.01f, 1.0f, "%.2f");
+            slider(tr("Erişim"), "##Radius", &light.radius, 0.05f, 2.5f, "%.2f");
             if (light.type == Klight::LightType::SPOT) {
-                slider("Koni açısı", "##Cone", &light.coneAngle, 3.0f, 80.0f, "%.0f°");
-                slider("Kenar yumuşaklığı", "##ConeSoft", &light.coneSoftness, 0.0f, 1.0f, "%.2f");
+                slider(tr("Koni açısı"), "##Cone", &light.coneAngle, 3.0f, 80.0f, "%.0f°");
+                slider(tr("Kenar yumuşaklığı"), "##ConeSoft", &light.coneSoftness, 0.0f, 1.0f, "%.2f");
             }
         }
     }
 
     // ------------------------------------------------ ortam ve yüzey
-    sectionTitle("Ortam ve yüzey");
+    sectionTitle(tr("Ortam ve yüzey"));
     ImGui::ColorEdit3("##Ambient", settings.ambientColor, ImGuiColorEditFlags_NoInputs);
     ImGui::SameLine();
-    ImGui::TextUnformatted("Ortam rengi");
-    slider("Ortam", "##AmbientIntensity", &settings.ambientIntensity, 0.0f, 1.5f, "%.2f");
-    slider("Kabartma", "##Relief", &settings.reliefHeight, 0.0f, 0.25f, "%.3f");
-    slider("Yüzey yumuşatma", "##Smoothing", &settings.surfaceSmoothing, 0.0f, 1.0f, "%.2f");
-    ImGui::SetItemTooltip("Derinlikteki kırışıkları ve siluet sıçramalarını yumuşatır.\n"
-                          "Yüzeyde dalga veya kabarcık görünüyorsa artırın.");
-    slider("Parlama", "##Specular", &settings.specularStrength, 0.0f, 1.0f, "%.2f");
-    slider("Parlaklık", "##Shininess", &settings.shininess, 2.0f, 128.0f, "%.0f");
+    ImGui::TextUnformatted(tr("Ortam rengi"));
+    slider(tr("Ortam"), "##AmbientIntensity", &settings.ambientIntensity, 0.0f, 1.5f, "%.2f");
+    slider(tr("Kabartma"), "##Relief", &settings.reliefHeight, 0.0f, 0.25f, "%.3f");
+    slider(tr("Yüzey yumuşatma"), "##Smoothing", &settings.surfaceSmoothing, 0.0f, 1.0f, "%.2f");
+    ImGui::SetItemTooltip(tr("Derinlikteki kırışıkları ve siluet sıçramalarını yumuşatır.\n"
+                          "Yüzeyde dalga veya kabarcık görünüyorsa artırın."));
+    slider(tr("Parlama"), "##Specular", &settings.specularStrength, 0.0f, 1.0f, "%.2f");
+    slider(tr("Parlaklık"), "##Shininess", &settings.shininess, 2.0f, 128.0f, "%.0f");
     float effect = layer.opacity * 100.0f;
-    if (slider("Etki", "##Effect", &effect, 0.0f, 100.0f, "%.0f%%")) layer.opacity = effect / 100.0f;
+    if (slider(tr("Etki"), "##Effect", &effect, 0.0f, 100.0f, "%.0f%%")) layer.opacity = effect / 100.0f;
 
     // ------------------------------------------------ gölge
-    sectionTitle("Gölge");
-    Kui::SircaWidgets::toggle("Derinlikten düşen gölgeler", &settings.shadows);
+    sectionTitle(tr("Gölge"));
+    Kui::SircaWidgets::toggle(tr("Derinlikten düşen gölgeler"), &settings.shadows);
     ImGui::BeginDisabled(!settings.shadows);
-    slider("Koyuluk", "##ShadowStrength", &settings.shadowStrength, 0.0f, 1.0f, "%.2f");
-    slider("Yumuşaklık", "##ShadowSoftness", &settings.shadowSoftness, 0.0f, 1.0f, "%.2f");
+    slider(tr("Koyuluk"), "##ShadowStrength", &settings.shadowStrength, 0.0f, 1.0f, "%.2f");
+    slider(tr("Yumuşaklık"), "##ShadowSoftness", &settings.shadowSoftness, 0.0f, 1.0f, "%.2f");
     ImGui::EndDisabled();
 
     // ------------------------------------------------ onay
     ImGui::Dummy(ImVec2(0.0f, 14.0f));
     const float buttonWidth = (ImGui::GetContentRegionAvail().x - 8.0f) * 0.5f;
-    if (ImGui::Button("Vazgeç", ImVec2(buttonWidth, 32.0f))) {
+    if (ImGui::Button(tr("Vazgeç"), ImVec2(buttonWidth, 32.0f))) {
         cancel(state, layerStack);
         return;
     }
@@ -437,7 +440,7 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
     ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-    if (ImGui::Button("Tamam", ImVec2(buttonWidth, 32.0f))) close(state);
+    if (ImGui::Button(tr("Tamam"), ImVec2(buttonWidth, 32.0f))) close(state);
     ImGui::PopStyleColor(4);
 }
 
