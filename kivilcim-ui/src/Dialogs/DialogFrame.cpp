@@ -5,6 +5,7 @@
 #include "Shaders/LiquidShader.cuh"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
+#include <cstring>
 #include <algorithm>
 
 using Kcore::tr;
@@ -202,9 +203,10 @@ bool segmented(const char* id, int* selected, const char* const* labels, int cou
             drawList->AddRectFilled(ImVec2(min.x + 2.0f, min.y + 2.0f), ImVec2(max.x - 2.0f, max.y - 2.0f),
                                     SircaTheme::u32(palette.frameBgHovered), height * 0.5f - 2.0f);
         }
-        const ImVec2 textSize = ImGui::CalcTextSize(labels[i]);
+        const char* end = std::strstr(labels[i], "##");   // "##" sonrası görünmez (ImGui kuralı)
+        const ImVec2 textSize = ImGui::CalcTextSize(labels[i], end);
         drawList->AddText(ImVec2(min.x + (itemWidth - textSize.x) * 0.5f, min.y + (height - textSize.y) * 0.5f),
-                          SircaTheme::u32(active ? palette.onAccent : palette.text), labels[i]);
+                          SircaTheme::u32(active ? palette.onAccent : palette.text), labels[i], end);
     }
     ImGui::PopID();
     ImGui::SetCursorScreenPos(origin);

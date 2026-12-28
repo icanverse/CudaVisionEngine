@@ -27,6 +27,9 @@ void WorkspaceToolboxes::render(Kdata::WorkspaceStateData* state, float displayW
     const float pagesHeight = state->pages.pages.empty() ? 0.0f : PageStrip::height(*state);
     const float bottomInset = margin + (pagesHeight > 0.0f ? pagesHeight + margin : 0.0f);
 
+    areaMin = ImVec2(leftInset, topInset);
+    areaMax = ImVec2(displayWidth - rightInset, displayHeight - bottomInset);
+
     // Tuval en önce çizilir; araç kutuları üstünde kalır.
     canvasPanel.render(state, state->viewport.detailTexture != 0 ? state->viewport.detailTexture : compositeTexture, displayWidth, displayHeight, leftInset, rightInset, topInset, bottomInset);
     if (pagesHeight > 0.0f) {

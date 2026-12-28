@@ -166,6 +166,7 @@ function(kivilcim_copy_resources target)
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/materyaller" "${dst}/materyaller"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/lensfun" "${dst}/lensfun"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/dil" "${dst}/dil"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/kus" "${dst}/kus"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/icons/sirca_icons_atlas.png" "${dst}/icons/"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${src}/logo.png" "${src}/KAYNAKLAR.md" "${dst}/"
             COMMENT "Calisma zamani varliklari kopyalaniyor (${target})"
@@ -185,6 +186,7 @@ add_subdirectory(kivilcim-io)
 add_subdirectory(kivilcim-script)
 add_subdirectory(kivilcim-plugin)
 add_subdirectory(kivilcim-render)
+add_subdirectory(kivilcim-assistant)
 add_subdirectory(kivilcim-headless)
 if(KIVILCIM_ARAYUZ)
     add_subdirectory(kivilcim-graphics)

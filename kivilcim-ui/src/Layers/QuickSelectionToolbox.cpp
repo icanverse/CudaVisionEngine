@@ -50,5 +50,10 @@ void QuickSelectionToolbox::render(Kdata::WorkspaceStateData* state, const ImVec
     ToolboxUI::popInlineFieldStyle();
     ImGui::SetItemTooltip(tr("Seçim kenarının yumuşatma yarıçapı"));
 
+    if (state->selection.hasSelection()) {
+        ToolboxUI::barSeparator(iconSide);
+        if (ToolboxUI::toolButton("Kaldir##Selection", Icon::Deselect, iconSide, false, tr("Seçimi kaldır (Esc)"))) state->selection.clear();
+    }
+
     ToolboxUI::endBar();
 }

@@ -183,6 +183,7 @@ void WorkspaceHistory::updateFlags(Kdata::WorkspaceStateData& state) const {
     state.history.canUndo = canUndo();
     state.history.canRedo = canRedo();
     state.history.currentStepIndex = current;
+    state.history.revision = revision;
     state.history.totalSteps = static_cast<int>(steps.size());
     state.history.maxHistorySize = static_cast<int>(maxSteps);
 }

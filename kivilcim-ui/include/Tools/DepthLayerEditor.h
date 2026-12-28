@@ -4,7 +4,9 @@
 #include "Cuda/CudaBuffer.cuh"
 #include "Data/WorkspaceStateData.h"
 #include "Depth/DepthLayerDocument.h"
+#include "Depth/DepthPaint.h"
 #include "Depth/DepthShapes.h"
+#include "Roi/LiveWire.h"
 #include "imgui.h"
 
 #include <memory>
@@ -21,8 +23,8 @@ namespace Kui {
     //
     // Görüntü üstünde derinlik önizlemesi (mavi uzak → kırmızı yakın) ve eş derinlik
     // hatlarını gösterir. Otomatik modda görüntü analiz edilir ve hatlar çıkarılır;
-    // kullanıcı hat noktalarını sürükler, seviyelerini değiştirir, yeni hat veya alan
-    // çizer. Elle modda boş haritadan başlanır. "Katmanlara ekle" ile sonuç
+    // kullanıcı fırçayla yaklaştırır / uzaklaştırır, kenara yapışan bir çizgiyle
+    // alan çevirir ya da hatları tek tek düzenler. Elle modda boş haritadan başlanır. "Katmanlara ekle" ile sonuç
     // "Fiziksel Katman" adıyla katman listesine girer; tuvalde çizilmez.
     // Editörün kendi geri al / yinele geçmişi vardır (Ctrl+Z / Ctrl+Y); "Vazgeç"
     // belgeyi editör açıldığındaki haline döndürür. Hatlar birbirini kesemez:
@@ -43,7 +45,7 @@ namespace Kui {
         void close();
 
     private:
-        enum class EditorTool { SELECT, DRAW_LINE, REGION };
+        enum class EditorTool { BRUSH, REGION, DRAW_LINE, SELECT };
 
         bool open(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, LayerStack& layerStack);
         void refreshPreview();
@@ -71,6 +73,15 @@ namespace Kui {
         void handleSelectTool(bool hovered, const ImVec2& mouse);
         void handleDrawLineTool(bool hovered, const ImVec2& mouse);
         void handleRegionTool(bool hovered, const ImVec2& mouse);
+        void handleBrushTool(bool hovered, const ImVec2& mouse);
+        void drawBrushCursor(ImDrawList* drawList, const ImVec2& mouse) const;
+        void renderBrushOptions();
+        void endBrushStroke();
+        // Son çapadan verilen noktaya yol: kenara yapışma açıksa görüntü kenarını izler.
+        bool prepareEdges();
+        // Yakındaki en güçlü kenar (yoksa noktanın kendisi): basılı tutarak çizerken el titremesi kenara çekilir.
+        [[nodiscard]] Kutil::RoiPoint nearestEdge(const Kutil::RoiPoint& point) const;
+        [[nodiscard]] std::vector<Kutil::RoiPoint> routeTo(const Kutil::RoiPoint& to);
         void finishDraft();
         void cancelDraft();
 
@@ -89,7 +100,8 @@ namespace Kui {
         Kivilcim::Core::Cuda::CudaBuffer<float> previewColors;
 
         // Araç durumu
-        EditorTool tool = EditorTool::SELECT;
+        EditorTool tool = EditorTool::BRUSH;
+        Kdepth::DepthBrush brush;
         Kdepth::RegionFillMode regionFillMode = Kdepth::RegionFillMode::CONSTANT;
         float currentDepth = 0.6f;
         float gradientDepthA = 0.2f;
@@ -98,6 +110,12 @@ namespace Kui {
 
         // Çizim taslağı
         std::vector<Kutil::RoiPoint> draftPoints;
+        std::vector<std::size_t> draftAnchors;   // alan çiziminde tıklanan / bırakılan yerler (Geri tuşu birini siler)
+        bool snapToEdges = true;
+        bool draftDragging = false;              // alan basılı tutularak çiziliyor
+        ImVec2 lastDraftScreen = ImVec2(0.0f, 0.0f);
+        Kutil::LiveWire liveWire;                // ilk alan çiziminde kurulur
+        std::vector<float> edgeCosts;            // liveWire'ın haritası (düşük = güçlü kenar)
         int gradientStage = 0;                   // 1: başlangıç noktası, 2: bitiş noktası bekleniyor
         Kdepth::DepthRegion pendingRegion;
 

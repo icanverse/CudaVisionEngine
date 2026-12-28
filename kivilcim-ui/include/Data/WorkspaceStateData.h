@@ -6,6 +6,7 @@
 #include "ToolData.h"
 #include "EditorData.h"
 #include "ColorToolData.h"
+#include "AssistantData.h"
 #include "ViewportData.h"
 #include "HistoryData.h"
 #include "ResourceData.h"
@@ -38,6 +39,8 @@ namespace Kdata {
         ColorSelectInput colorSelect;   // sihirli değnek tıklaması (geçici)
         MagneticLassoData magnetic;     // manyetik kement oturumu (geçici)
         ColorToolData colorTools;       // histogram, eğri / LUT düzenleyicileri (geçici)
+
+        AssistantData assistant;        // kuş yardımcının ölçüm isteği (geçici)
 
         // 4. Sistem ve Bellek (Motorun Arka Planı)
         HistoryData history;

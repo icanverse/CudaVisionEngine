@@ -1,6 +1,7 @@
 #include "Depth/DepthLayerDocument.h"
 #include "Depth/ContourTopology.h"
 #include "Depth/HeuristicDepthEstimator.h"
+#include "OperationWrapper.cuh"
 
 #include <cuda_runtime.h>
 
@@ -22,6 +23,7 @@ namespace {
 constexpr int CHANNELS = 3;
 constexpr std::uint32_t FILE_MAGIC = 0x5450444B;   // "KDPT"
 constexpr std::uint32_t FILE_VERSION = 1;
+constexpr std::uint32_t FILE_VERSION_PAINT = 2;    // sonuna fırça düzeltmesi eklenir; boya yoksa 1 yazılır
 
 // Tüm belgelerde benzersiz revizyon: geri alınan bir durumun numarası
 // sonradan başka bir duruma verilmez.
@@ -124,6 +126,9 @@ bool DepthLayerDocument::initialize(const unsigned char* d_sourceRgb8, int sourc
         flatBase->host.assign(flatBase->map.pixelCount(), 0.0f);
         flatBase->map.upload(flatBase->host);
         replaceBase(flatBase);
+        painter.resize(workingWidth, workingHeight);
+        paint = nullptr;
+        unpainted.copyFrom(base->map);
         result.copyFrom(base->map);
         return cudaGetLastError() == cudaSuccess;
     } catch (const std::exception& error) {
@@ -163,6 +168,8 @@ bool DepthLayerDocument::analyze() {
     mode = DepthMode::AUTOMATIC;
     synthesisSettings.anchorBorders = false;   // otomatik tabanda kenarlar zaten tahminden gelir
     regions.clear();
+    setPaint(nullptr);
+    unpainted.copyFrom(base->map);
     result.copyFrom(base->map);
     // Hatlar tabanın kendi seviye eğrileridir: onlardan sentez tabanı yeniden üretir.
     // Sonuç zaten taban olduğu için ayrıca sentez yapılmaz (açılışta tam bir çözüm kazanılır).
@@ -183,6 +190,8 @@ void DepthLayerDocument::startManual(float baseDepth) {
     mode = DepthMode::MANUAL;
     contours.clear();
     regions.clear();
+    setPaint(nullptr);
+    unpainted.copyFrom(base->map);
     result.copyFrom(base->map);
     touch();
 }
@@ -202,20 +211,28 @@ void DepthLayerDocument::invert() {
         region.depthA = 1.0f - region.depthA;
         region.depthB = 1.0f - region.depthB;
     }
+    if (paint) {
+        // 1 − ((1 − w)·d + p) = (1 − w)·(1 − d) + (w − p)
+        std::vector<float> weight, offset;
+        paint->unpack(weight, offset);
+        for (std::size_t i = 0; i < offset.size(); ++i) offset[i] = weight[i] - offset[i];
+        setPaint(DepthPaint::pack(weight, offset, workingWidth, workingHeight, nullptr));
+    }
     rebuild();
 }
 
 void DepthLayerDocument::extractContours() {
     if (result.empty()) return;
     std::vector<float> current;
-    result.download(current);
+    unpainted.download(current);   // fırça ayrı durur: hatlara iki kez girmesin
     contours = ContourExtractor::extract(current, result.getWidth(), result.getHeight(), contourSettings);
     touch();
 }
 
 void DepthLayerDocument::synthesizeTimed(const std::vector<IsoContour>& constraints) {
     const auto started = std::chrono::steady_clock::now();
-    synthesizer.synthesize(base->map, base->host, constraints, regions, synthesisSettings, result);
+    synthesizer.synthesize(base->map, base->host, constraints, regions, synthesisSettings, unpainted);
+    painter.compose(unpainted, result);
     lastSynthesisMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 }
 
@@ -254,12 +271,12 @@ int DepthLayerDocument::applyContourEdit(int index, float margin) {
         // Bu ara çözüm yalnızca çakışan hatları yeniden çıkarmak içindir: hızlı mod yeterli.
         const bool wasInteractive = synthesisSettings.interactive;
         synthesisSettings.interactive = true;
-        synthesizer.synthesize(base->map, base->host, constraints, regions, synthesisSettings, result);
+        synthesizer.synthesize(base->map, base->host, constraints, regions, synthesisSettings, unpainted);
         synthesisSettings.interactive = wasInteractive;
 
         // 2. Çakışan her hattı yeni derinlikten aynı seviyede çıkar; en yakın parçayla değiştir.
         std::vector<float> current;
-        result.download(current);
+        unpainted.download(current);
 
         std::vector<char> remove(contours.size(), 0);
         for (int k : conflicts) {
@@ -302,6 +319,87 @@ int DepthLayerDocument::applyContourEdit(int index, float margin) {
     }
 }
 
+// =====================================================================
+// FIRÇA
+// =====================================================================
+
+void DepthLayerDocument::setPaint(std::shared_ptr<const DepthPaint> newPaint) {
+    paint = std::move(newPaint);
+    painter.setPaint(paint.get());
+}
+
+bool DepthLayerDocument::beginStroke(const DepthBrush& brush, const Kutil::RoiPoint& point) {
+    if (!isReady() || unpainted.empty()) return false;
+    try {
+        painter.begin(brush, unpainted, result, workingRgb.data());
+        strokePoint = point;
+        strokeTo(point);
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "[Kdepth] Firca baslatilamadi: " << error.what() << "\n";
+        setPaint(paint);
+        return false;
+    }
+}
+
+void DepthLayerDocument::strokeTo(const Kutil::RoiPoint& point) {
+    if (!painter.isActive()) return;
+    painter.stamp(strokePoint, point);
+    painter.apply(unpainted, result);
+    strokePoint = point;
+}
+
+void DepthLayerDocument::endStroke() {
+    if (!painter.isActive()) return;
+    try {
+        paint = painter.end(paint.get());
+        painter.compose(unpainted, result);
+    } catch (const std::exception& error) {
+        std::cerr << "[Kdepth] Firca duzeltmesi saklanamadi: " << error.what() << "\n";
+        setPaint(paint);
+    }
+    touch();
+}
+
+void DepthLayerDocument::clearPaint() {
+    if (!paint) return;
+    setPaint(nullptr);
+    painter.compose(unpainted, result);
+    touch();
+}
+
+float DepthLayerDocument::depthAt(const Kutil::RoiPoint& point) const {
+    if (result.empty()) return 0.0f;
+    const int x = std::clamp(static_cast<int>(point.x), 0, result.getWidth() - 1);
+    const int y = std::clamp(static_cast<int>(point.y), 0, result.getHeight() - 1);
+    float value = 0.0f;
+    cudaMemcpy(&value, result.data() + static_cast<std::size_t>(y) * result.getWidth() + x, sizeof(float), cudaMemcpyDeviceToHost);
+    return value;
+}
+
+bool DepthLayerDocument::edgeCost(std::vector<float>& outCost) const {
+    if (workingRgb.empty()) return false;
+    try {
+        Kivilcim::Core::Cuda::CudaBuffer<float> cost(static_cast<std::size_t>(workingWidth) * workingHeight);
+        OperationWrapper::edgeCostMap(workingRgb.data(), workingWidth, workingHeight, CHANNELS, cost.data(), workingWidth, workingHeight);
+        std::vector<float> host(cost.size());
+        cost.copyToHost(host.data(), host.size());
+        // Kernel 0..255 renk bekler ve üst satırdan başlar: maliyet = 1 / (1 + kazanç · eğim), eğim 255 ile
+        // çarpılır; satırlar derinlik haritasının düzenine (satır 0 alt kenar) çevrilir.
+        outCost.resize(host.size());
+        for (int y = 0; y < workingHeight; ++y) {
+            for (int x = 0; x < workingWidth; ++x) {
+                const float value = host[static_cast<std::size_t>(workingHeight - 1 - y) * workingWidth + x];
+                outCost[static_cast<std::size_t>(y) * workingWidth + x] = 1.0f / (1.0f + (1.0f / value - 1.0f) * 255.0f);
+            }
+        }
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "[Kdepth] Kenar haritasi uretilemedi: " << error.what() << "\n";
+        return false;
+    }
+}
+
 void DepthLayerDocument::touch() {
     revision = nextRevision();
 }
@@ -315,6 +413,7 @@ DepthDocumentState DepthLayerDocument::captureState() const {
     state.contours = contours;
     state.regions = regions;
     state.base = base;
+    state.paint = paint;
     return state;
 }
 
@@ -325,6 +424,7 @@ void DepthLayerDocument::restoreState(const DepthDocumentState& state) {
     contours = state.contours;
     regions = state.regions;
     if (state.base) base = state.base;
+    if (state.paint != paint) setPaint(state.paint);
 
     rebuild();
     // Aynı durum aynı numarayı taşır; geçmiş bu sayede değişiklik görmez.
@@ -335,7 +435,7 @@ bool DepthLayerDocument::save(std::ostream& stream) const {
     if (!base) return false;
 
     writeValue(stream, FILE_MAGIC);
-    writeValue(stream, FILE_VERSION);
+    writeValue(stream, paint ? FILE_VERSION_PAINT : FILE_VERSION);
     writeValue(stream, static_cast<std::int32_t>(workingWidth));
     writeValue(stream, static_cast<std::int32_t>(workingHeight));
     writeValue(stream, static_cast<std::int32_t>(mode));
@@ -369,6 +469,7 @@ bool DepthLayerDocument::save(std::ostream& stream) const {
     }
     stream.write(reinterpret_cast<const char*>(quantized.data()),
                  static_cast<std::streamsize>(quantized.size() * sizeof(std::uint16_t)));
+    if (paint && !paint->save(stream)) return false;
     return static_cast<bool>(stream);
 }
 
@@ -383,7 +484,7 @@ bool DepthLayerDocument::load(std::istream& stream) {
     float borderDepth = 0.0f;
 
     if (!readValue(stream, magic) || magic != FILE_MAGIC) return false;
-    if (!readValue(stream, version) || version != FILE_VERSION) return false;
+    if (!readValue(stream, version) || (version != FILE_VERSION && version != FILE_VERSION_PAINT)) return false;
     if (!readValue(stream, width) || !readValue(stream, height)) return false;
     if (width != workingWidth || height != workingHeight) {
         std::cerr << "[Kdepth] Kayitli derinlik boyutu gorselle uyusmuyor: "
@@ -429,6 +530,13 @@ bool DepthLayerDocument::load(std::istream& stream) {
                 static_cast<std::streamsize>(quantized.size() * sizeof(std::uint16_t)));
     if (!stream) return false;
 
+    std::shared_ptr<const DepthPaint> loadedPaint;
+    if (version == FILE_VERSION_PAINT) {
+        bool valid = false;
+        loadedPaint = DepthPaint::load(stream, width, height, valid);
+        if (!valid) return false;
+    }
+
     auto loadedBase = std::make_shared<DepthBase>();
     loadedBase->map.resize(width, height);
     loadedBase->host.resize(quantized.size());
@@ -437,6 +545,7 @@ bool DepthLayerDocument::load(std::istream& stream) {
     }
     loadedBase->map.upload(loadedBase->host);
     replaceBase(loadedBase);
+    setPaint(std::move(loadedPaint));
 
     mode = modeValue == 1 ? DepthMode::MANUAL : DepthMode::AUTOMATIC;
     contourSettings.levelCount = std::clamp(static_cast<int>(levelCount), 2, 64);

@@ -39,3 +39,6 @@ TODO.md
 Thumbs.db
 
 _gecici/
+
+# Kuş yardımcının modeli (~49 MB): python tools/kus_model_uret.py üretir, sürüm paketine girer
+resources/kus/kus.kvlcm-model

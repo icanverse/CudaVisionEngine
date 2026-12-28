@@ -14,6 +14,8 @@ klasörlerinde kalır (ikisi de `.gitignore`'da).
 | `scenes/scene_ui.kvlcm` | Başlangıç ekranı sahnesi | Projeye ait |
 | `lensfun/*.xml` | Lensfun lens veritabanı, Lensfun katkıcıları; https://github.com/lensfun/lensfun, `data/db`, commit `4305b30012fc9fff7fe167dafd140116837be698` | CC BY-SA 3.0 (`lensfun/COPYING.CC_BY-SA_3.0`). Dosyalar değiştirilmedi. Yalnızca veri alındı, Lensfun kütüphanesinin kodu kullanılmıyor. Dosyalar değiştirilirse aynı lisansla ve değiştirildiği belirtilerek dağıtılmalıdır |
 | `eklentiler/kivilcim.lens/ikonlar/` | Perspektif, bozulma, lens profili ve gürültü ikonları | Projeye ait |
+| `kus/bas.png` | Kuş yardımcının başı, `logo.png`den kesildi | Projeye ait; logonun koşulları geçerli |
+| `kus/ozellikler.kvlcm-kus` | Kuş yardımcının özellik kataloğu | Projeye ait. Modeli (depoda yok) multilingual-e5-small'dan türetilir: Liang Wang ve ark., https://huggingface.co/intfloat/multilingual-e5-small, MIT; dağıtılırken lisans metni eklenmelidir |
 | `sirca_kus/` | Sırça kuşu: imza görseli (proje sahibi Gemini ile ürettirdi), Blender modeli ve videosu (`sirca_kus_uret.py` ile prosedürel) | Projeye ait; imza görselinde Gemini koşulları geçerli |
 
 ### sirca_kus/

@@ -4,6 +4,8 @@
 
 #include "imgui.h"
 
+#include "Assistant/AssistantPanel.h"
+
 #include "Layers/QuickBaseToolbox.h"
 #include "Layers/QuickContextToolbox.h"
 #include "Layers/QuickInspectorToolbox.h"
@@ -41,4 +43,5 @@ private:
     QuickLeftToolbox quickToolbar;
     QuickBaseToolbox baseToolbox;               // sol üst: Baz Bar
     QuickContextToolbox contextToolbox;         // Baz Bar'ın sağı: aktif araca göre bar
+    Kui::AssistantPanel assistantPanel;         // tuvalin sağ altı: kuş yardımcı
 };

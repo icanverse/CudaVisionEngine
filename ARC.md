@@ -120,7 +120,8 @@ CudaVisionEngine/
 │
 ├── kivilcim-depth/             # Kdepth: Fiziksel Katman motoru (eklenti)
 │   ├── include/Depth/          # DepthMap, DepthEstimator, HeuristicDepthEstimator, ContourExtractor,
-│   │                           # ContourTopology, DepthSynthesizer, DepthLayerDocument, DepthShapes, DepthPalette
+│   │                           # ContourTopology, DepthSynthesizer, DepthLayerDocument, DepthShapes, DepthPalette,
+│   │                           # DepthPaint (fırça: sonuç = (1 − ağırlık) · hat/alan derinliği + kayma; 64×64 karolarla saklanır)
 │   └── src/Depth/
 │
 ├── kivilcim-io/
@@ -166,7 +167,7 @@ CudaVisionEngine/
 │   │   ├── PreferencesPanel.h
 │   │   ├── Layers/             # Quick*Toolbox.h, WorkspaceToolboxes.h, ToolboxIconButton.h, FontPreviews.h (font listesi önizlemesi)
 │   │   ├── Tools/              # DepthLayerEditor.h (Fiziksel Katman), LightingEditor.h, NodeGraphEditor.h (Materyal grafiği);
-│   │   │                       # tuval araçları: SelectionTool, CropTool,
+│   │   │                       # tuval araçları: CanvasKeys (Delete / Esc), SelectionTool, CropTool,
 │   │   │                       # TextTool, TextCursor (imleç / seçim, çizimsiz), MagneticLassoTool, TransformTool (tutamaklar), TransformEdit (ortak düzenleme işlemleri),
 │   │   │                       # ShapeTool (şekil çizme ve düzenleme)
 │   │   ├── Data/               # Kdata: *Data.h durum yapıları, ToolRegistry.h
@@ -203,6 +204,7 @@ CudaVisionEngine/
 | `kivilcim-graphics` | STATIC | `kivilcim-vision`, `kivilcim-io`, `OpenGL::GL`, `glfw` |
 | `kivilcim-nodegraph` | STATIC | `kivilcim-core`, `CUDA::cudart` (public); `CUDA::cuda_driver`, `CUDA::nvrtc` (private) |
 | `kivilcim-script` | STATIC | — (saf C++) |
+| `kivilcim-assistant` | STATIC | `kivilcim-core`, `kivilcim-plugin`, `kivilcim-render` |
 | `kivilcim-headless` | STATIC | `kivilcim-script`, `kivilcim-core`, `kivilcim-utility`, `kivilcim-vision`, `kivilcim-depth`, `kivilcim-lighting`, `kivilcim-io`, `CUDA::cudart` |
 | `KivilcimHeadless` | EXE (`kivilcim-headless/`) | `kivilcim-headless` (Windows: `shell32`) |
 | `CudaVisionEngine` | EXE (`kivilcim-ui/`) | core, utility, depth, lighting, nodegraph, io, script, headless, graphics, vision, `glfw`, `OpenGL::GL` + ImGui kaynakları (ImGuiColorTextEdit, imgui-node-editor dahil) |
@@ -960,6 +962,25 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
     kaydedilir; klasör döngüsü yorum satırıdır. Karşılığı olmayanlar (piksel katmanları, bazı biçim
     ayarları) "Notlar"da yazılır.
   - Çalıştır, betiği arka plan iş parçacığında `ScriptRunner::runSource` ile yürütür; çalışma klasörünü değiştirmez.
+
+### Kuş yardımcı (kivilcim-assistant)
+
+- `Kassist`, yazılan isteği programın özelliklerine çevirir. Metin üretmez, ağa çıkmaz, görüntüye dokunmaz; bulunanı
+  çağıran uygular. Dış kütüphane yok.
+- `FeatureCatalog` (`resources/kus/ozellikler.kvlcm-kus`): özelliğin adı, nasıl uygulandığı (`EYLEM`), örnek istekleri ve
+  yön / miktar sözcükleri, iki dilde. Yeni özellik buraya eklenir; örnekler değişince model yeniden üretilir.
+- `LanguageModel`: multilingual-e5-small'un int8 çalıştırıcısı ve üstündeki sınıflandırıcı. Dosyayı
+  `python tools/kus_model_uret.py <model klasörü> <çıktı>` üretir (~49 MB, depoda yok).
+- `WishParser`: cümleyi parçalara böler, özelliği modelle ve terimlerle, yönü ve miktarı kurallarla bulur. Güveni 0,6'nın
+  altında kalan ya da yönü anlaşılmayan istek `certain = false` olur: uygulanmaz, sorulur.
+- `WishPlanner`: anlaşılmış istekleri katmana eklenecek ayarlara ya da açılacak araca çevirir. Ayarın değeri
+  `Krender::AdjustmentAdvisor` ile görüntünün ölçümünden gelir; ölçümün gösterdiği kusurlar öneri düğmesi olur.
+- Deneme: `KivilcimHeadless --istek <model> <cümle|dosya>` ve `--iste <model> <görsel> <cümle> [çıktı.png]`.
+- Arayüz `Kui::AssistantPanel`: tuvalin sağ alt köşesinde neon kuş (`Theme/Neon`) ve paneli. Model ilk istekte arka planda
+  yüklenir (`resources/kus/kus.kvlcm-model`; yoksa yalnızca öneri düğmeleri çalışır). Ölçümü MainUI,
+  `AdjustmentPipeline::analyzeActiveLayer` ile yapar (seçim varsa seçili alan). Bir isteğin tüm ayarları aynı karede eklenir:
+  tek geri alma adımı. "Geri al" yalnızca son adım kuşunkiyse görünür. Söylediği cümleler `AssistantTexts`'tedir;
+  kataloğa eklenen özelliğin cümlesi de oraya yazılır.
 
 ### Düğüm grafiği / materyal (kivilcim-nodegraph)
 

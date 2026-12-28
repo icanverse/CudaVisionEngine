@@ -110,10 +110,11 @@ namespace Kdata {
         bool rightPanel = true;     // Sağ Araç Paneli (ayarlar)
         bool properties = true;     // Özellikler
         bool layers = true;         // Katmanlar
+        bool assistant = true;      // Kuş yardımcı (tuvalin sağ alt köşesi)
 
         void showAll() { *this = ToolbarVisibility{}; }
         bool allVisible() const {
-            return baseBar && contextBar && leftPanel && rightPanel && properties && layers;
+            return baseBar && contextBar && leftPanel && rightPanel && properties && layers && assistant;
         }
     };
 

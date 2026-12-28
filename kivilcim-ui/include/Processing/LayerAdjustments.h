@@ -170,33 +170,39 @@ namespace Kui {
             if (definition(adjustment) != nullptr) adjustment.params.clear();
         }
 
+        // Değerleri verilen ayarı aktif katmana ekler. Ayarın kimliği; eklenemezse -1 (ayar kayıtlı değil,
+        // katmana ayar uygulanamaz). masked: seçim varsa onunla maskelenir.
+        static int append(Kdata::WorkspaceStateData& state, const Krender::PresetAdjustment& step, bool masked = true) {
+            Kdata::LayerData& layers = state.layers;
+            if (!canAdjust(layers) || Krender::AdjustmentRegistry::find(step.id) == nullptr) return -1;
+            Kdata::LayerAdjustment adjustment;
+            adjustment.id = layers.nextAdjustmentId++;
+            adjustment.kind = step.id;
+            for (const Krender::PresetAdjustment::Value& value : step.values) {
+                if (value.text.empty()) adjustment.setValue(value.key, value.number);
+                else adjustment.setText(value.key, value.text);
+            }
+            if (masked && state.selection.hasSelection()) {
+                adjustment.maskShapes = selectionForLayer(state);
+                adjustment.maskFeather = state.tools.selectionCtx.feather;
+            }
+            const int id = adjustment.id;
+            layers.layers[layers.activeLayerIndex].adjustments.push_back(std::move(adjustment));
+            return id;
+        }
+
         // Ön ayarın ayarlarını aktif katmana ekler (her biri yeni ayar; seçim varsa onunla maskeli).
         // Kayıtlı olmayan ayarlar atlanır. Eklenen ayar sayısı.
         static int applyPreset(Kdata::WorkspaceStateData& state, const Krender::AdjustmentPreset& preset) {
-            Kdata::LayerData& layers = state.layers;
-            if (!canAdjust(layers)) return 0;
-            const bool masked = state.selection.hasSelection();
-            Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
             int added = 0;
             int lastId = -1;
             for (const Krender::PresetAdjustment& step : preset.adjustments) {
-                if (Krender::AdjustmentRegistry::find(step.id) == nullptr) continue;
-                Kdata::LayerAdjustment adjustment;
-                adjustment.id = layers.nextAdjustmentId++;
-                adjustment.kind = step.id;
-                for (const Krender::PresetAdjustment::Value& value : step.values) {
-                    if (value.text.empty()) adjustment.setValue(value.key, value.number);
-                    else adjustment.setText(value.key, value.text);
-                }
-                if (masked) {
-                    adjustment.maskShapes = selectionForLayer(state);
-                    adjustment.maskFeather = state.tools.selectionCtx.feather;
-                }
-                lastId = adjustment.id;
-                layer.adjustments.push_back(std::move(adjustment));
+                const int id = append(state, step);
+                if (id < 0) continue;
+                lastId = id;
                 ++added;
             }
-            if (lastId >= 0) select(state, layers.activeLayerIndex, lastId);
+            if (lastId >= 0) select(state, state.layers.activeLayerIndex, lastId);
             return added;
         }
 

@@ -890,6 +890,32 @@ const Krender::ImageHistogram* AdjustmentPipeline::compositeHistogram() {
     return &histogram;
 }
 
+Krender::ImageAnalysis AdjustmentPipeline::analyzeActiveLayer(const Kdata::LayerData& layers, const LayerStack& layerStack,
+                                                              const std::vector<Kutil::SelectionShape>& selection) {
+    if (!hasRendered || backgroundRgb.empty() || !layers.hasActiveLayer()) return {};
+    try {
+        maskSource = &layerStack;
+        ScratchImage image(*this);
+        float* pixels = image.buffer().data();
+        if (layers.layers[layers.activeLayerIndex].isBackground) {
+            OperationWrapper::initializeCompositeFromRgb(backgroundRgb.data(), pixels, proxyWidth, proxyHeight, CHANNELS, 1.0f);
+        } else {
+            image.buffer().zero();
+            drawLayer(layers, layerStack, layers.activeLayerIndex, pixels, pixels, {});
+        }
+        if (!selection.empty()) {
+            Kutil::SelectionMask mask;
+            mask.resize(proxyWidth, proxyHeight);
+            mask.update(selection, 0.0f, true);
+            if (mask.data() != nullptr) OperationWrapper::scaleAlphaByMaskFloat(pixels, mask.data(), proxyWidth, proxyHeight);
+        }
+        return Krender::ImageAnalysis::compute(pixels, proxyWidth, proxyHeight, 4);
+    } catch (const std::exception& error) {
+        std::cerr << "[AdjustmentPipeline] Olcum: " << error.what() << "\n";
+        return {};
+    }
+}
+
 void AdjustmentPipeline::applyAdjustments(const std::vector<Kdata::LayerAdjustment>& adjustments, const Kutil::TransformChain& chain,
                                           const unsigned char* coverage, std::uint64_t contentKey) {
     const std::uint64_t captureKey = pendingCapture(adjustments, contentKey);

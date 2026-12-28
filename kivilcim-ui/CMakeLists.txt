@@ -74,6 +74,7 @@ target_link_libraries(CudaVisionEngine PRIVATE
         kivilcim-nodegraph
         kivilcim-io
         kivilcim-script
+        kivilcim-assistant
         kivilcim-headless
         kivilcim-graphics
         kivilcim-vision

@@ -7,6 +7,7 @@
 #include "Data/ToolData.h"
 #include "Import/ImageReader.h"
 #include "Mask/SelectionMask.h"
+#include "Render/ImageAnalysis.h"
 #include "Transform/LayerResampler.h"
 
 #include <cstdint>
@@ -149,6 +150,11 @@ namespace Kui {
         }
         // Birleştirilmiş görüntünün histogramı; görüntü değiştiyse o an hesaplanır. Yoksa nullptr.
         const Krender::ImageHistogram* compositeHistogram();
+
+        // Seçili katmanın şu anki görünümünün (kendi ayarları uygulanmış, önizleme boyutunda) ölçümü. Seçim varsa
+        // yalnızca seçili alan sayılır. Ölçülemezse valid = false. render()'dan sonra çağrılır.
+        [[nodiscard]] Krender::ImageAnalysis analyzeActiveLayer(const Kdata::LayerData& layers, const LayerStack& layerStack,
+                                                                const std::vector<Kutil::SelectionShape>& selection);
 
         // Ayarlanmış arka plan (float RGB, satır 0 alt kenar) istenen boyutta. Proxy boyutundaysa
         // getAdjustedRgb(); değilse kaynak bu boyutta ekransız bir hatta yeniden işlenir (önbellekli,

@@ -59,6 +59,7 @@ set_target_properties(KivilcimHeadless PROPERTIES
 target_link_libraries(KivilcimHeadless
         PRIVATE
         kivilcim-headless
+        kivilcim-assistant
 )
 
 if(WIN32)

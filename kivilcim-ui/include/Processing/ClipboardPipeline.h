@@ -22,6 +22,9 @@ namespace Kui {
     // Fiziksel (DEPTH) katmandan alınmaz. Pano katmanlarla aynı (belge) boyuttadır.
     class ClipboardPipeline {
     public:
+        // Seçili katman kesilebilir mi (piksel katmanı, kilitsiz)?
+        static bool canRemove(const Kdata::WorkspaceStateData& state);
+
         ClipboardPipeline();
         ~ClipboardPipeline();
 
@@ -56,8 +59,6 @@ namespace Kui {
         // Seçili katmanın (seçimle maskelenmiş) piksellerini out'a alır.
         static bool capture(const Kdata::WorkspaceStateData& state, const LayerStack& layerStack,
                             AdjustmentPipeline& adjustments, const unsigned char* mask, Buffer& out);
-        // Seçili katman kesilebilir mi (piksel katmanı, kilitsiz)?
-        static bool canRemove(const Kdata::WorkspaceStateData& state);
         // Seçili katman ya da içinde olduğu gruplardan biri dönüştürülmüş mü?
         static bool isTransformed(const Kdata::WorkspaceStateData& state);
         static bool removeSelected(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const unsigned char* mask);

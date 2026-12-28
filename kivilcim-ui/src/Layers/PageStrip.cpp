@@ -119,7 +119,7 @@ void PageStrip::toggleFocusMode(Kdata::WorkspaceStateData* state) {
     if (!pages.focusMode) {
         pages.focusSavedToolbars = toolbars;
         toolbars.baseBar = toolbars.contextBar = toolbars.leftPanel = false;
-        toolbars.rightPanel = toolbars.properties = toolbars.layers = false;
+        toolbars.rightPanel = toolbars.properties = toolbars.layers = toolbars.assistant = false;
         pages.focusMode = true;
     } else {
         toolbars = pages.focusSavedToolbars;
@@ -590,6 +590,8 @@ void PageStrip::renderBar(Kdata::WorkspaceStateData* state, float width) {
             if (!shown.empty()) leftText((cut ? shown + "…" : shown).c_str(), documents.messageError ? palette.danger : palette.text);
             if (cut && !shown.empty()) ImGui::SetItemTooltip("%s", documents.message.c_str());
         }
+        else if (state->selection.hasSelection()) leftText(tr("Seçim var: işlemler yalnız seçili alanda çalışır  ·  Esc: seçimi kaldır"), palette.textMuted);
+        else if (state->layers.maskEditing) leftText(tr("Maske düzenleniyor: kırmızı yerler gizli  ·  Esc: bitir"), palette.textMuted);
         else leftText(CanvasPanel::hintFor(state->tools.activeCanvasTool), palette.textFaint);
     }
     Kui::SircaTheme::popFont();
@@ -721,7 +723,8 @@ void PageStrip::renderPopups(Kdata::WorkspaceStateData* state) {
             {"Ctrl+A / Ctrl+D", tr("Tümünü seç / seçimi kaldır")},
             {"Ctrl+C / X / V", tr("Kopyala / kes / yapıştır")},
             {"Ctrl+J / Ctrl+Shift+J", tr("Seçimi yeni katmana kopyala / kes")},
-            {"Delete", tr("Seçimi sil")},
+            {"Delete", tr("Seçili pikselleri / ayarı / katmanı sil")},
+            {"Esc", tr("Seçimi kaldır / maske düzenlemeyi bitir")},
             {"Page Up / Page Down", tr("Önceki / sonraki sayfa")},
             {tr("Fare tekerleği"), tr("Yakınlaştır")},
             {tr("Orta tuş"), tr("Tuvali kaydır")},

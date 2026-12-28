@@ -11,6 +11,7 @@
 #include "Processing/LayerStack.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "Theme/SircaTheme.h"
+#include "imgui_internal.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -31,6 +32,14 @@ constexpr float POINT_HIT_RADIUS = 7.0f;
 constexpr float SEGMENT_HIT_DISTANCE = 6.0f;
 constexpr std::size_t MAX_LOCAL_UNDO = 100;
 constexpr double LIVE_EDIT_INTERVAL = 0.05;   // saniye; sürüklerken itme hesabı aralığı (hızlı modla)
+constexpr float ROUTE_STEP = 26.0f;            // kenara yapışan çizimde bir parçanın uzunluğu (ekran pikseli)
+constexpr float EDGE_REACH = 12.0f;            // çizim noktasının çekileceği en uzak kenar (ekran pikseli)
+constexpr float FREE_STEP = 3.0f;
+constexpr float CLOSE_DISTANCE = 10.0f;
+constexpr float DRAG_THRESHOLD = 6.0f;
+constexpr float SIMPLIFY_TOLERANCE = 0.6f;     // derinlik pikseli
+constexpr float MIN_BRUSH = 3.0f;
+constexpr float MAX_BRUSH = 300.0f;
 constexpr float CONTOUR_MARGIN = 3.0f;         // hatlar arası en küçük aralık (derinlik pikseli)
 
 ImU32 depthColorU32(float depth, float alpha = 1.0f) {
@@ -128,8 +137,9 @@ void DepthLayerEditor::close() {
     previewTexture.reset();
     previewColors.reset();
     editingLayerId = -1;
-    draftPoints.clear();
-    gradientStage = 0;
+    cancelDraft();
+    liveWire.clear();
+    edgeCosts.clear();
     selectedContour = -1;
     selectedPoint = -1;
     selectedRegion = -1;
@@ -145,6 +155,7 @@ void DepthLayerEditor::close() {
 }
 
 void DepthLayerEditor::cancelAndClose(Kdata::WorkspaceStateData& state) {
+    endBrushStroke();
     // Var olan katman: editör açıldığındaki haline döner. Yeni belge zaten atılır.
     if (document != nullptr && !pendingDocument && document->getRevision() != initialState.revision) {
         document->restoreState(initialState);
@@ -162,6 +173,7 @@ void DepthLayerEditor::pushUndo() {
 
 void DepthLayerEditor::undo() {
     if (document == nullptr || undoStack.empty()) return;
+    endBrushStroke();
     redoStack.push_back(document->captureState());
     document->restoreState(undoStack.back());
     undoStack.pop_back();
@@ -170,6 +182,7 @@ void DepthLayerEditor::undo() {
 }
 
 void DepthLayerEditor::redo() {
+    endBrushStroke();
     if (document == nullptr || redoStack.empty()) return;
     undoStack.push_back(document->captureState());
     document->restoreState(redoStack.back());
@@ -187,8 +200,7 @@ void DepthLayerEditor::clampSelection() {
     }
     syncDepthFromSelection();
     draggingPoint = false;
-    draftPoints.clear();
-    gradientStage = 0;
+    cancelDraft();
 }
 
 // Geri al / yinele / ters çevir seçili şeklin derinliğini değiştirir; kaydırıcı ona uyar.
@@ -399,7 +411,9 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
     const bool hovered = ImGui::IsItemHovered();
     const ImVec2 mouse = ImGui::GetIO().MousePos;
 
+    if (tool != EditorTool::BRUSH) endBrushStroke();
     switch (tool) {
+        case EditorTool::BRUSH:     handleBrushTool(hovered, mouse); break;
         case EditorTool::SELECT:    handleSelectTool(hovered, mouse); break;
         case EditorTool::DRAW_LINE: handleDrawLineTool(hovered, mouse); break;
         case EditorTool::REGION:    handleRegionTool(hovered, mouse); break;
@@ -467,12 +481,30 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
     if (!draftPoints.empty()) {
         std::vector<ImVec2> screenPoints;
         for (const Kutil::RoiPoint& point : draftPoints) screenPoints.push_back(toScreen(point));
-        if (hovered && gradientStage == 0) screenPoints.push_back(mouse);
+        const std::size_t fixed = screenPoints.size();
+        if (hovered && gradientStage == 0) {
+            if (tool == EditorTool::REGION) {
+                for (const Kutil::RoiPoint& point : routeTo(toDepth(mouse))) screenPoints.push_back(toScreen(point));
+            } else {
+                screenPoints.push_back(mouse);
+            }
+        }
 
         const ImU32 color = tool == EditorTool::DRAW_LINE ? depthColorU32(currentDepth) : IM_COL32(255, 255, 255, 230);
+        drawList->AddPolyline(screenPoints.data(), static_cast<int>(screenPoints.size()), IM_COL32(0, 0, 0, 150),
+                              ImDrawFlags_None, 4.5f);
         drawList->AddPolyline(screenPoints.data(), static_cast<int>(screenPoints.size()), color,
                               ImDrawFlags_None, 2.0f);
-        for (const ImVec2& point : screenPoints) drawList->AddCircleFilled(point, 3.0f, color);
+        if (tool == EditorTool::DRAW_LINE) {
+            for (const ImVec2& point : screenPoints) drawList->AddCircleFilled(point, 3.0f, color);
+        } else {
+            for (const std::size_t anchor : draftAnchors) {
+                if (anchor < fixed) drawList->AddCircleFilled(screenPoints[anchor], 3.0f, color);
+            }
+            // Başlangıç: üzerine gelince alan kapanır.
+            const bool closes = !draftDragging && std::hypot(mouse.x - screenPoints[0].x, mouse.y - screenPoints[0].y) <= CLOSE_DISTANCE;
+            drawList->AddCircle(screenPoints[0], closes ? 9.0f : 6.0f, color, 0, 2.0f);
+        }
     }
 
     if (gradientStage == 2) {
@@ -481,11 +513,17 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
         drawList->AddCircleFilled(start, 4.0f, depthColorU32(gradientDepthA));
     }
 
+    const bool overImage = mouse.x >= imageMin.x && mouse.y >= imageMin.y && mouse.x <= imageMax.x && mouse.y <= imageMax.y;
+    if (tool == EditorTool::BRUSH && ((hovered && overImage) || document->isStroking())) drawBrushCursor(drawList, mouse);
+
     drawList->PopClipRect();
 
     // Durum satırı
     const char* statusText = nullptr;
     switch (tool) {
+        case EditorTool::BRUSH:
+            statusText = tr("Boya: derinlik değişir · Alt: tersi / derinlik al · [ ] ya da Ctrl+tekerlek: boyut · Ctrl+Z: geri al");
+            break;
         case EditorTool::SELECT:
             statusText = tr("Bir sınıra ya da alana tıkla, derinliğini sağdan ayarla · Noktaları sürükle · Delete: sil");
             break;
@@ -495,7 +533,7 @@ void DepthLayerEditor::renderCanvas(const AdjustmentPipeline& pipeline) {
         case EditorTool::REGION:
             statusText = gradientStage == 1 ? tr("Gradyan başlangıcını tıkla (uzak uç)")
                        : gradientStage == 2 ? tr("Gradyan bitişini tıkla (yakın uç)")
-                       : tr("Alan: köşeleri tıkla · Enter / sağ tık: kapat · Esc: vazgeç");
+                       : tr("Alan: basılı tutup nesnenin çevresinden geç, bırakınca dolar · ya da tıklayarak ilerle, başa dönünce kapanır · Esc: vazgeç");
             break;
     }
     Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
@@ -646,13 +684,165 @@ void DepthLayerEditor::handleRegionTool(bool hovered, const ImVec2& mouse) {
         return;
     }
 
+    const auto extend = [&] {
+        std::vector<Kutil::RoiPoint> route = routeTo(nearestEdge(toDepth(mouse)));
+        // Kenardan uzak kalmış bir noktaya gidip aynı yoldan dönülmüşse o diken silinir.
+        std::size_t back = 0;
+        while (snapToEdges && back + 1 < route.size() && draftPoints.size() >= 2 &&
+               std::hypot(route[back].x - draftPoints[draftPoints.size() - 2].x, route[back].y - draftPoints[draftPoints.size() - 2].y) < 1.5f) {
+            draftPoints.pop_back();
+            ++back;
+        }
+        route.erase(route.begin(), route.begin() + static_cast<std::ptrdiff_t>(back));
+        while (draftAnchors.size() > 1 && draftAnchors.back() >= draftPoints.size()) draftAnchors.pop_back();
+        draftPoints.insert(draftPoints.end(), route.begin(), route.end());
+        draftAnchors.push_back(draftPoints.size() - 1);
+        lastDraftScreen = mouse;
+    };
+    const auto near = [&](const ImVec2& point, float distance) { return std::hypot(mouse.x - point.x, mouse.y - point.y) <= distance; };
+
     if (hovered && overImage && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        draftPoints.push_back(toDepth(mouse));
+        if (draftPoints.empty()) {
+            if (snapToEdges) prepareEdges();
+            draftPoints.push_back(nearestEdge(toDepth(mouse)));
+            draftAnchors.assign(1, 0);
+            lastDraftScreen = mouse;
+        } else if (draftPoints.size() >= 3 && (near(toScreen(draftPoints.front()), CLOSE_DISTANCE) ||
+                                               ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) {
+            finishDraft();
+            return;
+        } else {
+            extend();
+        }
+    }
+    if (!draftPoints.empty() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (!draftDragging && !near(lastDraftScreen, DRAG_THRESHOLD)) draftDragging = true;
+        if (draftDragging && !near(lastDraftScreen, snapToEdges ? ROUTE_STEP : FREE_STEP)) extend();
+    }
+    if (draftDragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        draftDragging = false;
+        if (!near(lastDraftScreen, 1.0f)) extend();
+        finishDraft();
+        return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && !draftDragging && !draftAnchors.empty()) {
+        draftAnchors.pop_back();
+        draftPoints.resize(draftAnchors.empty() ? 0 : draftAnchors.back() + 1);
     }
     if ((hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
         finishDraft();
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) cancelDraft();
+}
+
+bool DepthLayerEditor::prepareEdges() {
+    if (liveWire.isReady()) return true;
+    if (!document->edgeCost(edgeCosts)) return false;
+    liveWire.setCostMap(edgeCosts, document->getWidth(), document->getHeight());
+    return true;
+}
+
+Kutil::RoiPoint DepthLayerEditor::nearestEdge(const Kutil::RoiPoint& point) const {
+    if (!snapToEdges || edgeCosts.empty()) return point;
+    const int width = document->getWidth(), height = document->getHeight();
+    const float reach = std::max(EDGE_REACH * width / std::max(imageSize.x, 1.0f), 2.0f);
+    const int radius = static_cast<int>(reach);
+    const int cx = static_cast<int>(point.x), cy = static_cast<int>(point.y);
+    Kutil::RoiPoint best = point;
+    float bestScore = 0.85f;   // belirgin kenar yoksa nokta yerinde kalır
+    for (int y = std::max(cy - radius, 0); y <= std::min(cy + radius, height - 1); ++y) {
+        for (int x = std::max(cx - radius, 0); x <= std::min(cx + radius, width - 1); ++x) {
+            const float distance = std::hypot(static_cast<float>(x - cx), static_cast<float>(y - cy));
+            if (distance > reach) continue;
+            const float score = edgeCosts[static_cast<std::size_t>(y) * width + x] + 0.25f * distance / reach;
+            if (score < bestScore) {
+                bestScore = score;
+                best = {x + 0.5f, y + 0.5f};
+            }
+        }
+    }
+    return best;
+}
+
+std::vector<Kutil::RoiPoint> DepthLayerEditor::routeTo(const Kutil::RoiPoint& to) {
+    if (!snapToEdges || draftPoints.empty()) return {to};
+    if (!prepareEdges()) return {to};
+    std::vector<Kutil::RoiPoint> path = liveWire.shortestPath(draftPoints.back(), to);
+    if (path.size() < 2) return {to};
+    path.erase(path.begin());
+    return path;
+}
+
+// Vuruş tek geri alma adımıdır; sonuç boyarken canlı görünür.
+void DepthLayerEditor::handleBrushTool(bool hovered, const ImVec2& mouse) {
+    hovered = hovered && mouse.x >= imageMin.x && mouse.y >= imageMin.y &&
+              mouse.x <= imageMin.x + imageSize.x && mouse.y <= imageMin.y + imageSize.y;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (hovered && !io.WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) brush.radius *= 0.85f;
+        if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) brush.radius *= 1.18f;
+        if (io.KeyCtrl && io.MouseWheel != 0.0f) brush.radius *= std::pow(1.12f, io.MouseWheel);
+        brush.radius = std::clamp(brush.radius, MIN_BRUSH, MAX_BRUSH);
+    }
+
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (io.KeyAlt && brush.mode == Kdepth::DepthBrushMode::SET) {
+            brush.depth = document->depthAt(toDepth(mouse));   // damlalık
+            return;
+        }
+        Kdepth::DepthBrush applied = brush;
+        if (io.KeyAlt && brush.mode == Kdepth::DepthBrushMode::RAISE) applied.mode = Kdepth::DepthBrushMode::LOWER;
+        else if (io.KeyAlt && brush.mode == Kdepth::DepthBrushMode::LOWER) applied.mode = Kdepth::DepthBrushMode::RAISE;
+        pushUndo();
+        if (document->beginStroke(applied, toDepth(mouse))) refreshPreview();
+        else undoStack.pop_back();
+        return;
+    }
+    if (!document->isStroking()) return;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        endBrushStroke();
+    } else if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
+        document->strokeTo(toDepth(mouse));
+        refreshPreview();
+    }
+}
+
+void DepthLayerEditor::endBrushStroke() {
+    if (document == nullptr || !document->isStroking()) return;
+    document->endStroke();
+    refreshPreview();
+}
+
+// Uç halkası ve imlecin altındaki derinlik: ne olduğu boyarken okunur.
+void DepthLayerEditor::drawBrushCursor(ImDrawList* drawList, const ImVec2& mouse) const {
+    const float scale = imageSize.x / static_cast<float>(document->getWidth());
+    const float radius = std::max(brush.radius * scale, 2.0f);
+    const float value = document->depthAt(toDepth(mouse));
+    drawList->AddCircle(mouse, radius + 1.0f, IM_COL32(0, 0, 0, 150), 0, 3.0f);
+    drawList->AddCircle(mouse, radius, IM_COL32(255, 255, 255, 235), 0, 1.5f);
+    if (brush.hardness > 0.05f && brush.hardness < 0.95f) {
+        drawList->AddCircle(mouse, radius * brush.hardness, IM_COL32(255, 255, 255, 90), 0, 1.0f);
+    }
+
+    Kdepth::DepthBrushMode mode = brush.mode;
+    if (ImGui::GetIO().KeyAlt && !document->isStroking()) {
+        if (mode == Kdepth::DepthBrushMode::RAISE) mode = Kdepth::DepthBrushMode::LOWER;
+        else if (mode == Kdepth::DepthBrushMode::LOWER) mode = Kdepth::DepthBrushMode::RAISE;
+    }
+    const char* name = mode == Kdepth::DepthBrushMode::RAISE ? tr("Yaklaştır##Derinlik")
+                     : mode == Kdepth::DepthBrushMode::LOWER ? tr("Uzaklaştır##Derinlik")
+                     : mode == Kdepth::DepthBrushMode::SET ? tr("Derinlik ver")
+                     : mode == Kdepth::DepthBrushMode::SMOOTH ? tr("Yumuşat##Derinlik") : tr("Düzeltmeyi sil");
+    char text[96];
+    std::snprintf(text, sizeof(text), "%.*s  %.2f", static_cast<int>(ImGui::FindRenderedTextEnd(name) - name), name, value);
+    const ImVec2 size = ImGui::CalcTextSize(text);
+    ImVec2 at(mouse.x + radius * 0.72f + 12.0f, mouse.y + radius * 0.72f + 6.0f);
+    const ImVec2 clipMin = drawList->GetClipRectMin(), clipMax = drawList->GetClipRectMax();
+    at.x = std::clamp(at.x, clipMin.x + 6.0f, std::max(clipMin.x + 6.0f, clipMax.x - size.x - 36.0f));
+    at.y = std::clamp(at.y, clipMin.y + 6.0f, std::max(clipMin.y + 6.0f, clipMax.y - size.y - 34.0f));
+    drawList->AddRectFilled(ImVec2(at.x - 6.0f, at.y - 4.0f), ImVec2(at.x + size.x + 24.0f, at.y + size.y + 4.0f), IM_COL32(15, 15, 20, 220), 6.0f);
+    drawList->AddRectFilled(ImVec2(at.x, at.y + 2.0f), ImVec2(at.x + 12.0f, at.y + size.y - 2.0f), depthColorU32(value), 3.0f);
+    drawList->AddText(ImVec2(at.x + 18.0f, at.y), IM_COL32(255, 255, 255, 240), text);
 }
 
 void DepthLayerEditor::finishDraft() {
@@ -675,7 +865,7 @@ void DepthLayerEditor::finishDraft() {
     if (tool == EditorTool::REGION) {
         if (draftPoints.size() >= 3) {
             Kdepth::DepthRegion region;
-            region.polygon = Kutil::RoiPolygon(draftPoints);
+            region.polygon = Kutil::RoiPolygon(Kutil::LiveWire::simplify(draftPoints, SIMPLIFY_TOLERANCE));
             region.fillMode = regionFillMode;
 
             if (regionFillMode == Kdepth::RegionFillMode::CONSTANT) {
@@ -693,11 +883,15 @@ void DepthLayerEditor::finishDraft() {
             }
         }
         draftPoints.clear();
+        draftAnchors.clear();
+        draftDragging = false;
     }
 }
 
 void DepthLayerEditor::cancelDraft() {
     draftPoints.clear();
+    draftAnchors.clear();
+    draftDragging = false;
     gradientStage = 0;
 }
 
@@ -795,16 +989,20 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
 
     // ------------------------------------------------ Araç
     sectionTitle(tr("Araç"));
-    const char* const TOOLS[] = {tr("Seç"), tr("Sınır çiz"), tr("Alan doldur")};
+    const char* const TOOLS[] = {tr("Fırça"), tr("Alan"), tr("Sınır"), tr("Seç")};
     int toolIndex = static_cast<int>(tool);
-    if (Kui::DialogFrame::segmented("##DepthTool", &toolIndex, TOOLS, 3)) {
+    if (Kui::DialogFrame::segmented("##DepthTool", &toolIndex, TOOLS, 4)) {
         cancelDraft();
         tool = static_cast<EditorTool>(toolIndex);
         if (tool != EditorTool::SELECT) selectedContour = selectedRegion = selectedPoint = -1;
     }
-    if (tool == EditorTool::DRAW_LINE) {
+    if (tool == EditorTool::BRUSH) {
+        renderBrushOptions();
+    } else if (tool == EditorTool::DRAW_LINE) {
         Kui::SircaWidgets::toggle(tr("Kapalı sınır"), &closeNewLines);
     } else if (tool == EditorTool::REGION) {
+        Kui::SircaWidgets::toggle(tr("Kenara yapış"), &snapToEdges);
+        ImGui::SetItemTooltip(tr("Çizgi, manyetik kement gibi nesnenin kenarını izler."));
         int fillIndex = regionFillMode == Kdepth::RegionFillMode::CONSTANT ? 0 : 1;
         if (ImGui::RadioButton(tr("Tek derinlik"), &fillIndex, 0)) regionFillMode = Kdepth::RegionFillMode::CONSTANT;
         ImGui::SameLine(0.0f, 18.0f);
@@ -817,6 +1015,7 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
                                       ? &document->contours[selectedContour] : nullptr;
     Kdepth::DepthRegion* region = contour == nullptr && selectedRegion >= 0 && selectedRegion < static_cast<int>(document->regions.size())
                                       ? &document->regions[selectedRegion] : nullptr;
+    if (tool != EditorTool::BRUSH) {
     sectionTitle(contour != nullptr ? tr("Seçili sınırın derinliği") : region != nullptr ? tr("Seçili alanın derinliği") : tr("Derinlik"));
     if (tool == EditorTool::SELECT && contour == nullptr && region == nullptr) {
         hint(tr("Görüntüde bir sınıra ya da alana tıklayın; derinliği buradan ayarlanır. Sınırlar üzerine gelince görünür."));
@@ -858,6 +1057,8 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
         }
     }
 
+    }   // fırçanın derinliği kendi seçeneklerinde
+
     if (contour != nullptr) {
         bool closed = contour->closed;
         if (Kui::SircaWidgets::toggle(tr("Kapalı sınır"), &closed)) {
@@ -892,6 +1093,11 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
     // ------------------------------------------------ Gelişmiş
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
     if (!ImGui::CollapsingHeader(tr("Gelişmiş##Depth"))) return;
+    if (document->hasPaint() && ImGui::Button(tr("Tüm fırça düzeltmelerini sil"))) {
+        pushUndo();
+        document->clearPaint();
+        refreshPreview();
+    }
     if (document->mode == Kdepth::DepthMode::AUTOMATIC) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(tr("Sınır sayısı"));
@@ -946,6 +1152,47 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
     }
 }
 
+void DepthLayerEditor::renderBrushOptions() {
+    // İki sıra tek seçimdir: seçili olmayan sıranın dizini -1 kalır.
+    using Mode = Kdepth::DepthBrushMode;
+    const char* const FIRST[] = {tr("Yaklaştır##Derinlik"), tr("Uzaklaştır##Derinlik"), tr("Derinlik ver")};
+    const char* const SECOND[] = {tr("Yumuşat##Derinlik"), tr("Düzeltmeyi sil")};
+    const int current = static_cast<int>(brush.mode);
+    int first = current < 3 ? current : -1;
+    int second = current >= 3 ? current - 3 : -1;
+    if (Kui::DialogFrame::segmented("##DepthBrushA", &first, FIRST, 3)) brush.mode = static_cast<Mode>(first);
+    if (Kui::DialogFrame::segmented("##DepthBrushB", &second, SECOND, 2)) brush.mode = static_cast<Mode>(second + 3);
+
+    switch (brush.mode) {
+        case Mode::RAISE:  hint(tr("Boyanan yer öne gelir, kendi biçimini korur. Yeniden geçmek etkiyi artırır.")); break;
+        case Mode::LOWER:  hint(tr("Boyanan yer geriye gider, kendi biçimini korur. Yeniden geçmek etkiyi artırır.")); break;
+        case Mode::SET:    hint(tr("Boyanan yer aşağıda seçilen derinliğe gider. Alt+tık görüntüden derinlik alır.")); break;
+        case Mode::SMOOTH: hint(tr("Basamakları ve lekeleri eritir.")); break;
+        case Mode::ERASE:  hint(tr("Fırçayla yapılanı siler, önceki derinlik geri gelir.")); break;
+    }
+    if (brush.mode == Mode::SET) {
+        renderDepthPicker("##BrushDepth", brush.depth, 22.0f);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        Kui::SircaWidgets::slider("##BrushDepthValue", &brush.depth, 0.0f, 1.0f, "%.2f");
+    }
+
+    const auto row = [](const char* label) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(118.0f);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+    };
+    row(tr("Boyut"));
+    Kui::SircaWidgets::slider("##BrushRadius", &brush.radius, MIN_BRUSH, MAX_BRUSH, "%.0f");
+    row(tr("Güç"));
+    ToolboxUI::percentSlider("##BrushStrength", brush.strength, ImGui::GetContentRegionAvail().x);
+    row(tr("Sertlik"));
+    ToolboxUI::percentSlider("##BrushHardness", brush.hardness, ImGui::GetContentRegionAvail().x);
+    row(tr("Kenara uy"));
+    ToolboxUI::percentSlider("##BrushSnap", brush.edgeSnap, ImGui::GetContentRegionAvail().x);
+    ImGui::SetItemTooltip(tr("Yalnız imlecin ortasındaki renge benzeyen yerleri boyar; nesnenin dışına taşmaz. 0: her yeri boyar."));
+}
+
 void DepthLayerEditor::renderFooter(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
     const bool isNew = pendingDocument != nullptr;
     ImGui::Separator();
@@ -956,6 +1203,7 @@ void DepthLayerEditor::renderFooter(Kdata::WorkspaceStateData& state, LayerStack
     ImGui::SameLine();
     if (!Kui::DialogFrame::accentButton(isNew ? tr("Katmanlara ekle") : tr("Tamam"), ImVec2(buttonWidth, 0.0f))) return;
 
+    endBrushStroke();
     if (isNew) {
         // Belge katman listesine taşınır; adı "Fiziksel Katman".
         layerStack.addDepthLayer(state.layers, std::move(pendingDocument));

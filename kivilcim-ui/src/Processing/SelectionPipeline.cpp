@@ -10,7 +10,7 @@ namespace Kui {
 namespace {
 
 constexpr float ANTS_SPEED = 14.0f;      // kaplama pikseli / saniye
-constexpr float DIM_OPACITY = 0.38f;     // seçilmeyen alanın koyulaşması
+constexpr float DIM_OPACITY = 0.0f;      // seçilmeyen alan koyulaşmaz: seçim yürüyen çizgiyle gösterilir
 
 } // namespace
 

@@ -75,6 +75,7 @@ bool MaskOperations::apply(Kdata::WorkspaceStateData& state, LayerStack& layerSt
                 adjustment->maskShapes.clear();
                 adjustment->maskFeather = 0.0f;
             }
+            state.selection.clear();   // seçim maskeye dönüştü; kalsaydı sonraki fırça onunla sınırlanırdı
             return true;
         }
 

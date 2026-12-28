@@ -18,6 +18,12 @@
 //                                               görselin ölçümlerini yazar; istek verilirse (pozlama, kontrast,
 //                                               otomatik ...) önerilen ayarları uygulayıp yeniden ölçer
 //
+//   KivilcimHeadless --istek <model> <dosya|cümle>
+//                                               kuş yardımcının cümleden anladığını yazar (dosyada satır satır)
+//
+//   KivilcimHeadless --iste <model> <görsel> <cümle> [çıktı.png]
+//                                               isteği görsele uygular (kuşun yaptığının aynısı)
+//
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
 // --gpu N: N numaralı NVIDIA kartını kullan (varsayılan: en güçlü kart).
@@ -33,7 +39,10 @@
 #include "Plugin/PluginRegistry.h"
 #include "Plugin/UiContributionRegistry.h"
 #include "Plugin/Sha256.h"
+#include "Assistant/WishParser.h"
+#include "Assistant/WishPlanner.h"
 #include "EngineFactory/EngineFactory.cuh"
+#include "Platform/Resources.h"
 #include "Render/AdjustmentAdvisor.h"
 #include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
@@ -46,6 +55,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <optional>
@@ -322,6 +332,101 @@ int measureImage(const std::vector<std::string>& arguments) {
     return 0;
 }
 
+int understandWishes(const std::string& modelPath, const std::string& textOrFile) {
+    const auto milliseconds = [](std::chrono::steady_clock::time_point start) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    };
+    std::string error;
+    Kassist::FeatureCatalog catalog;
+    Kassist::LanguageModel model;
+    const auto loadStart = std::chrono::steady_clock::now();
+    if (!catalog.load(Kcore::Resources::path("kus/ozellikler.kvlcm-kus"), error) ||
+        !model.load(std::filesystem::path(std::u8string(modelPath.begin(), modelPath.end())), error)) {
+        std::cerr << error << "\n";
+        return 2;
+    }
+    const double loading = milliseconds(loadStart);
+    const Kassist::WishParser parser(catalog, model);
+    std::vector<std::string> lines;
+    if (std::ifstream file(std::filesystem::path(std::u8string(textOrFile.begin(), textOrFile.end()))); file) {
+        for (std::string line; std::getline(file, line);) lines.push_back(line);
+    } else {
+        lines.push_back(textOrFile);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    for (const std::string& line : lines) {
+        std::cout << "> " << line << "\n";
+        for (const Kassist::Wish& wish : parser.parse(line)) {
+            std::cout << "  " << wish.feature << (wish.certain() ? " emin " : " sor ") << wish.confidence << " yon " << wish.direction << " guc " << wish.strength
+                      << " yuzde " << wish.percent << " renk " << (wish.color.empty() ? "-" : wish.color) << " aday";
+            for (const Kassist::Wish::Candidate& candidate : wish.candidates) std::cout << " " << candidate.feature;
+            std::cout << " | " << wish.text << "\n";
+        }
+    }
+    std::cout << "yukleme_ms " << loading << " istek_ms " << milliseconds(start) / static_cast<double>(std::max<std::size_t>(lines.size(), 1)) << "\n";
+    return 0;
+}
+
+// Kuşun yapacağının aynısı: cümleyi anlar, görseli ölçer, ayarları uygular.
+int applyWishes(const std::string& modelPath, const std::string& imagePath, const std::string& text, const std::string& outputPath) {
+    Krender::loadPlugins();
+    std::string error;
+    Kassist::FeatureCatalog catalog;
+    Kassist::LanguageModel model;
+    Kio::FloatImage image;
+    if (!catalog.load(Kcore::Resources::path("kus/ozellikler.kvlcm-kus"), error) ||
+        !model.load(std::filesystem::path(std::u8string(modelPath.begin(), modelPath.end())), error) ||
+        !Kio::ImageReader::read(imagePath, 3, true, image, error)) {
+        std::cerr << error << "\n";
+        return 2;
+    }
+    EngineFactory engine(image.width, image.height, 3);
+    engine.uploadFrameFloat(image.pixels.data());
+    const auto measure = [&] { return Krender::ImageAnalysis::compute(engine.getDeviceData(), image.width, image.height, 3); };
+    const Krender::ImageAnalysis analysis = measure();
+    for (const Kassist::Wish& wish : Kassist::WishPlanner::suggest(analysis)) std::cout << "kusur " << wish.feature << " " << wish.direction << "\n";
+
+    std::vector<Kassist::Wish> wishes;
+    for (Kassist::Wish& wish : Kassist::WishParser(catalog, model).parse(text)) {
+        if (wish.certain()) wishes.push_back(std::move(wish));
+        else std::cout << "sorulur: " << wish.text << "\n";
+    }
+    const Kassist::Plan plan = Kassist::WishPlanner::plan(wishes, catalog, analysis);
+    static constexpr const char* RESULTS[] = {"uygulandi", "acilir", "gerek_yok", "eklenti_yok", "yapilamaz"};
+    for (const Kassist::Plan::Outcome& outcome : plan.outcomes) {
+        std::cout << "sonuc " << outcome.wish.feature << " " << RESULTS[static_cast<int>(outcome.result)] << "\n";
+    }
+    if (!plan.openAdjustment.empty()) std::cout << "ayar_ac " << plan.openAdjustment << "\n";
+    if (!plan.tool.empty()) std::cout << "arac_ac " << plan.tool << "\n";
+    for (const Kassist::Plan::Step& step : plan.steps) {
+        const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(step.adjustment.id);
+        Krender::AdjustmentValues values = definition->neutralValues();
+        std::cout << "ayar " << step.adjustment.id;
+        for (const Krender::PresetAdjustment::Value& value : step.adjustment.values) {
+            const int index = definition->parameterIndex(value.key);
+            if (index < 0) return 2;
+            if (value.text.empty()) values[index] = value.number;
+            else values.setText(index, value.text);
+            std::cout << " " << value.key << "=" << value.number;
+        }
+        std::cout << "\n";
+        if (!Krender::AdjustmentRegistry::apply(engine, step.adjustment.id, values)) return 2;
+    }
+    const Krender::ImageAnalysis after = measure();
+    std::cout << "medyan " << analysis.median << " > " << after.median << "  doygunluk " << analysis.saturation << " > " << after.saturation
+              << "  sicaklik " << analysis.warmth << " > " << after.warmth << "\n";
+    if (outputPath.empty()) return 0;
+
+    const std::size_t count = static_cast<std::size_t>(image.width) * image.height;
+    std::vector<float> rgb(count * 3), rgba(count * 4, 1.0f);
+    engine.downloadFrameFloat(rgb.data());
+    for (std::size_t i = 0; i < count; ++i) std::copy_n(rgb.data() + i * 3, 3, rgba.data() + i * 4);
+    if (Kio::ImageExporter::exportImage(rgba, image.width, image.height, {}, Kio::ExportFormat::PNG, image.width, image.height, 95, false,
+                                        72, outputPath, error)) return 0;
+    std::cerr << error << "\n";
+    return 2;
+}
+
 int tryTransitions(const std::string& fromPath, const std::string& toPath, const std::string& folderUtf8, const std::string& only) {
     Krender::loadPlugins();
     std::string error;
@@ -483,6 +588,25 @@ int main(int argc, char** argv) {
             }
             return measureImage({arguments.begin() + static_cast<std::ptrdiff_t>(i) + 1, arguments.end()});
         }
+        else if (argument == "--istek") {
+            if (i + 2 >= arguments.size()) {
+                std::cerr << "--istek bir model dosyası ve bir cümle ya da metin dosyası bekler.\n";
+                return 2;
+            }
+            return understandWishes(arguments[i + 1], arguments[i + 2]);
+        }
+        else if (argument == "--iste") {
+            if (i + 3 >= arguments.size()) {
+                std::cerr << "--iste bir model dosyası, bir görsel ve bir cümle bekler.\n";
+                return 2;
+            }
+            const Kcore::GpuSelection selection = Kcore::GpuCheck::select(Kcore::GpuPolicy::MOST_CAPABLE, gpu);
+            if (!selection.ok()) {
+                std::cerr << Kcore::GpuCheck::message(selection, false) << "\n";
+                return 3;
+            }
+            return applyWishes(arguments[i + 1], arguments[i + 2], arguments[i + 3], i + 4 < arguments.size() ? arguments[i + 4] : "");
+        }
         else if (argument == "--gecis-dene") {
             if (i + 3 >= arguments.size()) {
                 std::cerr << "--gecis-dene iki görsel ve bir çıktı klasörü bekler.\n";
@@ -513,6 +637,8 @@ int main(int argc, char** argv) {
                      "          KivilcimHeadless --eklentiler\n"
                      "          KivilcimHeadless --eklenti-ozet <paket klasoru>\n"
                      "          KivilcimHeadless --olc <gorsel> [istek] [yon] [guc]\n"
+                     "          KivilcimHeadless --istek <model> <cumle|dosya>\n"
+                     "          KivilcimHeadless --iste <model> <gorsel> <cumle> [cikti.png]\n"
                      "          KivilcimHeadless --eklenti-kur <klasor|zip>\n"
                      "          KivilcimHeadless --eklenti-kaldir|--eklenti-kapat|--eklenti-ac <kimlik>\n"
                      "          KivilcimHeadless --katalog-uret <eklentiler klasoru> <cikti klasoru>\n"

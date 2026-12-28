@@ -1,0 +1,385 @@
+KVLCM_KUS 1
+# Kuş yardımcının tanıdığı özellikler. Örnekler modele, sözcük satırları yön ve miktar kurallarına gider.
+# Sözcük kalıbı: küçük harf; sondaki * devamı serbest. Değişince: python tools/kus_model_uret.py
+
+SOZCUK AYIR "ve" "sonra" "ayrıca" "bir de" "and" "then" "also" "ama" "but"
+SOZCUK BIRLIKTE "siyah ve beyaz" "black and white" "siyahlar ve beyazlar" "beyazlar ve siyahlar" "beyaz ve siyah" "blacks and whites"
+SOZCUK BIRAZ "biraz" "bir tık" "azıcık" "hafif*" "bir parça" "çok az" "birazcık" "slightly" "a bit" "a little" "little" "gentle" "subtle" "a touch" "bir gıdım" "birazcık" "hafifçe" "somewhat"
+SOZCUK COKCA "çok daha" "iyice" "bayağı" "epey" "oldukça" "bolca" "a lot" "much" "way" "really" "strongly" "super"
+SOZCUK YAKINMA "çok" "fazla" "aşırı" "too" "very" "really" "way" "looks" "look" "came out" "is" "are" "made" "has" "görünüyor" "duruyor" "kalmış"
+SOZCUK KESIN_YAKINMA "too" "çıkmış" "olmuş" "kaçmış" "oldu" "çıktı"
+SOZCUK ISTEK "daha" "olsun" "yap" "yapar*" "istiyorum" "ver" "make" "more" "give" "should" "want" "gibi" "like" "feel" "dursun" "please" "istiyor*"
+SOZCUK ARTIR "arttır*" "artır*" "yükselt*" "güçlendir*" "ekle" "boost*" "increase*" "raise" "more" "stronger" "needs" "turn up" "can ver*" "hayat ver*" "add" "crank up" "çoğalt*"
+SOZCUK AZALT "azalt*" "düşür*" "kıs" "kısar*" "kısalım" "sakinleştir*" "reduce*" "lower*" "decrease*" "tone down" "tone it down" "less" "weaker" "geri çek*" "kaldır*" "gider*" "indir*" "calm*" "turn down" "remove" "al"
+SOZCUK TERS "daha az" "less"
+RENK kirmizi "kırmızı*" "red" "reds" "redder"
+RENK turuncu "turuncu*" "orange*"
+RENK sari "sarı*" "yellow*"
+RENK yesil "yeşil*" "green*" "çimen*" "grass" "yaprak*" "leaves"
+RENK turkuaz "turkuaz*" "aqua" "teal" "cyan"
+RENK mavi "mavi*" "blue*" "gökyüzü*" "sky" "deniz*" "sea"
+RENK mor "mor" "moru" "morları" "mor tonlar*" "purple*" "violet"
+RENK macenta "macenta*" "pembe*" "pink*" "magenta"
+
+OZELLIK pozlama "Pozlama" "Exposure"
+  EYLEM olcum
+  ARTIR "aydınlat*" "brighten*" "lighten*" "ışık ver*" "gıdım ışık" "biraz ışık" "ışık ekle" "more light" "add some light" "up the light"
+  AZALT "karart*" "darken*" "dim it" "dim the" "ışığı kıs" "less light"
+  COK "parlak" "parlaktı" "aydınlık" "açık" "bright" "brighter" "blinding*" "göz al*"
+  AZ "karanlık*" "loş" "dark" "darker" "dim" "ışık az" "ışığı yetersiz" "ışık yetersiz" "yetersiz" "seçilmiyor" "görünmüyor" "görmüyor" "see anything" "karanlıktan"
+  TERIM "parlaklı*" "pozlama*" "exposure*" "brightness"
+  ORNEK "fotoğrafı aydınlat" "görüntü çok karanlık" "daha parlak olsun" "resmi karart"
+  ORNEK "ışığı artır" "fazla parlak" "brighten the photo" "the image is too dark"
+  ORNEK "make it darker" "increase exposure" "karanlık kalmış" "resim loş"
+  ORNEK "ışık az" "biraz daha açık olsun" "çok aydınlık" "parlaklığı yükselt"
+  ORNEK "parlaklığı düşür" "pozlamayı artır" "az pozlanmış" "aşırı pozlanmış"
+  ORNEK "daha karanlık yap" "gündüz gibi aydınlık" "underexposed" "overexposed"
+  ORNEK "lighten it up" "darken the picture" "lower the brightness" "raise the brightness"
+  ORNEK "too dim" "it is very bright"
+  ORNEK "hiçbir şey görünmüyor çok karanlık" "zor seçiliyor" "biraz ışık" "ışık ekle"
+  ORNEK "ışığı aç" "ışığı azalt" "ışığı düşür" "göz alıyor çok parlak"
+  ORNEK "bembeyaz çıkmış karart" "gece gibi olmuş" "gündüz çektim ama karanlık" "add some light"
+  ORNEK "more light" "less light" "turn down the light" "turn the brightness up"
+  ORNEK "blinding" "night shot too dark" "hard to see anything"
+SON
+
+OZELLIK kontrast "Kontrast" "Contrast"
+  EYLEM olcum
+  ARTIR "kontrast ver*" "add contrast" "ayrı dur*" "belirgin*" "drama*" "punch*" "çarpıcı"
+  AZALT "yumuşat*" "soften*"
+  COK "kontrastlı" "sert" "harsh" "strong"
+  AZ "donuk" "düz" "soluk" "flat" "dull" "yetersiz" "düşük" "cansız" "puslu*" "sisli" "foggy" "hazy" "bland"
+  TERIM "kontrast*" "contrast*"
+  ORNEK "kontrastı artır" "görüntü soluk ve düz duruyor" "açık koyu farkını belirginleştir" "kontrastı düşür"
+  ORNEK "increase contrast" "the photo looks flat" "add punch" "reduce contrast"
+  ORNEK "kontrast ekle" "kontrast fazla" "çok sert duruyor" "resim donuk"
+  ORNEK "gri gri duruyor" "daha çarpıcı olsun" "düz ve cansız" "siyahlar daha siyah beyazlar daha beyaz"
+  ORNEK "daha yumuşak kontrast" "lower the contrast" "too harsh" "looks dull"
+  ORNEK "make it more dramatic" "needs more contrast" "blacks blacker whites whiter"
+  ORNEK "siyah ve beyaz daha ayrık olsun" "puslu duruyor" "sisli gibi" "daha vurucu olsun"
+  ORNEK "kontrastı azıcık indir" "kontrastı yükselt" "hazy" "foggy looking"
+  ORNEK "make it punchier" "soften the contrast" "crank up the contrast" "bland"
+SON
+
+OZELLIK doygunluk "Doygunluk" "Saturation"
+  EYLEM olcum
+  ARTIR "canlandır*" "pop" "patla*" "saturate" "vivid" "vibrant" "renklendir*" "rich" "richer" "to life"
+  AZALT "desaturate*" "pastel" "muted" "sade"
+  COK "canlı" "renkli" "abartılı" "yoğun" "cırtlak" "intense" "göz yor*" "too much" "colorful" "colourful" "strong" "oversaturated" "bağır*" "screaming" "saturated" "dolgun" "parlak" "too much color"
+  AZ "solgun" "soluk" "ölü" "cansız" "faded" "washed" "dull" "lifeless"
+  TERIM "doygunlu*" "saturat*" "desaturat*" "oversaturated"
+  ORNEK "renkleri canlandır" "daha canlı renkler" "renkler çok cırtlak" "doygunluğu azalt"
+  ORNEK "make the colors more vivid" "colors are washed out" "reduce saturation" "too colorful"
+  ORNEK "renkleri güçlendir" "renkler soluk" "renkleri kıs" "renkler patlasın"
+  ORNEK "daha renkli" "daha sade renkler" "pastel renkler" "renkler fazla yoğun"
+  ORNEK "doygunluk ekle" "boost the colors" "vibrant colours" "muted colors"
+  ORNEK "colours are faded" "colours too strong" "oversaturated" "desaturate a little"
+  ORNEK "renklere hayat ver" "renkler cansız" "renkler çok bağırıyor" "renkleri sakinleştir"
+  ORNEK "renkleri geri çek" "zengin renkler" "renkler daha dolgun" "lifeless colors"
+  ORNEK "richer colors" "too much color" "calm the colors" "colors are screaming"
+  ORNEK "bring the colors to life" "a bit less color"
+SON
+
+OZELLIK sicaklik "Sıcaklık" "Temperature"
+  EYLEM olcum
+  ARTIR "ısıt*" "warm*"
+  AZALT "soğut*" "cool*"
+  COK "sıca*" "sarı*" "turuncu*" "yellow*" "orange*" "sarar*" "cozy"
+  AZ "soğuk*" "mavi*" "buz" "kış" "cold*" "blue*" "bluish" "winter" "serin*" "chilly" "icy" "ayaz*"
+  TERIM "beyaz denge*" "white balance"
+  ORNEK "daha sıcak tonlar" "fotoğraf çok mavi soğuk duruyor" "sarımsı görüntüyü düzelt" "soğuk bir hava ver"
+  ORNEK "beyaz dengesini düzelt" "warmer tones" "the photo is too blue" "make it cooler"
+  ORNEK "fix white balance" "ısıt" "soğut" "çok sarı"
+  ORNEK "çok turuncu duruyor" "mavimsi duruyor" "gün batımı sıcaklığı" "kış havası"
+  ORNEK "beyazlar beyaz görünmüyor" "lamba ışığı sarı yapmış" "too yellow" "too orange"
+  ORNEK "too cold" "warm the picture" "cool it down" "whites look yellow"
+  ORNEK "bluish cast" "golden hour warmth"
+  ORNEK "sarılığı gider" "sarı tonu azalt" "maviliği gider" "mavi tonu azalt"
+  ORNEK "ampul ışığından sararmış" "daha serin" "serin bir hava" "sıcak samimi bir ışık"
+  ORNEK "sabah ayazı gibi" "mum ışığı havası" "chilly mood" "cold morning feeling"
+  ORNEK "cozy" "remove the yellow tint" "remove the blue tint" "sunset warmth"
+  ORNEK "icy look"
+SON
+
+OZELLIK yesil_macenta "Yeşil / macenta tonu" "Tint"
+  EYLEM olcum
+  DUZELT
+  AZ "macenta*" "pembe*" "pink" "magenta" "pinkish"
+  COK "yeşil*" "green*"
+  TERIM "macenta*" "magenta" "yeşilimsi" "greenish" "green cast" "green tint"
+  ORNEK "yeşil renk kaymasını düzelt" "görüntü yeşilimsi" "macenta tonu azalt" "remove the green tint"
+  ORNEK "image has a magenta cast" "yeşile kaçıyor" "tenler yeşil" "yeşil çıkmış"
+  ORNEK "pembeye kaçmış" "fazla macenta" "floresan ışık yeşil yaptı" "ton dengesini düzelt"
+  ORNEK "greenish skin" "too pink" "too magenta" "fluorescent light made it green"
+  ORNEK "green cast"
+  ORNEK "tenim yeşil görünüyor" "yüzümüz yeşil" "pembeleşmiş" "morumsu pembe bir ton var"
+  ORNEK "yeşil tonu al" "people look green" "slight green tone" "pinkish cast"
+  ORNEK "faces are pink" "take out the green"
+SON
+
+OZELLIK golgeler "Gölgeler" "Shadows"
+  EYLEM olcum
+  DUZELT
+  ARTIR "aç" "açar*" "açıl*" "aydınlat*" "open*" "lift*" "brighten*"
+  AZALT "koyulaştır*" "deepen*" "koyu olsun" "darker" "karart*" "derin*" "deeper"
+  TERIM "gölge*" "shadow*"
+  ORNEK "gölgeleri aç" "karanlık bölgelerdeki ayrıntıyı göster" "koyu yerleri aydınlat" "gölgeleri koyulaştır"
+  ORNEK "lift the shadows" "show detail in dark areas" "deepen shadows" "gölgede kalanları görünür yap"
+  ORNEK "yüz gölgede kalmış" "karanlık kısımları aç" "gölgeler çok koyu" "gölge ayrıntısı"
+  ORNEK "gölgeleri biraz aydınlat" "dip karanlıklar" "brighten the dark parts" "shadows are too dark"
+  ORNEK "face is in shadow" "open the shadows" "darker shadows"
+  ORNEK "ağacın altı kapkara" "köşedeki karanlık yer görünsün" "koyu yerlerde ayrıntı yok" "saçlar simsiyah çıkmış ayrıntı görünsün"
+  ORNEK "gölgeleri derinleştir" "gölgeleri yumuşat" "no detail in the dark areas" "dark areas are black"
+  ORNEK "bring up the shadows" "make the shadows deeper" "fill in the shadows"
+SON
+
+OZELLIK isiklar "Işıklar" "Highlights"
+  EYLEM olcum
+  YON -1
+  TERIM "highlight*" "ışıklar" "ışıkları" "patlamış" "patlayan" "patladı"
+  ORNEK "patlayan yerleri kurtar" "gökyüzü bembeyaz olmuş" "parlak bölgeleri kıs" "açık bölgeleri düşür"
+  ORNEK "recover highlights" "the sky is blown out" "tone down bright areas" "gökyüzü patlamış"
+  ORNEK "bulutlar görünmüyor" "ışıklar patlamış" "beyaz kısımlarda ayrıntı yok" "parlayan yerleri azalt"
+  ORNEK "vurguları düşür" "pencere bembeyaz" "highlights are too bright" "clouds have no detail"
+  ORNEK "blown highlights" "reduce the highlights" "window is all white" "bring back the clouds"
+  ORNEK "güneş yakmış" "güneşin olduğu yer bembeyaz" "beyaz gömleğin dokusu görünmüyor" "gelinliğin ayrıntısı kaybolmuş"
+  ORNEK "ışık alan yerler yanmış" "burnt whites" "bright parts are burnt out" "white dress has no texture"
+  ORNEK "the sun burned the sky" "rescue the sky"
+SON
+
+OZELLIK netlik "Netlik" "Sharpness"
+  EYLEM olcum
+  YON 1
+  ORNEK "daha net olsun" "keskinleştir" "ayrıntıları belirginleştir" "fotoğraf bulanık çıkmış"
+  ORNEK "sharpen the image" "make it crisp" "the photo is blurry" "netleştir"
+  ORNEK "netliği artır" "daha keskin" "detayları çıkar" "biraz bulanık net yap"
+  ORNEK "net çıkmamış" "odak kaçmış" "kıl gibi net" "sharper"
+  ORNEK "more detail" "enhance details" "not sharp enough" "out of focus fix it"
+  ORNEK "crisper"
+  ORNEK "yazılar okunmuyor" "kirpikler belli olsun" "bulanık çıkmış düzelt" "yumuşak kalmış keskinleştir"
+  ORNEK "make it sharp" "crispen" "text is not readable" "eyes should be sharp"
+  ORNEK "fix the blur" "clearer"
+SON
+
+OZELLIK bulaniklik "Bulanıklık" "Blur"
+  EYLEM olcum
+  YON 1
+  TERIM "bulanıklaş*" "flulaş*" "blur"
+  ORNEK "görüntüyü bulanıklaştır" "yumuşat" "flu yap" "blur the image"
+  ORNEK "soften it" "make it out of focus" "flulaştır" "bulanık yap"
+  ORNEK "hafif bulanıklık" "netliği boz" "rüya gibi yumuşak" "buğulu yap"
+  ORNEK "bulanıklık ekle" "gaussian blur" "add blur" "slightly blurry"
+  ORNEK "dreamy soft look" "smooth it out"
+  ORNEK "bulandır" "hafifçe bulandır" "bulanık olsun" "puslu yumuşaklık ver"
+  ORNEK "biraz bulanıklık olsun" "make it blurry" "softer look" "blur it"
+  ORNEK "a soft haze over it"
+SON
+
+OZELLIK gurultu "Gürültü azaltma" "Noise reduction"
+  EYLEM olcum
+  YON 1
+  TERIM "gürültü*" "noise" "noisy" "denoise" "iso"
+  ORNEK "kumlanmayı gider" "gürültüyü azalt" "gece çekimindeki noktacıkları temizle" "karıncalanma var"
+  ORNEK "remove noise" "clean up the grainy high iso photo" "denoise" "gürültülü çıkmış"
+  ORNEK "kumlu görüntü" "grenleri temizle" "greni gider" "noktacıklar var"
+  ORNEK "iso yüksek pütürlü" "karlı görüntü" "parazit var" "noisy"
+  ORNEK "too grainy" "reduce the noise" "get rid of noise" "clean the grain"
+  ORNEK "high iso speckles"
+  ORNEK "telefonla gece çekince kumlandı" "karıncalı çıkmış" "karıncalanmış" "tanecikli olmuş temizle"
+  ORNEK "pürüzlü" "low light noise" "clean the dark noisy parts" "smooth the noise"
+  ORNEK "speckled" "dirty looking night photo"
+SON
+
+OZELLIK siyah_beyaz "Siyah beyaz" "Black and white"
+  EYLEM onayar kivilcim.onayarlar/siyah_beyaz
+  TERIM "siyah beyaz*" "b&w" "monochrom*" "monokrom*" "grayscale" "greyscale" "black and white"
+  ORNEK "siyah beyaz yap" "renkleri kaldır" "gri tonlamaya çevir" "black and white"
+  ORNEK "convert to grayscale" "remove all color" "siyah beyaza dönüştür" "renksiz yap"
+  ORNEK "gri yap" "tek renk" "renkleri tamamen çıkar" "monokrom"
+  ORNEK "monochrome" "b&w" "greyscale" "no color"
+  ORNEK "make it gray" "colorless"
+  ORNEK "sadece gri tonlar kalsın" "renkleri at" "rengini al" "siyah beyaz kare"
+  ORNEK "drain the color" "take the colour away" "only greys" "noir"
+SON
+
+OZELLIK eski_film "Eski film" "Old film"
+  EYLEM onayar kivilcim.onayarlar/eski_film
+  ORNEK "eski film havası ver" "nostaljik görünsün" "retro vintage görünüm" "vintage film look"
+  ORNEK "make it look like an old photo" "eski fotoğraf gibi" "retro yap" "nostaljik hava"
+  ORNEK "yetmişler tarzı" "analog film görünümü" "eskitilmiş" "sararmış eski kart"
+  ORNEK "retro look" "nostalgic" "70s style" "aged photo"
+  ORNEK "old school film"
+  ORNEK "polaroid gibi" "seksenler havası" "babaannemin albümünden gibi" "eski zaman"
+  ORNEK "like the eighties" "polaroid look" "from an old album" "antique look"
+  ORNEK "disposable camera"
+SON
+
+OZELLIK film_greni "Film greni" "Film grain"
+  EYLEM ayar kivilcim.film/film_greni miktar=0.3
+  ORNEK "film greni ekle" "analog gren dokusu" "add film grain" "grain texture"
+  ORNEK "gren ekle" "film dokusu ekle" "kumlu film dokusu olsun" "analog doku"
+  ORNEK "grenli olsun" "add grain" "filmic grain" "put some texture like film"
+  ORNEK "grainy effect"
+  ORNEK "film taneciği" "sinema greni" "taneli doku ekle" "cinema grain"
+  ORNEK "35mm grain" "add some grain"
+SON
+
+OZELLIK vinyet "Vinyet" "Vignette"
+  EYLEM ayar kivilcim.film/vinyet miktar=0.45
+  TERIM "vinyet*" "vignet*"
+  ORNEK "kenarları karart" "köşeleri koyulaştır" "vinyet ekle" "add a vignette"
+  ORNEK "darken the edges" "köşeler karanlık olsun" "kenarlar koyulaşsın" "ortaya odaklansın kenarlar kararsın"
+  ORNEK "çerçeve gibi karartma" "vinyet efekti" "dark corners" "darker edges"
+  ORNEK "vignette effect" "fade the corners to black"
+  ORNEK "kenarları gölgelendir" "köşelere karanlık geçiş" "ortası parlak kenarı koyu" "kenarlara gölge"
+  ORNEK "shade the edges" "darkness around the borders" "spotlight on the center"
+SON
+
+OZELLIK ufuk "Ufku düzelt" "Straighten"
+  EYLEM olcum
+  YON 1
+  TERIM "ufuk*" "ufku*" "horizon"
+  ORNEK "ufku düzelt" "fotoğraf eğik çekilmiş" "düzleştir" "yan yatmış"
+  ORNEK "straighten the horizon" "the photo is tilted" "ufuk eğri" "yamuk çekilmiş"
+  ORNEK "fotoğraf yamuk" "eğriliği düzelt" "deniz çizgisi eğik" "biraz döndürüp düzelt"
+  ORNEK "çarpık" "crooked" "level the photo" "tilted horizon"
+  ORNEK "rotate it straight" "not level" "slanted"
+  ORNEK "sağa yatık" "sola yatmış" "masa eğri" "fotoğraf eğri duruyor"
+  ORNEK "dümdüz olsun" "yan duruyor" "leaning to one side" "level it"
+  ORNEK "make it level" "it is slanted to the left" "rotate to straight"
+SON
+
+OZELLIK perspektif "Perspektif" "Perspective"
+  EYLEM ayar kivilcim.lens/perspektif
+  TERIM "perspekti*"
+  ORNEK "bina geriye yatıyor" "dikey çizgileri düzelt" "perspektifi düzelt" "fix converging lines"
+  ORNEK "the building leans back" "correct perspective" "bina devriliyor gibi" "kule arkaya yatmış"
+  ORNEK "yaklaşan çizgileri düzelt" "dikeyler paralel olsun" "aşağıdan çekilmiş bina" "vertical lines should be parallel"
+  ORNEK "building looks like falling" "keystone correction" "shot from below"
+  ORNEK "gökdelen geriye kaçıyor" "minare devriliyor" "binalar içe eğik" "apartman yatık"
+  ORNEK "skyscraper leaning back" "buildings lean inwards" "straighten the building" "vertical perspective"
+SON
+
+OZELLIK lens "Lens düzeltme" "Lens correction"
+  EYLEM ayar kivilcim.lens/lens_profili
+  TERIM "balık göz*" "fisheye" "fish eye" "lens*"
+  ORNEK "lens bozulmasını düzelt" "balık gözü etkisini gider" "lens profilini uygula" "kenarlardaki mor saçakları temizle"
+  ORNEK "fix lens distortion" "remove purple fringing" "chromatic aberration" "geniş açı bozulması"
+  ORNEK "kenarlar bükülmüş" "fıçı bozulması" "mor kenar çizgileri" "renk saçağı"
+  ORNEK "lens düzeltme" "gopro etkisi" "barrel distortion" "fisheye"
+  ORNEK "wide angle warping" "purple edges on branches" "lens correction"
+  ORNEK "geniş açı kenarları yamultmuş" "kenarlar yay gibi" "lens eğmiş" "yüzüm geniş açıda esnemiş"
+  ORNEK "edges look stretched" "curved edges from the lens" "bulging image" "colored fringes"
+SON
+
+OZELLIK otomatik "Otomatik düzelt" "Auto fix"
+  EYLEM olcum
+  YON 1
+  ORNEK "otomatik düzelt" "sen en iyisini yap" "fotoğrafı iyileştir" "auto enhance"
+  ORNEK "make it look better" "fix it automatically" "güzelleştir" "daha güzel yap"
+  ORNEK "düzelt işte" "ne lazımsa yap" "iyileştir" "profesyonel dursun"
+  ORNEK "kendin karar ver" "make it beautiful" "improve it" "do your magic"
+  ORNEK "enhance" "just fix it" "you decide" "make it look professional"
+  ORNEK "adam et şunu" "toparla" "güzelleştirir misin" "fotoğrafımı güzelleştir"
+  ORNEK "senin zevkine bıraktım" "nasıl istersen öyle düzelt" "make it nicer" "nicer photo please"
+  ORNEK "up to you" "do what you think is best" "polish it" "clean up the photo overall"
+SON
+
+OZELLIK renk_araligi "Renk aralığı" "Color range"
+  EYLEM renk
+  DUZELT
+  ARTIR "daha" "güçlendir*" "bluer" "greener" "redder" "deeper" "stronger"
+
+  ORNEK "yalnızca mavileri değiştir" "gökyüzünü daha mavi yap" "yeşilleri canlandır" "kırmızıları azalt"
+  ORNEK "make only the blues stronger" "make the greens more vivid" "change the reds" "mavileri güçlendir"
+  ORNEK "yeşiller daha yeşil" "denizi daha mavi yap" "sarıları azalt" "turuncuyu kıs"
+  ORNEK "çiçeklerin kırmızısını artır" "yaprakların rengini değiştir" "mor tonları azalt" "blues deeper"
+  ORNEK "less orange" "greener grass" "bluer sky" "reduce the yellows"
+  ORNEK "boost the reds" "tone down the green"
+  ORNEK "sadece kırmızıları artır" "yalnız yeşiller" "kırmızılar çok baskın" "sarılar fazla güçlü"
+  ORNEK "mavileri kıs" "less red" "less green" "yellows are too much"
+  ORNEK "reds are too strong" "only the greens" "more blue in the sky" "make the flowers redder"
+SON
+
+OZELLIK ton_kaydir "Renk tonu" "Hue"
+  EYLEM ayar ayar.ton_doygunluk
+  ORNEK "tüm renkleri kaydır" "renk tonunu döndür" "shift the hue" "rotate all colors"
+  ORNEK "renkleri çevir" "ton açısını değiştir" "bütün renkler başka renge dönsün" "hue değiştir"
+  ORNEK "psikedelik renkler" "change the hue" "rotate hue" "swap all the colors around"
+  ORNEK "renk çarkını çevir" "renkleri başka tona kaydır" "hue shift" "shift colors around the wheel"
+SON
+
+OZELLIK kirp "Kırp" "Crop"
+  EYLEM arac kirp
+  TERIM "kırp*" "crop*"
+  ORNEK "görseli kırp" "kenarları kes" "kare yap" "crop the image"
+  ORNEK "make it square" "cut the sides" "kes" "sağını kes"
+  ORNEK "soldan kırp" "fazlalıkları kes" "dikey hikaye boyutuna kes" "üst kısmı at"
+  ORNEK "16:9 yap" "crop" "crop to square" "cut off the left"
+  ORNEK "trim it" "crop for instagram" "remove the empty border"
+  ORNEK "altını kes" "alttan biraz al" "üstten kırp" "sol tarafı at"
+  ORNEK "kare kes" "çerçeveyi daralt" "remove the left side of the frame" "cut into a square"
+  ORNEK "tighter framing" "chop the top"
+SON
+
+OZELLIK metin "Metin" "Text"
+  EYLEM arac metin
+  ORNEK "yazı ekle" "üzerine başlık yaz" "add text" "write a title on it"
+  ORNEK "yazı yaz" "başlık ekle" "altına not yaz" "isim yaz"
+  ORNEK "metin koy" "tarih yaz" "write something" "put a caption"
+  ORNEK "add a title" "put my name on it" "type text"
+  ORNEK "isim yazalım" "köşeye tarih yaz" "doğum günü yazısı" "slogan ekle"
+  ORNEK "imzamı yaz" "write happy new year" "add my signature" "insert a heading"
+  ORNEK "put words on the photo"
+SON
+
+OZELLIK leke_sil "Leke sil" "Heal"
+  EYLEM arac iyilestir
+  TERIM "sivilce*" "leke*" "çizik*" "çiziği*" "scratch*" "blemish*" "pimple*"
+  ORNEK "lekeyi sil" "sivilceyi yok et" "tozları temizle" "remove the spot"
+  ORNEK "erase the blemish" "heal the scratch" "leke var" "çiziği sil"
+  ORNEK "çizikleri gider" "yüzdeki ben" "sensör tozu" "sivilce sil"
+  ORNEK "kırışıklığı düzelt" "remove dust" "remove the pimple" "fix scratches"
+  ORNEK "clean the stain" "get rid of blemishes"
+  ORNEK "burnumdaki siyah nokta" "yüzümdeki iz" "toz tanesini sil" "duvardaki lekeyi temizle"
+  ORNEK "yara izini kapat" "remove the mark on my face" "clean the dust" "blackhead"
+  ORNEK "cover the scar"
+SON
+
+OZELLIK lut "LUT" "LUT"
+  EYLEM ayar kivilcim.renk/lut
+  TERIM "lut" "lutu" "lutun" "cube"
+  ORNEK "lut uygula" "cube dosyası yükle" "hazır renk görünümü" "apply a lut"
+  ORNEK "load a color look" "cube aç" "lut dosyası" "lut kullan"
+  ORNEK "renk şablonu yükle" "use a lut" "open cube file" "load my lut"
+  ORNEK "apply cube"
+  ORNEK "lut ekle" "cube uzantılı dosya" "lut dosyamı yükle" "add my cube"
+  ORNEK "lut file" "import a lut"
+SON
+
+# Yapılamayan istekler ve sohbet: bunlara yakın çıkan cümle uygulanmaz.
+KAPSAM_DISI
+  ORNEK "arkadaki kişiyi sil" "arka planı değiştir" "gökyüzüne kuş ekle" "yüzümü değiştir"
+  ORNEK "bugün hava nasıl" "merhaba nasılsın" "bana bir hikaye anlat" "remove the person behind"
+  ORNEK "replace the background" "add a dog" "what is the weather" "tell me a joke"
+  ORNEK "hello how are you" "adamı sil" "insanları kaldır" "yanıma birini ekle"
+  ORNEK "kedi ekle" "arka planı kaldır" "arka planı orman yap" "gökyüzünü değiştir"
+  ORNEK "gözlerimi aç" "beni zayıf göster" "gülümset" "saçımı sarı yap"
+  ORNEK "saat kaç" "dolar kaç" "naber" "selam"
+  ORNEK "teşekkürler" "kimsin sen" "şarkı söyle" "bir şiir yaz"
+  ORNEK "haberleri oku" "remove people" "erase the car" "delete the man"
+  ORNEK "change the sky" "put a cat next to me" "make me smile" "open my eyes"
+  ORNEK "new background" "what time is it" "hi" "thanks"
+  ORNEK "who are you" "write a poem" "translate this" "play music"
+  ORNEK "exchange rate"
+  ORNEK "eski sevgilimi çıkar" "arkadaki çocuğu yok et" "turistleri kaldır" "yoldaki arabayı sil"
+  ORNEK "tabelayı kaldır" "takım elbise giydir" "şapka tak" "gözlük ekle"
+  ORNEK "beni gençleştir" "boyumu uzat" "kilo ver" "araba ferrari olsun"
+  ORNEK "arabanın rengini değiştir" "arka plan paris olsun" "kaç yaşındasın" "en sevdiğin renk"
+  ORNEK "günaydın" "ödevimi yap" "fıkra anlat" "kimi seviyorsun"
+  ORNEK "canım sıkıldı" "delete the people in the back" "remove the tourists" "take the car out"
+  ORNEK "erase the sign" "put a hat on" "change my clothes" "make her younger"
+  ORNEK "make me thinner" "make me taller" "background to a beach" "good morning"
+  ORNEK "good night" "how old are you" "do my homework" "what is your name"
+  ORNEK "who made you" "sing a song" "remove the watermark"
+SON

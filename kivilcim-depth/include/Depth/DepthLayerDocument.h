@@ -5,6 +5,7 @@
 #include "Depth/ContourExtractor.h"
 #include "Depth/DepthEstimator.h"
 #include "Depth/DepthMap.h"
+#include "Depth/DepthPaint.h"
 #include "Depth/DepthShapes.h"
 #include "Depth/DepthSynthesizer.h"
 
@@ -37,6 +38,7 @@ namespace Kdepth {
         std::vector<IsoContour> contours;
         std::vector<DepthRegion> regions;
         std::shared_ptr<const DepthBase> base;
+        std::shared_ptr<const DepthPaint> paint;     // fırça düzeltmesi; yoksa nullptr
     };
 
     // Bir "Fiziksel Katman"ın tüm verisi: kaynak görüntünün çalışma kopyası,
@@ -81,6 +83,21 @@ namespace Kdepth {
         // indeksini döndürür (eşleşmeyen hat silinirse kayabilir).
         int applyContourEdit(int index, float margin = 3.0f);
 
+        // Fırça: hat ve alanların üstünde duran ayrı düzeltmedir, onları değiştirmez. strokeTo() sonucu
+        // hemen günceller; endStroke() düzeltmeyi saklar ve revizyonu ilerletir.
+        bool beginStroke(const DepthBrush& brush, const Kutil::RoiPoint& point);
+        void strokeTo(const Kutil::RoiPoint& point);
+        void endStroke();
+        [[nodiscard]] bool isStroking() const { return painter.isActive(); }
+        [[nodiscard]] bool hasPaint() const { return paint != nullptr; }
+        void clearPaint();
+
+        // Sonucun tek noktadaki derinliği (imlecin yanında gösterilir).
+        [[nodiscard]] float depthAt(const Kutil::RoiPoint& point) const;
+
+        // Kenar maliyeti haritası (derinlik haritasıyla aynı boyut ve satır düzeni): kenara yapışan alan çizimi için.
+        bool edgeCost(std::vector<float>& outCost) const;
+
         // Sürükleme sırasında hızlı (etkileşimli) sentez; bırakınca false yapılıp tam üretilir.
         void setInteractive(bool interactive) { synthesisSettings.interactive = interactive; }
 
@@ -123,13 +140,18 @@ namespace Kdepth {
 
         Kivilcim::Core::Cuda::CudaBuffer<float> workingRgb;   // çalışma çözünürlüğünde RGB
         std::shared_ptr<const DepthBase> base;
-        DepthMap result;
+        DepthMap unpainted;                          // hat ve alanlardan çıkan derinlik
+        DepthMap result;                             // unpainted + fırça
+        DepthPainter painter;
+        std::shared_ptr<const DepthPaint> paint;
+        Kutil::RoiPoint strokePoint;
         int workingWidth = 0;
         int workingHeight = 0;
         std::uint64_t revision = 0;
         float lastSynthesisMs = 0.0f;
         float lastAnalysisMs = 0.0f;
 
+        void setPaint(std::shared_ptr<const DepthPaint> newPaint);
         void synthesizeTimed(const std::vector<IsoContour>& constraints);
     };
 

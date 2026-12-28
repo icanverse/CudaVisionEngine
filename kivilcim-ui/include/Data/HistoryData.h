@@ -7,6 +7,7 @@ namespace Kdata {
         int totalSteps = 0;             // Toplam kaydedilmiş adım sayısı
         int maxHistorySize = 50;        // RAM'i şişirmemek için maksimum limit
         
+        unsigned long long revision = 0;   // her yeni adımda, geri almada ve yinelemede artar
         bool canUndo = false;
         bool canRedo = false;
     };

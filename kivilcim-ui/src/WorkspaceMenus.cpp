@@ -139,7 +139,7 @@ void edit(Kdata::WorkspaceStateData& state) {
     ImGui::Separator();
     if (ImGui::BeginMenu(tr("Seçim"))) {
         if (ImGui::MenuItem(tr("Tümünü seç"), "Ctrl+A")) state.selection.shapes.assign(1, Kutil::makeFullShape());
-        if (ImGui::MenuItem(tr("Seçimi kaldır"), "Ctrl+D", false, selected)) state.selection.clear();
+        if (ImGui::MenuItem(tr("Seçimi kaldır"), "Esc / Ctrl+D", false, selected)) state.selection.clear();
         ImGui::Separator();
         actionItem(state, tr("Seçimi yeni katmana kopyala"), "Ctrl+J", Action::COPY_TO_LAYER);
         actionItem(state, tr("Seçimi yeni katmana taşı"), "Ctrl+Shift+J", Action::CUT_TO_LAYER);
@@ -201,6 +201,7 @@ void view(Kdata::WorkspaceStateData& state) {
         ImGui::MenuItem(tr("Sağ Araç Paneli"), nullptr, &toolbars.rightPanel);
         ImGui::MenuItem(tr("Özellikler"), nullptr, &toolbars.properties);
         ImGui::MenuItem(tr("Katmanlar"), nullptr, &toolbars.layers);
+        ImGui::MenuItem(tr("Kuş yardımcı"), nullptr, &toolbars.assistant);
         ImGui::Separator();
         if (ImGui::MenuItem(tr("Tümünü göster"), nullptr, false, !toolbars.allVisible())) toolbars.showAll();
         ImGui::EndMenu();
@@ -237,7 +238,7 @@ void layer(Kdata::WorkspaceStateData& state) {
         ImGui::EndMenu();
     }
     actionItem(state, tr("Katmanı çoğalt"), nullptr, Action::LAYER_DUPLICATE, LayerStack::canDuplicate(layers));
-    actionItem(state, tr("Katmanı sil"), nullptr, Action::LAYER_DELETE, removable);
+    actionItem(state, tr("Katmanı sil"), "Delete", Action::LAYER_DELETE, removable);
     ImGui::Separator();
     if (ImGui::BeginMenu(tr("Sırala"))) {
         actionItem(state, tr("Yukarı taşı"), nullptr, Action::LAYER_UP, LayerStack::canMove(layers, +1));
@@ -320,6 +321,9 @@ void filters(Kdata::WorkspaceStateData& state) {
 }
 
 void tools(Kdata::WorkspaceStateData& state) {
+    if (ImGui::MenuItem(tr("Kuşa sor..."))) state.assistant.openRequested = true;
+    ImGui::SetItemTooltip(tr("Ne istediğini yaz, uygulasın: \"biraz aydınlat, renkleri canlandır\"."));
+    ImGui::Separator();
     // Betik düzenleyici: çalışma alanındaki düzenlemeler betiğe çevrilir; klasöre toplu uygulanır.
     if (ImGui::MenuItem(tr("Betik düzenleyici"), nullptr, state.editors.script.open)) {
         state.editors.script.open = !state.editors.script.open;

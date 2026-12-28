@@ -21,6 +21,7 @@
 #include "Theme/SircaTheme.h"
 #include "Persistence/ProjectStore.h"
 #include "Persistence/ThumbnailCache.h"
+#include "Tools/CanvasKeys.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerMemory.h"
 #include "Io/MaterialFile.h"
@@ -1052,8 +1053,9 @@ void MainUI::processWorkspaceInput() {
         appState.tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_Delete) && appState.selection.hasSelection()) {
         appState.tools.lastFiredAction = Kdata::InstantAction::CONTENT_FILL;
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && appState.selection.hasSelection()) {
-        appState.tools.lastFiredAction = Kdata::InstantAction::ACTION_DELETE;
+    } else if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) Kui::CanvasKeys::pressDelete(appState);
+        else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) Kui::CanvasKeys::pressEscape(appState);
     }
 }
 
@@ -1254,6 +1256,12 @@ void MainUI::renderPanels() {
                                                                rendered, busy, appState.viewport.screenScale, ImGui::GetTime());
         appState.colorTools.composite = inspectorVisible ? adjustmentPipeline.compositeHistogram() : nullptr;
         appState.colorTools.input = adjustmentPipeline.getAdjustmentInput();
+        if (appState.assistant.measureRequested) {
+            appState.assistant.measureRequested = false;
+            appState.assistant.analysis = adjustmentPipeline.analyzeActiveLayer(
+                appState.layers, layerStack, appState.selection.shapes);
+            appState.assistant.measured = true;
+        }
         presentationShow.renderTransition(appState);
         {
             // Seçili materyal katmanının derleme durumu (Özellikler paneli)
