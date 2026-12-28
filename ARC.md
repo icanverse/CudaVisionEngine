@@ -556,6 +556,10 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 - `KernelProgram` eğrileri tabloya çevirip çekirdeğe `KvParams.tables` / `offsets` ile verir (tablo önbellekli).
 - `Krender::ToneCurve`, `ColorRanges` ve `CubeLut` CPU karşılıklarıdır; `ColorRanges::weights` ile `hsl.cu`
   aynı kalmalıdır.
+- `ImageAnalysis` görüntüyü 16 × 16 karolarla GPU'da ölçer: parlaklık yüzdelikleri, doygunluk, griye yakın piksellerde
+  renk kayması, düz bölgelerde gürültü, kenar keskinliği, sis, çizgilerin ortak eğimi. `AdjustmentAdvisor` istenen
+  değişikliğin (aydınlat, ısıt, gürültüyü azalt ...) miktarını bu ölçümlerden çıkarır; ölçüm güvenilmezse öneri vermez.
+  Deneme: `KivilcimHeadless --olc <görsel> [istek] [yön] [güç]`.
 - `ImageHistogram` GPU'da hesaplanır. `AdjustmentPipeline::watchAdjustment` ile izlenen ayarın girişi
   (`Kdata::AdjustmentInput`: histogram + ≤ 512 px kopya) yakalanır; eğri ve seviye arka planı, görüntüden sürükleme
   ve LUT galerisi bunu kullanır. Panel kapalıyken hesaplanmaz.
@@ -745,7 +749,7 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 
 ### Araç çubukları ve Özellikler paneli
 
-- Katmanlar › Araç Çubukları tüm çubukları listeler (`Kdata::ToolbarVisibility`):
+- Görünüm › Araç Çubukları tüm çubukları listeler (`Kdata::ToolbarVisibility`):
   Baz Bar, bağlam barı, Sol / Sağ Araç Paneli, Özellikler, Katmanlar; "Tümünü
   göster". Gizlenen çubuğun yeri tuvalin serbest alanına katılır; Özellikler
   gizliyse Katmanlar sütunun tamamını kullanır. Görünürlük oturum boyunca tutulur.
@@ -889,7 +893,7 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   seçim tüm görüntüde kalır; tuval yalnızca kırpılmış bölgeyi gösterir,
   dışa aktarma bu bölgeyi kullanacaktır. Kırpma aracı açıkken görüntünün
   tamamı ve çerçeve görünür; tutamaklar, taşıma, oran kilidi, Enter / Esc.
-  Düzen › Kırpmayı kaldır ile geri alınır.
+  Düzen › Kırpma › Kırpmayı kaldır ile geri alınır.
 
 ### Betik dili ve başsız motor (kivilcim-script, kivilcim-headless)
 
@@ -1015,7 +1019,7 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
   taşır (`graphText`, .kvlcm-materyal metni) ve dosya yolunu (`filePath`) hatırlar:
   dosya silinse de proje açılır; dosya değişince Özellikler panelinde "Dosyadan
   güncelle" görünür (yaklaşık saniyede bir karşılaştırılır).
-- Oluşturma: Araçlar › Oluştur › Materyal katmanı... (dosya seçilir) veya Materyal
+- Oluşturma: Katman › Yeni › Materyal... (dosya seçilir) veya Materyal
   grafiği penceresinde "Katman olarak uygula". İstek `NodeGraphContext` üzerinden
   gelir, `MainUI::createMaterialLayer` karşılar: aktif seçim (ve yumuşatması) maske olur;
   fiziksel katman varsa izdüşüm derinliğe sarılıdır (ilk fiziksel katman).
@@ -1046,7 +1050,7 @@ kullanır. İçerik renkleri (şeffaflık deseni, kullanıcının seçtiği renk
 
 ### Sanal Işık (kivilcim-lighting)
 
-- Araçlar › Oluştur › Sanal ışık veya ışık katmanına çift tık `Kui::LightingEditor`'ü
+- Katman › Yeni › Sanal ışık veya ışık katmanına çift tık `Kui::LightingEditor`'ü
   açar (`ExclusiveEditor::LIGHTING`). Yeni açılışta seçili (yoksa ilk) fiziksel
   katmana bağlı bir `LayerType::LIGHT` katmanı oluşturulur; fiziksel katman yoksa
   editör onu oluşturmaya yönlendirir.

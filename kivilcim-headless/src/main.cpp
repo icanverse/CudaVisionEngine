@@ -14,6 +14,10 @@
 //   KivilcimHeadless --gecis-dene <eski görsel> <yeni görsel> <çıktı klasörü> [geçiş kimliği]
 //                                               sayfa geçişlerini kare kare PNG yazar, uç kareleri denetler
 //
+//   KivilcimHeadless --olc <görsel> [istek] [yön] [güç]
+//                                               görselin ölçümlerini yazar; istek verilirse (pozlama, kontrast,
+//                                               otomatik ...) önerilen ayarları uygulayıp yeniden ölçer
+//
 // --en: önerilerin / üretilen adların dili İngilizce (komutlar her iki dilde
 // de kabul edilir).
 // --gpu N: N numaralı NVIDIA kartını kullan (varsayılan: en güçlü kart).
@@ -29,6 +33,8 @@
 #include "Plugin/PluginRegistry.h"
 #include "Plugin/UiContributionRegistry.h"
 #include "Plugin/Sha256.h"
+#include "EngineFactory/EngineFactory.cuh"
+#include "Render/AdjustmentAdvisor.h"
 #include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/TransitionRegistry.h"
@@ -40,6 +46,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -259,6 +266,62 @@ int managePlugin(const std::string& command, const std::string& value) {
 
 // Geçişleri iki görsel arasında çizer: 0, 0.1 ... 1 kareleri PNG olur. Uç kareler sayfaların kendisi olmalıdır
 // (yoksa gösterimde geçiş başlarken ya da biterken görüntü sıçrar).
+void printAnalysis(const Krender::ImageAnalysis& a) {
+    std::cout << std::fixed << std::setprecision(4)
+              << "koyu " << a.darkest << " golge " << a.shadows << " orta " << a.median << " acik " << a.highlights
+              << " parlak " << a.brightest << " kirpik_koyu " << a.clippedDark << " kirpik_parlak " << a.clippedBright
+              << " doygunluk " << a.saturation << " notr " << a.neutralShare << " sicaklik " << a.warmth << " yesil " << a.green
+              << " gurultu " << a.noise << " keskinlik " << a.sharpness << " sis " << a.haze
+              << " egim " << a.tilt << " egim_guven " << a.tiltConfidence << "\n";
+}
+
+int measureImage(const std::vector<std::string>& arguments) {
+    Krender::loadPlugins();
+    std::string error;
+    Kio::FloatImage image;
+    if (!Kio::ImageReader::read(arguments[0], 3, true, image, error)) {
+        std::cerr << "Görsel açılamadı: " << error << "\n";
+        return 2;
+    }
+    EngineFactory engine(image.width, image.height, 3);
+    engine.uploadFrameFloat(image.pixels.data());
+    static_cast<void>(Krender::ImageAnalysis::compute(engine.getDeviceData(), image.width, image.height, 3));   // ısınma
+    const auto start = std::chrono::steady_clock::now();
+    const Krender::ImageAnalysis analysis = Krender::ImageAnalysis::compute(engine.getDeviceData(), image.width, image.height, 3);
+    const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    std::cout << "sure_ms " << elapsed << "\n";
+    printAnalysis(analysis);
+    if (arguments.size() < 2) return 0;
+
+    const auto wish = Krender::AdjustmentAdvisor::parse(arguments[1]);
+    if (!wish) {
+        std::cerr << "Bilinmeyen istek: " << arguments[1] << "\n";
+        return 2;
+    }
+    const int direction = arguments.size() > 2 ? std::atoi(arguments[2].c_str()) : 1;
+    const float strength = arguments.size() > 3 ? static_cast<float>(std::atof(arguments[3].c_str())) : 1.0f;
+    const auto values = Krender::AdjustmentAdvisor::advise(analysis, *wish, direction, strength);
+    for (std::size_t i = 0; i < values.size();) {
+        const Krender::AdjustmentDefinition* definition = Krender::AdjustmentRegistry::find(values[i].adjustment);
+        if (definition == nullptr) {
+            std::cerr << "Ayar yok: " << values[i].adjustment << "\n";
+            return 2;
+        }
+        Krender::AdjustmentValues numbers = definition->neutralValues();
+        const std::string id = values[i].adjustment;
+        for (; i < values.size() && values[i].adjustment == id; ++i) {
+            const int index = definition->parameterIndex(values[i].parameter);
+            if (index < 0) return 2;
+            numbers[index] = std::clamp(values[i].value, definition->parameters[index].minimum, definition->parameters[index].maximum);
+            std::cout << "oneri " << id << " " << values[i].parameter << " " << numbers[index] << "\n";
+        }
+        if (!Krender::AdjustmentRegistry::apply(engine, id, numbers)) return 2;
+    }
+    if (values.empty()) std::cout << "oneri yok\n";
+    printAnalysis(Krender::ImageAnalysis::compute(engine.getDeviceData(), image.width, image.height, 3));
+    return 0;
+}
+
 int tryTransitions(const std::string& fromPath, const std::string& toPath, const std::string& folderUtf8, const std::string& only) {
     Krender::loadPlugins();
     std::string error;
@@ -408,6 +471,18 @@ int main(int argc, char** argv) {
             return readCatalog(i + 1 < arguments.size() ? arguments[i + 1] : "");
         }
         else if (argument == "--eklentiler") listOnly = true;
+        else if (argument == "--olc") {
+            if (i + 1 >= arguments.size()) {
+                std::cerr << "--olc bir görsel bekler.\n";
+                return 2;
+            }
+            const Kcore::GpuSelection selection = Kcore::GpuCheck::select(Kcore::GpuPolicy::MOST_CAPABLE, gpu);
+            if (!selection.ok()) {
+                std::cerr << Kcore::GpuCheck::message(selection, false) << "\n";
+                return 3;
+            }
+            return measureImage({arguments.begin() + static_cast<std::ptrdiff_t>(i) + 1, arguments.end()});
+        }
         else if (argument == "--gecis-dene") {
             if (i + 3 >= arguments.size()) {
                 std::cerr << "--gecis-dene iki görsel ve bir çıktı klasörü bekler.\n";
@@ -437,6 +512,7 @@ int main(int argc, char** argv) {
         std::cout << "Kullanim: KivilcimHeadless betik.kvlcm-betik [--en] [--gpu N]\n"
                      "          KivilcimHeadless --eklentiler\n"
                      "          KivilcimHeadless --eklenti-ozet <paket klasoru>\n"
+                     "          KivilcimHeadless --olc <gorsel> [istek] [yon] [guc]\n"
                      "          KivilcimHeadless --eklenti-kur <klasor|zip>\n"
                      "          KivilcimHeadless --eklenti-kaldir|--eklenti-kapat|--eklenti-ac <kimlik>\n"
                      "          KivilcimHeadless --katalog-uret <eklentiler klasoru> <cikti klasoru>\n"
