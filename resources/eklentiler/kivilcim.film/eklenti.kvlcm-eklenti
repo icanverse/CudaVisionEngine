@@ -7,6 +7,7 @@ MOTOR_API 1
 KADEME cekirdek
 ARKA_UC cuda
 YAYINCI "Kıvılcım"
+LISANS MPL-2.0
 IKON ikonlar/film.png
 
 AYAR film_greni "Film greni" "Film grain"

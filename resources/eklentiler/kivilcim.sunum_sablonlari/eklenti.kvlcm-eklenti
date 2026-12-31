@@ -6,6 +6,7 @@ SURUM 1.0.0
 MOTOR_API 1
 KADEME icerik
 YAYINCI "Kıvılcım"
+LISANS MPL-2.0
 
 ICERIK sunum_sablonu bos sablonlar/bos.kvlcm-sunum "Boş" "Blank"
 ICERIK sunum_sablonu koyu sablonlar/koyu.kvlcm-sunum "Koyu" "Dark"

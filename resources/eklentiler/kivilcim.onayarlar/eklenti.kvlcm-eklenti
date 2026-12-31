@@ -6,6 +6,7 @@ SURUM 1.0.0
 MOTOR_API 1
 KADEME icerik
 YAYINCI "Kıvılcım"
+LISANS MPL-2.0
 
 ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak ton" "Warm tone"
 ICERIK on_ayar soguk icerik/soguk.kvlcm-onayar "Soğuk ton" "Cool tone"
