@@ -47,10 +47,17 @@ namespace Kui {
     // NEWER: daha yeni bir Sırça yazmış; açılmaz ve üzerine yazılmaz.
     enum class DocumentState { OK, DAMAGED, NEWER };
 
+    // Projenin klasöründeki künyesi (kunye.kvlcm): liste silinse de adı bulunur.
+    struct ProjectLabel {
+        std::string name;
+        bool unlisted = false;   // kullanıcı kütüphaneden kalıcı sildi ya da eklememeyi seçti; kendiliğinden önerilmez
+    };
+
     // Çalışma alanının diske kaydı.
     //
     // Klasör: <proje klasörü>/kivilcim_<id>/
     //   sayfalar.kvlcm         sayfa listesi (yoksa proje tek sayfadır: eski kayıtlar)
+    //   kunye.kvlcm            projenin adı (ProjectLabel)
     //   proje.kvlcm            ilk sayfanın (kimlik 0) katman tanımları + ayarları (KvlcmSerializer, KVLCM_V2)
     //   katman_<id>.png        piksel katmanları (belge boyutunda RGBA)
     //   maske_<id>.png         katman ve ayar maskeleri (belge boyutunda gri; id: Kdata::PixelMask)
@@ -89,6 +96,11 @@ namespace Kui {
         // Bir katman ya da maske kurulamadıysa false (kalanı kurulmuştur).
         static bool restore(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const AdjustmentPipeline& pipeline,
                             const PageSnapshot& snapshot);
+
+        // --- Künye ---
+        // Kaydı olan projenin künyesini yazar (aynıysa dokunmaz). Kaydedilmemiş projede bir şey yapmaz.
+        static bool saveLabel(const Kdata::ProjectData& project, bool unlisted = false);
+        [[nodiscard]] static ProjectLabel loadLabel(const std::filesystem::path& projectFolder);
 
         // --- Sayfa listesi ---
         // Listeyi yazar (tek sayfalık listede de yazılır). Listede olmayan sayfa_<id> klasörleri silinir.

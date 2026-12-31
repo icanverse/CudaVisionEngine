@@ -5,6 +5,8 @@
 #include "Shaders/LiquidShader.cuh"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 
+#include <ctime>
+#include <string>
 #include <cstring>
 #include <algorithm>
 
@@ -177,6 +179,19 @@ bool header(Icon icon, const char* title, const char* subtitle, const char* clos
                       SircaTheme::u32(palette.border));
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
     return closed;
+}
+
+std::string dateText(long long seconds) {
+    const std::time_t time = static_cast<std::time_t>(seconds);
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &time) != 0) return "";
+#else
+    if (localtime_r(&time, &local) == nullptr) return "";
+#endif
+    char text[32];
+    std::strftime(text, sizeof(text), "%d.%m.%Y %H:%M", &local);
+    return text;
 }
 
 void fieldLabel(const char* text) {

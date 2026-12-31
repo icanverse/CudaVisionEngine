@@ -42,6 +42,7 @@
 #include "Dialogs/ExportDialog.h"
 #include "Dialogs/ImportDialog.h"
 #include "Dialogs/RecoveryDialog.h"
+#include "Dialogs/FoundProjectsDialog.h"
 #include "Persistence/RecoveryStore.h"
 #include "Presentation/PresentationSettingsDialog.h"
 #include "Presentation/PresentationShow.h"
@@ -229,6 +230,12 @@ private:
     double recoveryClock = 0.0;                         // son kopya, kayıt ya da açılış anı (ImGui zamanı)
     std::uint64_t recoveryRevision = 0;                 // son kopyadaki geçmiş sürümü
     bool recoveryActivity = false;                      // son kopyadan beri kullanıcı bir şey yaptı mı
+    // Diskte duran ama listede olmayan projeler (program yeniden kurulduysa liste boştur).
+    Kui::FoundProjectsDialog foundProjectsDialog;
+    bool projectSearchPending = true;   // açılışta bir kez
+    void renderFoundProjects();
+    void findUnlistedProjects();        // düğmeyle: daha önce eklenmeyenler de gösterilir
+
     void updateRecovery();              // çalışma alanı karesinin sonunda: zamanı gelince kopya
     void writeRecoveryCopy();
     void resetRecoveryClock();

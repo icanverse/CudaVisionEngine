@@ -1,5 +1,6 @@
 #include "w_LeftPanel.h"
 #include "Platform/Locale.h"
+#include "Persistence/ProjectStore.h"
 #include "Persistence/FileDialogs.h"
 #include "Dialogs/DialogFrame.h"
 
@@ -489,16 +490,26 @@ void LeftPanel::renderToolbar() {
     }
     ImGui::SetItemTooltip(showTrash ? tr("Kütüphaneye dön") : tr("Çöp kutusu (%d)"), trashCount());
 
-    if (showTrash && trashCount() > 0) {
-        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    if (!showTrash) return;
+    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    if (trashCount() > 0) {
         if (iconTextButton("EmptyTrash", Icon::Delete, tr("Çöp kutusunu boşalt"), ImVec2(190.0f, 28.0f))) {
             deleteRequested = true;
             deleteTargetId = -1;
         }
         ImGui::SameLine(0.0f, 12.0f);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 5.0f);
+    }
+    renderFindButton();
+    if (trashCount() > 0) {
         ImGui::TextColored(pal().textMuted, tr("Kalıcı silme yalnızca kütüphaneden kaldırır; diskteki dosyalara dokunulmaz."));
     }
+}
+
+void LeftPanel::renderFindButton() {
+    if (iconTextButton("FindProjects", Icon::Recently, tr("Listede olmayanları bul"), ImVec2(220.0f, 28.0f)) && onFindProjects) {
+        onFindProjects();
+    }
+    ImGui::SetItemTooltip("%s", tr("Bilgisayarda duran ama kütüphanede görünmeyen projeler"));
 }
 
 void LeftPanel::renderGrid() {
@@ -527,6 +538,10 @@ void LeftPanel::renderGrid() {
                 : tr("Kütüphane boş. Sağdaki alandan ilk projeni oluştur.");
         ImGui::Dummy(ImVec2(0.0f, 24.0f));
         ImGui::TextColored(pal().textMuted, "%s", message);
+        if (!showTrash && projectStack.empty()) {
+            ImGui::Dummy(ImVec2(0.0f, 6.0f));
+            renderFindButton();
+        }
         return;
     }
 
@@ -873,6 +888,7 @@ void LeftPanel::renderPopups() {
             Kdata::ProjectData* project = getProjectByID(renameTargetId);
             if (project != nullptr && !newName.empty()) {
                 project->name = newName;
+                Kui::ProjectStore::saveLabel(*project);
                 saveWorkspace();
             }
             ImGui::CloseCurrentPopup();
@@ -997,6 +1013,7 @@ bool LeftPanel::openMostRecent() {
 void LeftPanel::markProjectOpened(int projectId) {
     if (Kdata::ProjectData* project = getProjectByID(projectId)) {
         project->lastOpenedAt = nowSeconds();
+        Kui::ProjectStore::saveLabel(*project);   // künyesi olmayan eski kayıtlar da adını alır
         saveWorkspace();
     }
 }
@@ -1032,6 +1049,7 @@ void LeftPanel::deletePermanently(int projectId) {
         return;
     }
 
+    Kui::ProjectStore::saveLabel(*it, true);   // dosyaları diskte kalır; açılışta yeniden önerilmez
     TextureUtility::deleteTexture(it->textureID);
     pendingCards.erase(projectId);
     projectStack.erase(it);
@@ -1042,6 +1060,7 @@ void LeftPanel::deletePermanently(int projectId) {
 void LeftPanel::emptyTrash() {
     for (const auto& project : projectStack) {
         if (project.isTrashed) {
+            Kui::ProjectStore::saveLabel(project, true);
             TextureUtility::deleteTexture(project.textureID);
         }
     }
@@ -1070,9 +1089,18 @@ void LeftPanel::showInExplorer(const Kdata::ProjectData& project) const {
 // KALICILIK
 // =====================================================================
 
+int LeftPanel::reserveProjectId(const std::string& projectsFolder) {
+    Kdata::ProjectData candidate(0, "", "");
+    candidate.kvlcmDir = projectsFolder;
+    std::error_code error;
+    for (candidate.id = projectCounter; std::filesystem::exists(Kui::ProjectStore::projectFolder(candidate), error); ++candidate.id) {}
+    projectCounter = candidate.id + 1;
+    return candidate.id;
+}
+
 int LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
     if (newProject.id == 0) {
-        newProject.id = projectCounter++;
+        newProject.id = reserveProjectId(newProject.kvlcmDir);
     }
     else if (newProject.id >= projectCounter) {
         projectCounter = newProject.id + 1;
@@ -1086,6 +1114,42 @@ int LeftPanel::addProjectToStack(Kdata::ProjectData newProject) {
     projectStack.insert(projectStack.begin(), newProject);
     std::cout << "[Kivilcim UI] Proje eklendi: " << newProject.name << std::endl;
     return assignedId;
+}
+
+int LeftPanel::adoptProjects(const std::vector<Kui::FoundProject>& found) {
+    int failed = 0;
+    // Eskiden yeniye: en yeni kayıt yığının başına gelir.
+    for (auto it = found.rbegin(); it != found.rend(); ++it) {
+        Kdata::ProjectData project = it->project;
+        const bool taken = std::any_of(projectStack.begin(), projectStack.end(),
+                                       [&project](const Kdata::ProjectData& other) { return other.id == project.id; });
+        if (taken) {
+            const std::filesystem::path source = Kui::ProjectStore::projectFolder(project);
+            project.id = reserveProjectId(project.kvlcmDir);
+            std::error_code error;
+            std::filesystem::rename(source, Kui::ProjectStore::projectFolder(project), error);
+            if (error) {
+                std::cerr << "[Kivilcim UI] Proje klasoru tasinamadi: " << error.message() << std::endl;
+                ++failed;
+                continue;
+            }
+        }
+        if (project.imagePath.empty()) {
+            project.textureID = TextureUtility::createSolidColor(project.bgColor[0], project.bgColor[1], project.bgColor[2]);
+        }
+        Kui::ProjectStore::saveLabel(project);
+        pendingCards.insert(addProjectToStack(project));
+    }
+    saveWorkspace();
+
+    // Kartlar arka planda okunur; önceki okuma sürüyorsa kalanlar yeniden sıraya girer.
+    loader.stop();
+    std::vector<Kdata::ProjectData> queue;
+    for (const Kdata::ProjectData& project : projectStack) {
+        if (pendingCards.contains(project.id)) queue.push_back(project);
+    }
+    loader.start(std::move(queue));
+    return failed;
 }
 
 void LeftPanel::loadWorkspace() {

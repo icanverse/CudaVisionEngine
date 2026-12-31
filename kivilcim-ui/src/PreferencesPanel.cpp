@@ -482,7 +482,7 @@ namespace Kivilcim {
 
                     ImGui::Dummy(ImVec2(0.0f, 6.0f));
                     hintText(tr("Kütüphane ve tercih dosyaları kullanıcı klasöründe tutulur:"));
-                    const std::string dataDirectory = Kui::AppPaths::utf8(Kui::AppPaths::dataDirectory());
+                    const std::string dataDirectory = Kui::FileDialogs::locationOnDisk(Kui::AppPaths::utf8(Kui::AppPaths::dataDirectory()));
                     hintText(dataDirectory.c_str());
 
                 }

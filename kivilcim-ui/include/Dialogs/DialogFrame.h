@@ -5,6 +5,8 @@
 #include "AssetsManager/IconManager.h"
 #include "imgui.h"
 
+#include <string>
+
 namespace Kui {
 namespace DialogFrame {
 
@@ -39,6 +41,9 @@ namespace DialogFrame {
 
     // Alan etiketi (soluk, küçük).
     void fieldLabel(const char* text);
+
+    // Unix saniyesi → "29.12.2026 15:40" (yerel saat).
+    std::string dateText(long long seconds);
 
     // Hap biçimli seçim grubu; seçilen değişirse true.
     bool segmented(const char* id, int* selected, const char* const* labels, int count, float width = -1.0f);

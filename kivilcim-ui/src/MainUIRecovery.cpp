@@ -123,6 +123,32 @@ void MainUI::renderRecoveryDialog() {
     }
 }
 
+void MainUI::renderFoundProjects() {
+    // Kurtarma sorusu önce gelir: kurtarılan proje listeye kendisi eklenebilir.
+    const bool recoveryWaiting = !recoveries.empty() && !recoveryPostponed;
+    if (projectSearchPending && !recoveryWaiting && !recoveryDialog.isOpen() && startScreenSettled() &&
+        currentMode == AppMode::START_SCREEN && !appState.showPreferences &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        projectSearchPending = false;
+        std::vector<Kui::FoundProject> found = Kui::ProjectFinder::scan(leftPanel.getProjectStack());
+        std::erase_if(found, [](const Kui::FoundProject& entry) { return entry.dismissed; });
+        if (!found.empty()) foundProjectsDialog.open(std::move(found));
+    }
+
+    if (foundProjectsDialog.render(ImGui::GetMainViewport()->ID) != Kui::FoundProjectsDialog::Choice::CONFIRM) return;
+    for (const Kui::FoundProject& entry : foundProjectsDialog.chosen(false)) Kui::ProjectStore::saveLabel(entry.project, true);
+    const std::vector<Kui::FoundProject> selected = foundProjectsDialog.chosen(true);
+    if (!selected.empty() && leftPanel.adoptProjects(selected) > 0) {
+        leftPanel.showNotice(tr("Bazı projeler eklenemedi: klasörleri taşınamadı. Dosyaları yerinde duruyor."));
+    }
+}
+
+void MainUI::findUnlistedProjects() {
+    std::vector<Kui::FoundProject> found = Kui::ProjectFinder::scan(leftPanel.getProjectStack());
+    if (found.empty()) leftPanel.showNotice(tr("Listede olmayan proje bulunamadı."));
+    else foundProjectsDialog.open(std::move(found));
+}
+
 void MainUI::openRecovered(const Kui::RecoveryStore::Entry& entry) {
     Kdata::ProjectData* project = leftPanel.getProjectByID(entry.project.id);
     int projectId = entry.project.id;

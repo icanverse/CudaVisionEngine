@@ -36,6 +36,8 @@ constexpr const char* PREVIEW_FILE = "onizleme.png";
 constexpr const char* PAGES_HEADER = "KVLCM_SAYFALAR 1";
 constexpr const char* LINKS_FILE = "baglantilar.kvlcm";
 constexpr const char* LINKS_HEADER = "KVLCM_BAGLANTILAR 1";
+constexpr const char* LABEL_FILE = "kunye.kvlcm";
+constexpr const char* LABEL_HEADER = "KVLCM_KUNYE 1";
 constexpr int UNLIMITED_SIDE = 1 << 20;
 
 std::filesystem::path pixelFile(const std::filesystem::path& folder, int layerId) {
@@ -651,7 +653,42 @@ bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::Pag
             std::filesystem::remove_all(entry.path(), error);
         }
     }
+    // İlk kayıtta; sonraki ad değişikliklerini kütüphane yazar (açık belgenin adı eski kalmış olabilir).
+    if (loadLabel(root).name.empty()) saveLabel(project);
     return true;
+}
+
+ProjectLabel ProjectStore::loadLabel(const std::filesystem::path& projectFolder) {
+    ProjectLabel label;
+    std::ifstream file(projectFolder / LABEL_FILE, std::ios::binary);
+    std::string line;
+    while (std::getline(file, line)) {
+        const std::vector<std::string> words = tokens(line);
+        if (words.size() < 2) continue;
+        if (words[0] == "AD" && FileDialogs::isValidUtf8(words[1])) label.name = words[1];
+        else if (words[0] == "LISTE_DISI") label.unlisted = words[1] == "1";
+    }
+    return label;
+}
+
+bool ProjectStore::saveLabel(const Kdata::ProjectData& project, bool unlisted) {
+    if (!exists(project)) return false;
+    const std::filesystem::path root = projectFolder(project);
+    std::string name = project.name;
+    std::replace_if(name.begin(), name.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');
+    std::error_code error;
+    if (const ProjectLabel current = loadLabel(root);
+        std::filesystem::exists(root / LABEL_FILE, error) && current.name == name && current.unlisted == unlisted) {
+        return true;
+    }
+    const std::filesystem::path temporary = root / "kunye.kvlcm.yaziliyor";
+    {
+        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+        file << LABEL_HEADER << "\n" << "AD " << quote(name) << "\n" << "LISTE_DISI " << (unlisted ? 1 : 0) << "\n";
+        if (!file) return false;
+    }
+    std::filesystem::rename(temporary, root / LABEL_FILE, error);
+    return !error;
 }
 
 void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData& pages, DocumentState* state) {

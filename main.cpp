@@ -179,7 +179,7 @@ int main() {
             WINDOW_WIDTH,
             WINDOW_HEIGHT,
             IMAGE_CHANNELS,
-            "Kivilcim - Sirca UI"
+            "Sırça"
         );
 
         CursorHandle customCursor(target.getWindow());

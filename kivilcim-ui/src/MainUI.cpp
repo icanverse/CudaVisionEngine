@@ -190,6 +190,7 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
         Kui::AppPaths::libraryFile()
     );
     leftPanel.loadWorkspace();
+    leftPanel.setOnFindProjectsCallback([this]() { findUnlistedProjects(); });
     recoveries = Kui::RecoveryStore::scan();   // beklenmedik kapanistan kalan calisma
 
     // Ekrana birakilan dosyalar (ImGui GLFW backend'i drop callback'i kullanmaz)
@@ -204,6 +205,7 @@ MainUI::~MainUI() {
     leftPanel.saveWorkspace();
     closeWorkspace();
     recoveryDialog.release();
+    foundProjectsDialog.release();
     Kcore::GpuMemory::setReclaimer({});
 
     if (logoTextureId != 0) {
@@ -693,7 +695,7 @@ void MainUI::saveProjectAs() {
     }
 
     Kdata::ProjectData copy = documentProject;
-    copy.id = leftPanel.reserveProjectId();
+    copy.id = leftPanel.reserveProjectId(Kui::FileDialogs::toUtf8(folder));
     copy.name = context.name;
     copy.kvlcmDir = Kui::FileDialogs::toUtf8(folder);
     copy.isFavorite = false;
@@ -1218,6 +1220,7 @@ void MainUI::renderPanels() {
         rightPanel.render(io.DisplaySize.x, io.DisplaySize.y);
 
         renderRecoveryDialog();
+        renderFoundProjects();
         renderExitConfirm();
     } else {
         rightPanel.update();   // başlangıç ekranı gizliyken de görselden proje oluşturma tamamlanır

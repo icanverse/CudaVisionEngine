@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <shobjidl.h>
 #include <shellapi.h>
+#include <appmodel.h>
 #endif
 
 using Kcore::tr;
@@ -288,8 +289,31 @@ std::string FileDialogs::saveFile(const std::string& initialPathUtf8, const char
     return pickFile(true, initialPathUtf8, title, filterName, {extension != nullptr ? extension : ""});
 }
 
+namespace {
+
+// Mağaza paketinde Windows, %APPDATA% altına yazılanları pakete özel bir klasöre yönlendirir; Dosya Gezgini
+// paketin dışında olduğu için programın gördüğü yolu bulamaz. Paketliyken diskteki gerçek yol verilir.
+std::filesystem::path diskPath(const std::filesystem::path& path) {
+    UINT32 length = 0;
+    if (GetCurrentPackageFullName(&length, nullptr) == APPMODEL_ERROR_NO_PACKAGE) return path;
+    const HANDLE handle = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return path;
+    std::wstring text(32768, L'\0');
+    const DWORD size = GetFinalPathNameByHandleW(handle, text.data(), static_cast<DWORD>(text.size()), FILE_NAME_NORMALIZED);
+    CloseHandle(handle);
+    if (size == 0 || size >= text.size()) return path;
+    text.resize(size);
+    if (text.starts_with(L"\\\\?\\UNC\\")) return path;   // ağ sürücüsü yönlendirilmez
+    return text.starts_with(L"\\\\?\\") ? std::filesystem::path(text.substr(4)) : path;
+}
+
+} // namespace
+
+std::string FileDialogs::locationOnDisk(const std::string& pathUtf8) { return toUtf8(diskPath(fromUtf8(pathUtf8))); }
+
 void FileDialogs::revealInExplorer(const std::string& pathUtf8) {
-    const std::filesystem::path path = fromUtf8(pathUtf8);
+    const std::filesystem::path path = diskPath(fromUtf8(pathUtf8));
     std::error_code error;
     if (std::filesystem::is_regular_file(path, error)) {
         const std::wstring arguments = L"/select,\"" + path.wstring() + L"\"";
@@ -310,6 +334,7 @@ std::vector<std::string> FileDialogs::openFiles(const std::string&, const char*,
     return {};
 }
 void FileDialogs::revealInExplorer(const std::string&) {}
+std::string FileDialogs::locationOnDisk(const std::string& pathUtf8) { return pathUtf8; }
 
 #endif
 

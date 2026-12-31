@@ -36,6 +36,9 @@ namespace Kui {
         // Dosyayı Gezgin'de seçili gösterir (yoksa klasörünü açar).
         static void revealInExplorer(const std::string& pathUtf8);
 
+        // Mağaza paketinde %APPDATA% pakete özel bir klasöre yönlendirilir; kullanıcıya gösterilecek gerçek yol.
+        static std::string locationOnDisk(const std::string& pathUtf8);
+
         // UTF-8 metni yola çevirir. Geçerli UTF-8 değilse (eski sürümlerin ANSI kaydı) sistem kod
         // sayfasıyla yorumlanır.
         static std::filesystem::path fromUtf8(const std::string& utf8);

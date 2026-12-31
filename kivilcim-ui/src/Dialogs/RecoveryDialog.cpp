@@ -5,7 +5,6 @@
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/SircaTheme.h"
 
-#include <ctime>
 #include <string>
 
 using Kcore::tr;
@@ -17,19 +16,6 @@ namespace {
 constexpr float DIALOG_WIDTH = 560.0f;
 constexpr float PREVIEW_WIDTH = 170.0f;
 constexpr float PREVIEW_HEIGHT = 133.0f;
-
-std::string dateText(long long seconds) {
-    const std::time_t time = static_cast<std::time_t>(seconds);
-    std::tm local{};
-#ifdef _WIN32
-    if (localtime_s(&local, &time) != 0) return "";
-#else
-    if (localtime_r(&time, &local) == nullptr) return "";
-#endif
-    char text[32];
-    std::strftime(text, sizeof(text), "%d.%m.%Y %H:%M", &local);
-    return text;
-}
 
 } // namespace
 
@@ -83,12 +69,12 @@ RecoveryDialog::Choice RecoveryDialog::render(ImGuiID viewportId) {
     ImGui::TextUnformatted(current.project.name.c_str());
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
     DialogFrame::fieldLabel(tr("Kurtarılan hâl"));
-    std::string saved = dateText(current.savedAt);
+    std::string saved = DialogFrame::dateText(current.savedAt);
     if (pageCount > 1) saved += " · " + std::to_string(pageCount) + tr(" sayfa");
     ImGui::TextUnformatted(saved.c_str());
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
     DialogFrame::fieldLabel(tr("Projenin son kaydı"));
-    ImGui::TextUnformatted(current.projectSavedAt > 0 ? dateText(current.projectSavedAt).c_str() : tr("Henüz kaydedilmemiş"));
+    ImGui::TextUnformatted(current.projectSavedAt > 0 ? DialogFrame::dateText(current.projectSavedAt).c_str() : tr("Henüz kaydedilmemiş"));
     ImGui::PopTextWrapPos();
     ImGui::EndGroup();
 

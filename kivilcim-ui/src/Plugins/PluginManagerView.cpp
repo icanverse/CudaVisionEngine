@@ -227,7 +227,7 @@ void PluginManagerView::renderActions() {
         std::filesystem::create_directories(folder, code);
         FileDialogs::revealInExplorer(utf8(folder));
     }
-    ImGui::SetItemTooltip("%s", utf8(PluginRegistry::userFolder()).c_str());
+    ImGui::SetItemTooltip("%s", FileDialogs::locationOnDisk(utf8(PluginRegistry::userFolder())).c_str());
     next(8.0f);
     if (textButton("PluginRescan", Icon::Refresh, tr("Yeniden tara"))) {
         const int loaded = PluginRegistry::rescan();
@@ -446,7 +446,7 @@ void PluginManagerView::renderDetail(const PluginInfo& plugin) {
     if (plugin.origin != Origin::BUILTIN) {
         field(tr("Paket özeti"), plugin.digestVerified ? tr("Doğrulandı") : manifest.digest.empty() ? tr("Yok") : tr("Doğrulanmadı"));
         field(tr("İmza"), manifest.signature.empty() ? tr("İmzasız") : tr("Var (doğrulama henüz yok)"));
-        field(tr("Klasör"), utf8(plugin.folder));
+        field(tr("Klasör"), FileDialogs::locationOnDisk(utf8(plugin.folder)));
     }
 
     // Getirdikleri: etkin eklentide kayıt defterlerinden, değilse manifestten

@@ -8,6 +8,7 @@
 
 #include "Data/ProjectData.h"
 #include "Persistence/LibraryLoader.h"
+#include "Persistence/ProjectFinder.h"
 
 // Baslangic ekraninin sol tarafi: "kaldigin yerden devam et" karti,
 // proje kutuphanesi (arama, siralama, favoriler), cop kutusu ve eklentiler.
@@ -49,8 +50,15 @@ public:
 
     // Projenin son acilma zamanini simdi olarak isaretler ve kutuphaneyi kaydeder.
     void markProjectOpened(int projectId);
-    // Yeni proje için kimlik ayırır (Farklı kaydet: kayıt başarılı olunca addProjectToStack).
-    int reserveProjectId() { return projectCounter++; }
+    // Yeni proje için kimlik ayırır (Farklı kaydet: kayıt başarılı olunca addProjectToStack). Kayıt klasörü numaradan geldiği için (kivilcim_N) diskte klasörü bulunan numaralar atlanır:
+    // liste silinmiş olsa bile (yeniden kurulum) yeni proje eskisinin üstüne yazmaz.
+    int reserveProjectId(const std::string& projectsFolder);
+
+    // Diskte bulunan projeleri listeye ekler; numarası listede başka projedeyse klasör boş bir numaraya taşınır.
+    // Eklenemeyenlerin sayısını döndürür.
+    int adoptProjects(const std::vector<Kui::FoundProject>& found);
+    // "Listede olmayanları bul" düğmesi.
+    void setOnFindProjectsCallback(std::function<void()> callback) { onFindProjects = std::move(callback); }
 
     // Bir sonraki adsiz proje icin onerilen ad ("İsimsiz proje 7").
     std::string getNextUntitledName() const;
@@ -91,6 +99,7 @@ private:
 
     std::function<void(int)> onProjectOpenRequested;
     std::function<void()> onQuickOpenRequested;
+    std::function<void()> onFindProjects;
     std::function<void(const std::string&)> onTemplateChosen;
 
     // Kütüphane süzgeci: tüm çalışmalar, yalnızca görseller, yalnızca sunumlar.
@@ -131,6 +140,7 @@ private:
     void renderLibraryNotice();
     bool renderSectionTabs();   // "Kütüphane | Eklentiler"; sekme değişirse true
     void renderGrid();
+    void renderFindButton();
     void renderFilter(float rowCenter);
     void renderTemplates();   // "Hazır şablonlar" alt başlığı ve kartları
     void renderTile(Kdata::ProjectData& project, float tileWidth, float tileHeight);
