@@ -1,14 +1,20 @@
 #include "Processing/MaskOperations.h"
 
+#include "Data/LayerTree.h"
 #include "Mask/SelectionMask.h"
 #include "OperationWrapper.cuh"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
 #include "Processing/SelectionPipeline.h"
 #include "Processing/TransformPipeline.h"
+#include "Shape/GradientRasterizer.h"
 
+#include <algorithm>
 #include <exception>
 #include <iostream>
+#include <vector>
+
+#include <cuda_runtime.h>
 
 namespace Kui {
 
@@ -94,6 +100,7 @@ bool MaskOperations::apply(Kdata::WorkspaceStateData& state, LayerStack& layerSt
         case Kdata::MaskRequest::APPLY: {
             if (adjustment != nullptr || layer.type != Kdata::LayerType::PIXEL || layer.isBackground || !mask->exists()) return false;
             const auto source = layerStack.maskBuffer(mask->id);
+            if (source) layerStack.bakeLiquify(layer);
             LayerStack::PixelBuffer* target = source ? layerStack.beginPixelWrite(layer.id) : nullptr;
             if (target == nullptr) return false;
             OperationWrapper::scaleAlphaByMask(target->data(), source->data(), width, height, false);
@@ -137,6 +144,40 @@ void MaskOperations::bakeRasterShapes(Kdata::LayerData& layers, LayerStack& laye
     }
 }
 
+bool MaskOperations::applyGradient(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection) {
+    Kdata::LayerData& layers = state.layers;
+    if (!editing(layers) || layers.layers[layers.activeLayerIndex].isLocked) return false;
+    const int width = layerStack.getWidth(), height = layerStack.getHeight();
+    const Kdata::GradientToolContext& context = state.tools.gradientCtx;
+    const Kutil::TransformChain chain = Kdata::LayerTree::transformChain(layers, layers.activeLayerIndex, static_cast<float>(width) / std::max(height, 1));
+    std::vector<unsigned char> values;
+    Kutil::GradientRasterizer::mask(context.maskKind, chain.unmap(state.gradientEdit.maskStart), chain.unmap(state.gradientEdit.maskEnd),
+                                    context.maskReversed, width, height, values);
+
+    TransformPipeline mapper;
+    LayerStack::PixelBuffer mapped;
+    const unsigned char* selected = selection.hasSelection()
+        ? mapper.maskForLayer(selection.maskData(), layers, layers.activeLayerIndex, layerStack, mapped) : nullptr;
+    LayerStack::PixelBuffer* target = layerStack.beginMaskWrite(layers.activeMask()->id);
+    if (target == nullptr) return false;
+    if (context.maskMultiply || selected != nullptr) {
+        std::vector<unsigned char> old(values.size()), chosen;
+        target->copyToHost(old.data(), old.size());
+        if (selected != nullptr) {
+            chosen.resize(values.size());
+            if (cudaMemcpy(chosen.data(), selected, chosen.size(), cudaMemcpyDeviceToHost) != cudaSuccess) return false;
+        }
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            int value = values[i];
+            if (context.maskMultiply) value = (value * old[i] + 127) / 255;
+            if (selected != nullptr) value = (value * chosen[i] + old[i] * (255 - chosen[i]) + 127) / 255;
+            values[i] = static_cast<unsigned char>(value);
+        }
+    }
+    target->copyFromHost(values.data(), values.size());
+    return true;
+}
+
 bool MaskOperations::update(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection,
                             int projectWidth) {
     Kdata::LayerData& layers = state.layers;
@@ -151,6 +192,14 @@ bool MaskOperations::update(Kdata::WorkspaceStateData& state, LayerStack& layerS
             std::cerr << "[Maske] Islem basarisiz: " << error.what() << "\n";
         }
         if (changed) layerStack.pruneMasks(layers);
+    }
+    if (state.gradientEdit.maskRequested) {
+        state.gradientEdit.maskRequested = false;
+        try {
+            changed = applyGradient(state, layerStack, selection) || changed;
+        } catch (const std::exception& error) {
+            std::cerr << "[Maske] Degrade yazilamadi: " << error.what() << "\n";
+        }
     }
     try {
         bakeRasterShapes(layers, layerStack, projectWidth);

@@ -574,6 +574,19 @@ void colorRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustme
     ImGui::PopStyleVar();
 }
 
+// Derinlikli ayarın odağı: kaydırıcı ve "görüntüde odak noktasına tıkla" düğmesi.
+void focusRow(Kdata::WorkspaceStateData& state, Kdata::LayerAdjustment& adjustment, const Krender::ParameterDefinition& parameter) {
+    numberSlider(adjustment, parameter, parameter.displayName().c_str());
+    Kdata::ColorToolData& tools = state.colorTools;
+    const bool picking = tools.pickKey == parameter.key && tools.pickAdjustmentId == adjustment.id;
+    const char* label = picking ? tr("Görüntüde odak noktasına tıkla") : tr("Odağı görüntüden seç");
+    if (ImGui::Button((std::string(label) + "###FocusPick").c_str(), ImVec2(-1.0f, 0.0f))) {
+        tools.pickKey = picking ? "" : parameter.key;
+        tools.pickAdjustmentId = adjustment.id;
+    }
+    ImGui::SetItemTooltip("%s", tr("Net kalacak yere tıkla; Esc vazgeçer."));
+}
+
 // ------------------------------------------------------------------ lens profili
 constexpr const char* LENS_KEY = "mercek";      // seçili lens (LensLibrary::Lens::id); parametre değil, yalnızca saklanır
 constexpr std::size_t MAX_LENS_ROWS = 200;
@@ -783,7 +796,10 @@ void AdjustmentEditors::parameters(Kdata::WorkspaceStateData& state, Kdata::Laye
     for (const Krender::ParameterDefinition& parameter : parameters) {
         if (parameter.group >= 0 && parameter.group != editor.tab) continue;
         switch (parameter.type) {
-            case Krender::ParameterType::NUMBER: numberSlider(adjustment, parameter, parameter.displayName().c_str()); break;
+            case Krender::ParameterType::NUMBER:
+                if (definition.usesDepth() && parameter.key == "odak") focusRow(state, adjustment, parameter);
+                else numberSlider(adjustment, parameter, parameter.displayName().c_str());
+                break;
             case Krender::ParameterType::COLOR:  colorRow(state, adjustment, parameter); break;
             case Krender::ParameterType::LUT:    lutRow(state, adjustment, parameter); break;
             case Krender::ParameterType::CURVE:

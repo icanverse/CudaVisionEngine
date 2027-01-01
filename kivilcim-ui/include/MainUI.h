@@ -40,6 +40,8 @@
 #include "Tools/NodeGraphEditor.h"
 #include "Dialogs/SaveAsDialog.h"
 #include "Dialogs/ExportDialog.h"
+#include "Dialogs/FocusStackDialog.h"
+#include "Dialogs/PrintDialog.h"
 #include "Dialogs/ImportDialog.h"
 #include "Dialogs/RecoveryDialog.h"
 #include "Dialogs/FoundProjectsDialog.h"
@@ -198,6 +200,8 @@ private:
     Kui::SaveAsDialog saveAsDialog;
     Kui::ExportDialog exportDialog;
     Kui::ImportDialog importDialog;
+    Kui::FocusStackDialog focusStackDialog;
+    Kui::PrintDialog printDialog;
     Kui::PresentationSettingsDialog presentationSettingsDialog;
     Kui::PresentationShow presentationShow;   // tam ekran gösterim ve sunum sesleri
     Kui::DepthLayerEditor depthLayerEditor;

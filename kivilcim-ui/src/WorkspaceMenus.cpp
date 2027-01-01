@@ -7,6 +7,8 @@
 #include "Plugin/ContentRegistry.h"
 #include "Plugins/PluginUi.h"
 #include "PreferencesPanel.h"
+#include "Dialogs/FocusStackDialog.h"
+#include "Presentation/PageMotionPlayer.h"
 #include "Presentation/PresentationFeature.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
@@ -39,6 +41,7 @@ const std::vector<FilterGroup>& filterGroups() {
         {"Renk", {Ids::COLOR_BALANCE, Ids::HUE_SATURATION, Ids::HUE_CURVES, Ids::COLOR_RANGES,
                   "kivilcim.renk/renk_degistir", Ids::LUT}},
         {"Netlik ve gürültü", {Ids::BLUR_SHARPEN, Ids::DENOISE}},
+        {"Derinlik", {Ids::DEPTH_BLUR, Ids::FOG}},
         {"Lens ve geometri", {Ids::PERSPECTIVE, Ids::DISTORTION, Ids::LENS_PROFILE}},
         {"Film ve efekt", {"kivilcim.film/film_greni", "kivilcim.film/vinyet", "kivilcim.efekt/kabartma"}},
     };
@@ -92,6 +95,11 @@ void presentationMenu(Kdata::WorkspaceStateData& state) {
             pages.showRequested = true;
             pages.showFromCurrent = false;
         }
+        if (ImGui::BeginMenu(tr("Hareketli fotoğraf"))) {
+            PageMotionPlayer::menuItems(state, pages.activeIndex);
+            ImGui::EndMenu();
+        }
+        ImGui::SetItemTooltip(tr("Bu sayfanın fotoğrafı gösterimde kamera oynuyormuş gibi canlanır."));
         if (ImGui::MenuItem(tr("Sunum ayarları..."))) pages.settingsOpen = true;
         ImGui::SetItemTooltip(tr("Slayt boyutu, arka plan müziği, sayfa sesleri, otomatik geçiş."));
     } else {
@@ -117,9 +125,20 @@ bool file(Kdata::WorkspaceStateData& state) {
     ImGui::Separator();
     if (ImGui::MenuItem(tr("İçe aktar..."))) state.editors.activeEditor = Kdata::ExclusiveEditor::IMPORT_DIALOG;
     if (ImGui::MenuItem(tr("Dışa aktar..."), "Ctrl+Shift+E")) state.editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+    if (ImGui::MenuItem(tr("Yazdır..."), "Ctrl+P")) state.editors.activeEditor = Kdata::ExclusiveEditor::PRINT;
     ImGui::Separator();
     if (ImGui::BeginMenu(tr("Sunum"))) {
         presentationMenu(state);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(tr("Birleştir"))) {
+        if (FocusStackDialog::available()) {
+            if (ImGui::MenuItem(tr("Odak birleştirme..."))) state.editors.activeEditor = Kdata::ExclusiveEditor::FOCUS_STACK;
+            ImGui::SetItemTooltip(tr("Farklı yerlere odaklanmış karelerden her yeri net tek görüntü üretir."));
+        } else {
+            if (ImGui::MenuItem(tr("Birleştirme araçlarını ekle..."))) FocusStackDialog::openPluginPage(state);
+            ImGui::SetItemTooltip(tr("Odak birleştirme, Birleştirme eklentisiyle gelir. Eklentiler sayfasını açar."));
+        }
         ImGui::EndMenu();
     }
     pluginMenu(Kplugin::MenuSlot::FILE);

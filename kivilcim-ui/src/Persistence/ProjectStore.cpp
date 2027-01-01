@@ -1,5 +1,6 @@
 #include "Persistence/ProjectStore.h"
 #include "Persistence/FileDialogs.h"
+#include "Presentation/PageMotionPlayer.h"
 
 #include "Depth/DepthLayerDocument.h"
 #include "Persistence/AppPaths.h"
@@ -462,6 +463,7 @@ bool ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             background.opacity = saved.opacity;
             background.adjustments = saved.adjustments;
             background.pixelMask = saved.pixelMask;
+            background.liquify = saved.liquify;
             continue;
         }
         maxId = std::max(maxId, saved.id);
@@ -622,6 +624,12 @@ bool ProjectStore::savePages(const Kdata::ProjectData& project, const Kdata::Pag
             std::snprintf(number, sizeof(number), "%.3f", page.audioVolume);
             file << "SES " << page.id << " " << quote(storedPath(root, page.audioPath)) << " " << number << "\n";
         }
+        // HAREKET <sayfa> <tür> <süre> <güç>
+        for (const Kdata::PageData& page : pages.pages) {
+            if (page.motion.kind == Kdata::PageMotionKind::NONE) continue;
+            std::snprintf(number, sizeof(number), "%.2f %.3f", page.motion.duration, page.motion.strength);
+            file << "HAREKET " << page.id << " " << PageMotionPlayer::keyword(page.motion.kind) << " " << number << "\n";
+        }
         // GECIS <sayfa> "<eklenti>/<geçiş>" <süre> <yön> [anahtar değer]...
         for (const Kdata::PageData& page : pages.pages) {
             const Kdata::PageTransition& transition = page.transition;
@@ -705,6 +713,7 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
         float volume;
     };
     std::vector<AudioLine> audioLines;   // SES satırları sayfa satırlarından sonra gelir
+    std::map<int, Kdata::PageMotion> motions;           // HAREKET satırları
     std::map<int, Kdata::PageTransition> transitions;   // GECIS satırları (sayfa kimliğiyle)
 
     std::error_code existsError;
@@ -750,6 +759,15 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
                         if (Krender::parseDirection(words[4], direction)) transition.direction = static_cast<int>(direction);
                         for (std::size_t i = 5; i + 1 < words.size(); i += 2) transition.values[words[i]] = std::stof(words[i + 1]);
                         transitions[std::stoi(words[1])] = std::move(transition);
+                    } else if (words[0] == "HAREKET" && words.size() >= 5) {
+                        Kdata::PageMotion motion;
+                        if (PageMotionPlayer::parse(words[2], motion.kind)) {
+                            motion.duration = std::clamp(std::stof(words[3]), 0.5f, 600.0f);
+                            motion.strength = std::clamp(std::stof(words[4]), 0.0f, 1.0f);
+                            motions[std::stoi(words[1])] = motion;
+                        } else {
+                            newer = true;       // sonraki sürümün hareketi
+                        }
                     } else if (words[0] == "SAYFA" && words.size() >= 9) {
                         Kdata::PageData page;
                         page.id = std::stoi(words[1]);
@@ -763,7 +781,7 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
                         if (page.id >= 0 && !duplicate) pages.pages.push_back(page);
                         else damaged = true;
                     } else {
-                        static const std::set<std::string> KNOWN = {"SONRAKI", "ETKIN", "SUNUM", "MUZIK", "GOSTERIM", "SLAYT", "SES", "GECIS", "SAYFA"};
+                        static const std::set<std::string> KNOWN = {"SONRAKI", "ETKIN", "SUNUM", "MUZIK", "GOSTERIM", "SLAYT", "SES", "GECIS", "HAREKET", "SAYFA"};
                         (KNOWN.count(words[0]) != 0 ? damaged : newer) = true;   // eksik satır / sonraki sürümün satırı
                     }
                 } catch (const std::exception&) {
@@ -801,6 +819,7 @@ void ProjectStore::loadPages(const Kdata::ProjectData& project, Kdata::PagesData
     }
     for (Kdata::PageData& page : pages.pages) {
         if (const auto found = transitions.find(page.id); found != transitions.end()) page.transition = found->second;
+        if (const auto found = motions.find(page.id); found != motions.end()) page.motion = found->second;
     }
 }
 

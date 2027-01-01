@@ -59,6 +59,11 @@ double now() {
 
 constexpr int MAX_TRANSITION_SIDE = 2560;   // 4K monitörde geçiş karesi küçük çizilip büyütülür (sayfa önizlemesi zaten 2048)
 
+// Ekrandaki sayfa: hareketliyse o anki karesi.
+unsigned int pageTexture(const Kdata::WorkspaceStateData& state) {
+    return state.pages.motionTexture != 0 ? state.pages.motionTexture : state.project.proxyID;
+}
+
 bool pressed(ImGuiKey key) {
     return ImGui::IsKeyPressed(key, false);
 }
@@ -114,6 +119,9 @@ void PresentationShow::stop(Kdata::WorkspaceStateData& state) {
     state.pages.showing = false;
     state.pages.showBlank = false;
     state.pages.transitionTexture = 0;
+    state.pages.motionTexture = 0;
+    motion.release();
+    motionIndex = -1;
     transitionArmed = false;
     transitionPlaying = false;
     transition.release();
@@ -138,7 +146,7 @@ void PresentationShow::go(Kdata::WorkspaceStateData& state, int index, bool forw
     if (forward && transitionOf(pages.pages[index]) != nullptr) {
         transitionArmed = currentIndex < 0
             ? transition.captureBlack(TransitionPlayer::Slot::FROM)
-            : transition.capture(TransitionPlayer::Slot::FROM, state.project.proxyID, static_cast<float>(state.project.projectWidth),
+            : transition.capture(TransitionPlayer::Slot::FROM, pageTexture(state), static_cast<float>(state.project.projectWidth),
                                  static_cast<float>(state.project.projectHeight), &state.crop);
     }
     if (index != pages.activeIndex) pages.ask(Kdata::PageRequest::SWITCH_TO, index);
@@ -163,7 +171,7 @@ void PresentationShow::renderTransition(Kdata::WorkspaceStateData& state) {
         return;
     }
     if (transitionStart < 0.0) {
-        if (!transition.capture(TransitionPlayer::Slot::TO, state.project.proxyID, static_cast<float>(state.project.projectWidth),
+        if (!transition.capture(TransitionPlayer::Slot::TO, pageTexture(state), static_cast<float>(state.project.projectWidth),
                                 static_cast<float>(state.project.projectHeight), &state.crop)) {
             finishTransition(state);
             return;
@@ -183,12 +191,28 @@ void PresentationShow::renderTransition(Kdata::WorkspaceStateData& state) {
     if (pages.transitionTexture == 0) finishTransition(state);   // çekirdek hatası: doğrudan yeni sayfa
 }
 
+void PresentationShow::renderMotion(Kdata::WorkspaceStateData& state, AdjustmentPipeline& pipeline, const LayerStack& layerStack) {
+    Kdata::PagesData& pages = state.pages;
+    if (!running || currentIndex < 0 || currentIndex != pages.activeIndex) return;
+    const Kdata::PageMotion& settings = pages.pages[currentIndex].motion;
+    if (settings.kind == Kdata::PageMotionKind::NONE) return;
+    if (motionIndex != currentIndex) {
+        motionIndex = currentIndex;
+        if (!motion.prepare(state, pipeline, layerStack)) motion.release();
+        if (!transitionPlaying) pageStart = now();      // hazırlık hareketin başını yemesin
+    }
+    // Giriş geçişi sürerken ilk kare bekler.
+    pages.motionTexture = motion.render(settings, transitionPlaying ? 0.0 : now() - pageStart);
+}
+
 void PresentationShow::enterPage(Kdata::WorkspaceStateData& state) {
     Kdata::PagesData& pages = state.pages;
     currentIndex = pages.activeIndex;
     pendingIndex = -1;
     pageStart = now();
     state.pages.showBlank = false;
+    state.pages.motionTexture = 0;
+    motionIndex = -1;
     transitionPlaying = transitionArmed;
     transitionArmed = false;
     transitionStart = -1.0;
@@ -313,8 +337,8 @@ void PresentationShow::draw(Kdata::WorkspaceStateData& state, unsigned int textu
         // ilk sayfa açılıyor
     } else if (state.pages.transitionTexture != 0) {
         drawList->AddImage((ImTextureID)(intptr_t)state.pages.transitionTexture, min, max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
-    } else if (textureId != 0) {
-        drawList->AddImage((ImTextureID)(intptr_t)textureId, imageMin, ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y),
+    } else if (const unsigned int shown = state.pages.motionTexture != 0 ? state.pages.motionTexture : textureId; shown != 0) {
+        drawList->AddImage((ImTextureID)(intptr_t)shown, imageMin, ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y),
                            ImVec2(left, 1.0f - top), ImVec2(right, 1.0f - bottom));
     }
     static bool logged = false;   // ilk gösterimde alan (tanı için)

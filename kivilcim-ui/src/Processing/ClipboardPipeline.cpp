@@ -1,5 +1,7 @@
 #include "Processing/ClipboardPipeline.h"
 
+#include "Transform/WarpSampler.h"
+
 #include "Data/LayerTree.h"
 #include "OperationWrapper.cuh"
 #include "Processing/AdjustmentPipeline.h"
@@ -54,8 +56,13 @@ bool ClipboardPipeline::capture(const Kdata::WorkspaceStateData& state, const La
         if (adjusted == nullptr) return false;
         OperationWrapper::convertRgbToRgba8(adjusted, out.data(), width, height, 3);
     } else {
-        const auto pixels = layerStack.pixelBuffer(layer->id);
+        auto pixels = layerStack.pixelBuffer(layer->id);
         if (!pixels || pixels->size() != count) return false;
+        if (layer->liquify != nullptr) {
+            auto warped = std::make_shared<LayerStack::PixelBuffer>(count);
+            Kutil::WarpSampler().rgba8(pixels->data(), warped->data(), width, height, *layer->liquify);
+            pixels = warped;
+        }
         const Kutil::TransformChain chain =
             Kdata::LayerTree::transformChain(state.layers, state.layers.activeLayerIndex, TransformPipeline::aspectOf(layerStack));
         if (chain.isIdentity()) {
@@ -80,6 +87,7 @@ bool ClipboardPipeline::isTransformed(const Kdata::WorkspaceStateData& state) {
 
 bool ClipboardPipeline::removeSelected(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const unsigned char* mask) {
     if (!canRemove(state)) return false;
+    layerStack.bakeLiquify(state.layers.layers[state.layers.activeLayerIndex]);
     LayerStack::PixelBuffer* target = layerStack.beginPixelWrite(activeLayer(state)->id);
     if (target == nullptr) return false;
     TransformPipeline mapper;
@@ -197,6 +205,7 @@ void ClipboardPipeline::updateMove(Kdata::WorkspaceStateData& state, LayerStack&
                 } else if (canRemove(state)) {
                     // Piksel katmanı: parça yerinden kalkar, katman yerinde kalır.
                     moveLayerId = layer->id;
+                    layerStack.bakeLiquify(state.layers.layers[state.layers.activeLayerIndex]);
                     moveRemainder.copyFromDevice(*layerStack.pixelBuffer(moveLayerId));
                     OperationWrapper::scaleAlphaByMask(moveRemainder.data(), selection.maskData(), width, height, true);
                 } else {

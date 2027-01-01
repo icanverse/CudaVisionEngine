@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Presentation/PageMotionPlayer.h"
 #include "Presentation/TransitionPlayer.h"
 #include "imgui.h"
 
@@ -22,6 +23,8 @@ namespace Kui {
         void stop(Kdata::WorkspaceStateData& state);
         // Sayfa görüntüsü üretildikten sonra, çalışma alanı çizilmeden önce: geçişin bu karesi.
         void renderTransition(Kdata::WorkspaceStateData& state);
+        // renderTransition'dan önce: hareketli fotoğrafın bu karesi.
+        void renderMotion(Kdata::WorkspaceStateData& state, AdjustmentPipeline& pipeline, const LayerStack& layerStack);
         [[nodiscard]] bool active() const { return running; }
 
         // Gösterim çizimi (Workspace, gösterimdeyken panellerin yerine çağırır).
@@ -45,6 +48,9 @@ namespace Kui {
         bool transitionArmed = false;     // eski sayfanın karesi alındı, yeni sayfa bekleniyor
         bool transitionPlaying = false;
         double transitionStart = -1.0;    // -1: ilk kare henüz çizilmedi
+
+        PageMotionPlayer motion;
+        int motionIndex = -1;             // hazırlanan sayfa
 
         GLFWwindow* window = nullptr;
         bool wasMaximized = false;

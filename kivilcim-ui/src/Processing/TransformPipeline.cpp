@@ -79,6 +79,7 @@ bool TransformPipeline::rasterize(Kdata::Layer& layer, LayerStack& layerStack) {
     Kutil::TransformChain chain(aspectOf(layerStack));
     chain.add(layer.transform);
 
+    layerStack.bakeLiquify(layer);
     const auto source = layerStack.pixelBuffer(layer.id);
     LayerStack::PixelBuffer* target = source ? layerStack.beginPixelWrite(layer.id) : nullptr;
     if (target == nullptr) return false;

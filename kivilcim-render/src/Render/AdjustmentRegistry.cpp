@@ -2,6 +2,7 @@
 
 #include "EngineFactory/EngineFactory.cuh"
 #include "ContributionParsing.h"
+#include "Depth/DepthEffects.h"
 #include "KernelProgram.h"
 #include "Plugin/PluginRegistry.h"
 #include "Render/ColorRanges.h"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -105,6 +107,37 @@ void blurSharpen(EngineFactory& vision, const AdjustmentValues& v) {
     if (isNot(v[1], 0.0f)) vision.applySharpen(v[1]);
 }
 
+// Yarıçap uzun kenarı 2000 piksel olan görüntüye göredir: önizleme ile tam çözünürlük aynı görünür.
+void depthBlur(EngineFactory& vision, const AdjustmentValues& v, const Kdepth::DepthMap& depth) {
+    Kdepth::FocusBlurSettings settings;
+    settings.radius = v[0] * static_cast<float>(std::max(vision.getWidth(), vision.getHeight())) / 2000.0f;
+    settings.focus = v[1];
+    settings.range = v[2];
+    settings.glow = v[3];
+    Kdepth::DepthEffects::focusBlur(vision.getDeviceData(), vision.getWidth(), vision.getHeight(), vision.getChannels(), depth, settings);
+}
+
+void depthFog(EngineFactory& vision, const AdjustmentValues& v, const Kdepth::DepthMap& depth) {
+    Kdepth::FogSettings settings;
+    settings.density = v[0];
+    settings.start = v[1];
+    const std::string& text = v.text(2);
+    if (!text.empty()) {
+        const unsigned long code = std::strtoul(text.c_str() + (text.front() == '#' ? 1 : 0), nullptr, 16);
+        for (int c = 0; c < 3; ++c) settings.color[c] = static_cast<float>((code >> (16 - 8 * c)) & 0xFF) / 255.0f;
+    }
+    Kdepth::DepthEffects::fog(vision.getDeviceData(), vision.getWidth(), vision.getHeight(), vision.getChannels(), depth, settings);
+}
+
+// Derinlik kullanan yerleşik ayarlar. İlk parametre miktardır: sıfırken ayar etkisizdir.
+const std::map<std::string, DepthAdjustmentFunction>& depthFunctions() {
+    static const std::map<std::string, DepthAdjustmentFunction> functions = {
+        {"derinlik_bulaniklik", depthBlur},
+        {"sis", depthFog},
+    };
+    return functions;
+}
+
 // Yerleşik ayarların uygulama fonksiyonları (manifestte YERLESIK <ad>).
 const std::map<std::string, AdjustmentFunction>& builtinFunctions() {
     static const std::map<std::string, AdjustmentFunction> functions = {
@@ -175,6 +208,23 @@ AYAR ayar.bulaniklik_netlik "Bulanıklık / Netlik" "Blur / Sharpen"
   YERLESIK bulaniklik_netlik
   PARAMETRE bulaniklik "Bulanıklık" "Blur" 0 0 20 "%.0f px"
   PARAMETRE netlik "Netlik" "Sharpen" 0 0 2 "%.2f"
+SON
+
+AYAR ayar.derinlik_bulaniklik "Derinlikle bulanıklık" "Depth blur"
+  ACIKLAMA "Odaktaki nesneyi net bırakır, gerisini uzaklığına göre bulanıklaştırır. Belgede fiziksel katman varsa onun derinliği kullanılır, yoksa derinlik tahmin edilir." "Keeps the subject in focus and blurs the rest by distance. Uses the physical layer's depth if the document has one; otherwise depth is estimated."
+  YERLESIK derinlik_bulaniklik
+  PARAMETRE miktar "Miktar" "Amount" 0 0 60 "%.0f px"
+  PARAMETRE odak "Odak" "Focus" 0.8 0 1 "%.2f"
+  PARAMETRE alan "Net alan" "Focus range" 0.1 0 0.5 "%.2f"
+  PARAMETRE parlama "Işık parlaması" "Highlight glow" 0.3 0 1 "%.2f"
+SON
+
+AYAR ayar.sis "Sis" "Fog"
+  ACIKLAMA "Uzaktaki yerleri sise karıştırır. Belgede fiziksel katman varsa onun derinliği kullanılır, yoksa derinlik tahmin edilir." "Fades distant areas into fog. Uses the physical layer's depth if the document has one; otherwise depth is estimated."
+  YERLESIK sis
+  PARAMETRE yogunluk "Yoğunluk" "Density" 0 0 1 "%.2f"
+  PARAMETRE baslangic "Başlangıç uzaklığı" "Start distance" 0.2 0 0.95 "%.2f"
+  RENK renk "Sis rengi" "Fog color" "#d6dee6"
 SON
 )KVLCM";
 
@@ -439,11 +489,22 @@ bool applyAdjustmentContribution(const Kplugin::PluginInfo& plugin, const Kplugi
             return false;
         }
         const auto function = builtinFunctions().find(builtinName);
-        if (function == builtinFunctions().end()) {
+        const auto depthFunction = depthFunctions().find(builtinName);
+        if (function != builtinFunctions().end()) {
+            definition.apply = function->second;
+        } else if (depthFunction != depthFunctions().end()) {
+            definition.applyWithDepth = depthFunction->second;
+            definition.apply = [withDepth = depthFunction->second](EngineFactory& engine, const AdjustmentValues& values) {
+                if (!isNot(values[0], 0.0f)) return;
+                Kdepth::DepthMap depth;
+                if (Kdepth::DepthEffects::estimate(engine.getDeviceData(), engine.getWidth(), engine.getHeight(), engine.getChannels(), depth)) {
+                    withDepth(engine, values, depth);
+                }
+            };
+        } else {
             error = "bilinmeyen yerleşik ayar '" + builtinName + "'";
             return false;
         }
-        definition.apply = function->second;
     } else {
         if (plugin.manifest.tier != Kplugin::Tier::KERNEL) {
             error = "KAYNAK ile ayar yalnızca çekirdek eklentisinde (KADEME cekirdek)";
@@ -572,9 +633,13 @@ std::vector<const AdjustmentDefinition*> AdjustmentRegistry::all() {
     return list;
 }
 
-bool AdjustmentRegistry::apply(EngineFactory& engine, const std::string& id, const AdjustmentValues& values) {
+bool AdjustmentRegistry::apply(EngineFactory& engine, const std::string& id, const AdjustmentValues& values, const Kdepth::DepthMap* depth) {
     const AdjustmentDefinition* definition = find(id);
     if (definition == nullptr) return false;
+    if (definition->usesDepth() && depth != nullptr && !depth->empty()) {
+        definition->applyWithDepth(engine, values, *depth);
+        return true;
+    }
     definition->apply(engine, values);
     return true;
 }

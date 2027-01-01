@@ -1,5 +1,6 @@
 #include "Import/ImageReader.h"
 
+#include "Codec/HeifCodec.h"
 #include "Codec/ImageCodecs.h"
 #include "Codec/RawDecoder.h"
 #include "Codec/WebpCodec.h"
@@ -122,6 +123,20 @@ bool ImageReader::readFile(const std::string& pathUtf8, std::vector<unsigned cha
     }
 }
 
+std::string ImageReader::helpFor(const std::string& pathUtf8) {
+    std::vector<unsigned char> bytes;
+    if (!readFile(pathUtf8, bytes) || !HeifCodec::isHeif(bytes)) return {};
+    RawImage raw;
+    std::string error;
+    bool codecMissing = false;
+    try {
+        HeifCodec::decode(bytes, raw, error, &codecMissing);
+    } catch (const std::exception&) {
+        return {};
+    }
+    return codecMissing ? error : std::string();
+}
+
 bool ImageReader::read(const std::string& pathUtf8, int channels, bool bottomUp, FloatImage& image, std::string& error) {
     int fullWidth = 0, fullHeight = 0;
     try {
@@ -154,6 +169,8 @@ bool ImageReader::readInternal(const std::string& pathUtf8, int channels, bool b
         rawFullHeight = fullHeight;
     } else if (WebpCodec::isWebp(bytes)) {
         decoded = WebpCodec::decode(bytes, raw, error);
+    } else if (HeifCodec::isHeif(bytes)) {
+        decoded = HeifCodec::decode(bytes, raw, error);
     } else {
         decoded = ImageCodecs::isTiff(bytes) ? ImageCodecs::decodeTiff(bytes, raw, error) : decodeWithStb(bytes, raw, error);
     }

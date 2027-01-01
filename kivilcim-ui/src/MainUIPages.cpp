@@ -8,6 +8,7 @@
 #include "MainUI.h"
 #include "Platform/Locale.h"
 
+#include "Import/ImageReader.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
 #include "Persistence/ProjectStore.h"
@@ -553,7 +554,11 @@ void MainUI::importImages() {
     if (appState.editors.importCtx.target == Kdata::ImportContext::AS_LAYER) {
         const int added = addLayersFromImages(paths);
         if (added == 0) {
-            importDialog.reportFailure(total > 1 ? tr("Görseller okunamadı ya da ekran kartı belleği yetmedi.")
+            std::string help;
+            for (const std::string& path : paths) {
+                if (help.empty()) help = Kio::ImageReader::helpFor(path);
+            }
+            importDialog.reportFailure(!help.empty() ? help : total > 1 ? tr("Görseller okunamadı ya da ekran kartı belleği yetmedi.")
                                                  : tr("Görsel okunamadı ya da ekran kartı belleği yetmedi."));
             return;
         }

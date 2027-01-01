@@ -238,6 +238,8 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
                 if (definition == nullptr) ++missing;
                 else if (definition->powerPoint.empty()) ++replaced;
             }
+            const auto moving = std::count_if(state.pages.pages.begin(), state.pages.pages.end(),
+                                              [](const Kdata::PageData& page) { return page.motion.kind != Kdata::PageMotionKind::NONE; });
             const auto append = [&noteBuffer](const char* format, int count) {
                 const std::size_t used = std::strlen(noteBuffer);
                 std::snprintf(noteBuffer + used, sizeof(noteBuffer) - used, format, count);
@@ -250,7 +252,9 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
                 }
             } else if (context.format == Kdata::ExportFormat::ODP) {
                 if (transitions > 0) append(tr(" Geçişler (%d) yalnızca PPTX'e yazılır."), transitions);
+                if (moving > 0) append(tr(" %d hareketli fotoğraf durağan yazılır."), static_cast<int>(moving));
             } else {
+                if (moving > 0) append(tr(" %d hareketli fotoğraf durağan yazılır."), static_cast<int>(moving));
                 if (replaced > 0) append(tr(" PowerPoint'te karşılığı olmayan %d geçiş Solma olarak yazılır."), replaced);
                 if (missing > 0) append(tr(" Eklentisi kurulu olmayan %d geçiş yazılmaz."), missing);
             }

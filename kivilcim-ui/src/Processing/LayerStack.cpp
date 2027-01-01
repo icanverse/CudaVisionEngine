@@ -1,4 +1,6 @@
 #include "Processing/LayerStack.h"
+
+#include "Transform/WarpSampler.h"
 #include "Platform/Locale.h"
 
 #include <cuda_runtime.h>
@@ -107,6 +109,8 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeli
                 const int index = Kdata::LayerTree::indexOf(layers, id);
                 const Kutil::TransformChain chain = Kdata::LayerTree::transformChain(layers, index, static_cast<float>(width) / height);
                 for (Kutil::RoiPoint& point : layers.layers[index].shape.points) point = chain.unmap(point);
+                // Seçim varken çizilen degrade yalnızca seçimde görünür (sonradan değiştirilebilen maskeyle).
+                if (content.type == Kdata::ShapeType::GRADIENT && state.selection.hasSelection()) layers.maskRequest = Kdata::MaskRequest::ADD;
                 state.layers.activeAdjustmentId = -1;
                 state.tools.activeAdjustment.clear();
             }
@@ -228,7 +232,8 @@ int LayerStack::addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeConten
         layer.type = Kdata::LayerType::SHAPE;
         const char* name = content.type == Kdata::ShapeType::CIRCLE ? tr("Daire")
                          : content.type == Kdata::ShapeType::LINE   ? tr("Çizgi")
-                         : content.type == Kdata::ShapeType::SQUARE ? tr("Dikdörtgen") : tr("Vektör yolu");
+                         : content.type == Kdata::ShapeType::SQUARE ? tr("Dikdörtgen")
+                         : content.type == Kdata::ShapeType::GRADIENT ? tr("Degrade") : tr("Vektör yolu");
         layer.name = makeUniqueName(layers, name);
         layer.shape = content;
 
@@ -378,6 +383,7 @@ int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipelin
             copy.thumbnailTextureID = 0;
             copy.name = makeUniqueName(layers, source.name + tr(" kopya"));
             copy.adjustments.clear();
+            copy.liquify.reset();   // piksellere işlendi
             copyMask(copy.pixelMask);
             const int id = insertLayer(layers, copy);
             pixelBuffers[id] = std::move(pixels);
@@ -480,6 +486,17 @@ bool LayerStack::ungroupActiveLayer(Kdata::LayerData& layers) {
     pruneMasks(layers);
     ++contentRevision;
     ++structureRevision;
+    return true;
+}
+
+bool LayerStack::bakeLiquify(Kdata::Layer& layer) {
+    if (layer.liquify == nullptr || layer.type != Kdata::LayerType::PIXEL || layer.isBackground) return false;
+    const auto source = pixelBuffer(layer.id);
+    PixelBuffer* target = source ? beginPixelWrite(layer.id) : nullptr;
+    if (target == nullptr) return false;
+    Kutil::WarpSampler().rgba8(source->data(), target->data(), width, height, *layer.liquify);
+    layer.liquify.reset();
+    markContentChanged();
     return true;
 }
 

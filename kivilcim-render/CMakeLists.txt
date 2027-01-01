@@ -37,6 +37,7 @@ target_include_directories(kivilcim-render
 target_link_libraries(kivilcim-render
         PUBLIC
         kivilcim-core
+        kivilcim-depth
         kivilcim-plugin
         PRIVATE
         kivilcim-vision

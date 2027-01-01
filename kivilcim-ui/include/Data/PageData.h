@@ -20,6 +20,17 @@ namespace Kdata {
         bool operator==(const PageTransition&) const = default;
     };
 
+    // 2,5B hareketli fotoğraf: gösterimde sayfa, derinliğine göre kamera oynuyormuş gibi canlanır.
+    enum class PageMotionKind { NONE = 0, ZOOM_IN = 1, ZOOM_OUT = 2, SLIDE_LEFT = 3, SLIDE_RIGHT = 4, FLOAT = 5 };
+
+    struct PageMotion {
+        PageMotionKind kind = PageMotionKind::NONE;
+        float duration = 8.0f;               // saniye; bitince son kare durur, FLOAT'ta bir turun süresi
+        float strength = 0.5f;               // 0-1
+
+        bool operator==(const PageMotion&) const = default;
+    };
+
     // Projenin bir sayfası. Her sayfa kendi belgesidir: kendi arka planı (görsel ya da düz renk), kendi boyutu,
     // katmanları ve kırpması vardır. Yalnızca etkin sayfanın içeriği GPU'dadır; diğerleri diskte ya da
     // (kaydedilmemiş değişiklik varsa) RAM'de bekler (Kui::PageSnapshot, MainUI tutar).
@@ -36,6 +47,7 @@ namespace Kdata {
         float audioVolume = 1.0f;
 
         PageTransition transition;
+        PageMotion motion;
 
         ViewportData viewport;          // sayfaya dönünce görünüm korunur (kayda girmez)
         unsigned int thumbnail = 0;     // küçük resim dokusu (satır 0 alt kenar); sahibi MainUI
@@ -105,6 +117,7 @@ namespace Kdata {
         int showFromIndex = -1;         // showRequested: bu sayfadan (-1: yukarıdaki kurala göre); betik ister
         bool showing = false;           // tam ekran gösterim sürüyor (paneller gizli)
         unsigned int transitionTexture = 0; // geçiş oynarken sayfa yerine çizilen kare (satır 0 alt kenar)
+        unsigned int motionTexture = 0;     // hareketli fotoğrafın bu karesi; 0: sayfanın kendisi çizilir
         bool showBlank = false;         // gösterim başlıyor, ilk sayfa henüz hazır değil: siyah ekran
 
         // Görünüm (kayda girmez)

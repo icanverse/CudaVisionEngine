@@ -11,6 +11,8 @@
 #include "Dialogs/DialogFrame.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/MaskOperations.h"
+#include "Layers/GradientEditor.h"
+#include "Layers/LiquifyPanel.h"
 #include "Layers/MaskMenu.h"
 #include "Persistence/FileDialogs.h"
 #include "Io/MaterialFile.h"
@@ -244,12 +246,14 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
 
     const bool paintsMask = Kui::MaskOperations::editing(state->layers) &&
                             (state->tools.activeCanvasTool == Kdata::CanvasTool::BRUSH ||
-                             state->tools.activeCanvasTool == Kdata::CanvasTool::ERASE);
+                             state->tools.activeCanvasTool == Kdata::CanvasTool::ERASE ||
+                             state->tools.activeCanvasTool == Kdata::CanvasTool::GRADIENT);
     const Kplugin::UiItem* pluginPanel = Kui::PluginUi::find(state->tools.activePluginPanel);
     if (state->tools.isAdjustmentActive()) {
         renderAdjustment(state);
     } else if (paintsMask) {
-        toolHeading(Icon::Mask, tr("Maske fırçası"), std::string());
+        const bool gradient = state->tools.activeCanvasTool == Kdata::CanvasTool::GRADIENT;
+        toolHeading(Icon::Mask, gradient ? tr("Maskede degrade") : tr("Maske fırçası"), std::string());
         Kui::MaskMenu::brushPanel(*state);
     } else if (pluginPanel != nullptr) {
         Kui::PluginUi::panel(*pluginPanel);
@@ -445,6 +449,14 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
             if (ToolboxUI::toolButton("Ustu##InsText", Icon::Text_Strike, 18.0f, text.isStrikethrough, tr("Üstü çizili"))) text.isStrikethrough = !text.isStrikethrough;
             break;
         }
+
+        case Kdata::CanvasTool::GRADIENT:
+            Kui::GradientEditor::panel(*state);
+            break;
+
+        case Kdata::CanvasTool::LIQUIFY:
+            Kui::LiquifyPanel::panel(*state);
+            break;
 
         case Kdata::CanvasTool::SHAPES: {
             Kdata::ShapeToolContext& shape = tools.shapeCtx;

@@ -9,6 +9,7 @@ namespace Kplugin {
     // Uygulamanın içinde hazır duran ama ancak bir eklenti kuruluyken görünen özellikler.
     namespace Features {
         inline constexpr const char* PRESENTATION = "sunum";   // F5 gösterimi, müzik ve sayfa sesleri, Sunum ayarları, geçişler
+        inline constexpr const char* MERGE = "birlestirme";    // odak birleştirme
     }
 
     struct FeatureItem {

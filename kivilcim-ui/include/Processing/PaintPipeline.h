@@ -4,6 +4,7 @@
 #include "Data/WorkspaceStateData.h"
 #include "Paint/BrushStroke.h"
 #include "Processing/LayerStack.h"
+#include "Processing/LiquifyPipeline.h"
 
 #include <memory>
 
@@ -29,6 +30,7 @@ namespace Kui {
 
     private:
         Kutil::BrushStroke stroke;
+        LiquifyPipeline liquify;
         std::shared_ptr<const LayerStack::PixelBuffer> strokeBase;     // vuruş öncesi içerik
         std::shared_ptr<const LayerStack::PixelBuffer> strokeTarget;   // yazılan kopya (vuruş boyunca canlı tutulur)
         int strokeLayerId = -1;

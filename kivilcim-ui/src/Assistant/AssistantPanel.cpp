@@ -211,10 +211,14 @@ void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
         state.editors.lightingCtx.editingLayerId = -1;
         state.editors.lightingCtx.preset = plan.toolOption;
         state.editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
+    } else if (plan.tool == "yazdir") {
+        state.editors.activeEditor = Kdata::ExclusiveEditor::PRINT;
     } else if (!plan.tool.empty()) {
         LayerAdjustments::deselect(state);   // aracın değerleri Özellikler'de görünsün
         state.tools.activeCanvasTool = plan.tool == "kirp" ? Kdata::CanvasTool::CROP
-                                     : plan.tool == "metin" ? Kdata::CanvasTool::TEXT : Kdata::CanvasTool::HEAL;
+                                     : plan.tool == "metin" ? Kdata::CanvasTool::TEXT
+                                     : plan.tool == "degrade" ? Kdata::CanvasTool::GRADIENT
+                                     : plan.tool == "sivilastir" ? Kdata::CanvasTool::LIQUIFY : Kdata::CanvasTool::HEAL;
     }
 
     headline = AssistantTexts::summary(plan, core->catalog);

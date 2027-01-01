@@ -69,7 +69,7 @@ float suggestedThickness(int shortSide) {
 Kdata::Layer* ShapeTool::findLayer(Kdata::WorkspaceStateData& state, int layerId) {
     if (layerId < 0) return nullptr;
     for (Kdata::Layer& layer : state.layers.layers) {
-        if (layer.id == layerId && layer.type == Kdata::LayerType::SHAPE) return &layer;
+        if (layer.id == layerId && layer.type == Kdata::LayerType::SHAPE && layer.shape.type != ShapeType::GRADIENT) return &layer;
     }
     return nullptr;
 }
@@ -79,7 +79,7 @@ int ShapeTool::hitTest(const Kdata::WorkspaceStateData& state, const Kutil::Canv
     const auto& layers = state.layers.layers;
     for (int i = static_cast<int>(layers.size()) - 1; i >= 0; --i) {   // en üstteki önce
         const Kdata::Layer& layer = layers[i];
-        if (layer.type != Kdata::LayerType::SHAPE || layer.isLocked || !Kdata::LayerTree::isShown(state.layers, i)) continue;
+        if (layer.type != Kdata::LayerType::SHAPE || layer.shape.type == ShapeType::GRADIENT || layer.isLocked || !Kdata::LayerTree::isShown(state.layers, i)) continue;
         if (Kutil::ShapeRasterizer::hit(layer.shape, transform.imageWidth(), transform.imageHeight(),
                                         chainOf(state, layer.id).unmap(canvasPoint), tolerance)) return i;
     }

@@ -36,7 +36,9 @@ const auto& perLanguage(Build build) {
             { Kdata::CanvasTool::TRANSFORM,        "Donustur##Left",     tr("Dönüştür (Ctrl+T)"),            Icon::Transform,               tr("Katmanı bozmadan ölçekler, döndürür ve büker.") },
             { Kdata::CanvasTool::BRUSH,            "Firca##Left",        tr("Fırça ve silgi"),               Icon::Brush,                   tr("Pikselleri serbestçe boyar veya siler.") },
             { Kdata::CanvasTool::HEAL,             "Rotus##Left",        tr("Rötuş: iyileştir ve klonla"),   Icon::Healing,                 tr("Lekeleri giderir, bir yeri başka yere kopyalar. Ayrı katmana yazar.") },
+            { Kdata::CanvasTool::LIQUIFY,          "Sivi##Left",         tr("Sıvılaştır"),                   Icon::Liquify,                 tr("Görüntüyü iter, şişirir, büzer ve döndürür; pikselleri bozmaz.") },
             { Kdata::CanvasTool::SHAPES,           "Sekil##Left",        tr("Şekiller"),                     Icon::Square,                  tr("Sonradan düzenlenebilen daire, çizgi, dikdörtgen ve vektör yolu çizer.") },
+            { Kdata::CanvasTool::GRADIENT,         "Degrade##Left",      tr("Degrade"),                      Icon::Gradient,                tr("Renk geçişi katmanı çizer; maske düzenlenirken maskeye yumuşak geçiş yazar.") },
             { Kdata::CanvasTool::COLOR_PICKER,     "Renk##Left",         tr("Renk seçici"),                  Icon::Color,                   tr("Görüntüden renk alır: fırça, şekil ve yeni metin bu rengi kullanır.") },
             { Kdata::CanvasTool::TEXT,             "Metin##Left",        tr("Metin"),                        Icon::Text,                    tr("Tuvale yazı katmanı ekler.") }
         }; });
@@ -58,6 +60,7 @@ const auto& perLanguage(Build build) {
             {Krender::AdjustmentIds::HUE_CURVES, Icon::Color_Replace},
             {Krender::AdjustmentIds::COLOR_RANGES, Icon::Swatches},
             {Krender::AdjustmentIds::LUT, Icon::Lut_3D},
+            {Krender::AdjustmentIds::DEPTH_BLUR, Icon::Depth_Map},
         };
         static std::vector<AdjustmentUI_Info> adjustmentTools;
         static std::size_t builtFrom = 0;

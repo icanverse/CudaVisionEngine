@@ -1,5 +1,7 @@
 #include "Shape/ShapeRasterizer.h"
 
+#include "Shape/GradientRasterizer.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -226,7 +228,7 @@ float distanceToSegment(const RoiPoint& p, const RoiPoint& a, const RoiPoint& b)
 
 Points ShapeRasterizer::outline(const ShapeContent& content, float width, float height, float projectToBuffer, bool& closed) {
     closed = false;
-    if (!isUsable(content)) return {};
+    if (!isUsable(content) || content.type == ShapeType::GRADIENT) return {};
     if (content.type == ShapeType::LINE || content.type == ShapeType::VECTOR) {
         Points points;
         const std::size_t count = content.type == ShapeType::LINE ? 2 : content.points.size();
@@ -245,6 +247,10 @@ Points ShapeRasterizer::outline(const ShapeContent& content, float width, float 
 
 bool ShapeRasterizer::render(const ShapeContent& content, int width, int height, float projectToBuffer,
                              std::vector<unsigned char>& rgba) {
+    if (content.type == ShapeType::GRADIENT && width > 0 && height > 0 && isUsable(content)) {
+        GradientRasterizer::render(content.gradient, content.points[0], content.points[1], width, height, rgba);
+        return true;
+    }
     rgba.assign(static_cast<std::size_t>(std::max(width, 0)) * std::max(height, 0) * 4, 0);
     if (width <= 0 || height <= 0 || !isUsable(content) || content.style.color[3] <= 0.0f) return false;
 

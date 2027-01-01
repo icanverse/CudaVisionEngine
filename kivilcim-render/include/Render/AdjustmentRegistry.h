@@ -12,6 +12,8 @@
 
 class EngineFactory;
 
+namespace Kdepth { class DepthMap; }
+
 namespace Krender {
 
     // Bir ayarın en çok bu kadar parametresi olur (çekirdek eklentilerine KvParams ile geçer).
@@ -82,6 +84,9 @@ namespace Krender {
     // Motorun güncel görüntüsüne (float RGB) ayarı uygular. Etkisiz parametreler atlanır.
     using AdjustmentFunction = std::function<void(EngineFactory& engine, const AdjustmentValues& values)>;
 
+    // Derinlik haritasıyla çalışan ayar (manifestte DERINLIK).
+    using DepthAdjustmentFunction = std::function<void(EngineFactory& engine, const AdjustmentValues& values, const Kdepth::DepthMap& depth)>;
+
     struct AdjustmentDefinition {
         std::string id;           // kalıcıdır: yerleşikte "ayar.parlaklik_kontrast", eklentide "<eklenti>/<yerel kimlik>"
         std::string nameTr;
@@ -94,7 +99,9 @@ namespace Krender {
         std::vector<ParameterGroup> groups;
         AdjustmentView view = AdjustmentView::STANDARD;
         bool pointwise = false;   // sonuç yalnızca pikselin kendi rengine bağlı (LUT'a yazılabilir)
-        AdjustmentFunction apply;
+        AdjustmentFunction apply;                 // derinlikli ayarda derinlik görüntünün kendisinden tahmin edilir
+        DepthAdjustmentFunction applyWithDepth;   // boşsa ayar derinlik kullanmaz
+        [[nodiscard]] bool usesDepth() const { return static_cast<bool>(applyWithDepth); }
         std::function<bool()> prepare;   // çekirdeği önceden derler (yoksa gerekmez)
 
         [[nodiscard]] const std::string& displayName(bool english = Kcore::Locale::english()) const {
@@ -127,8 +134,10 @@ namespace Krender {
         // Kayıt sırasıyla (önce yerleşikler).
         [[nodiscard]] static std::vector<const AdjustmentDefinition*> all();
 
-        // Kimliği verilen ayarı uygular. Bilinmeyen kimlikte false.
-        static bool apply(EngineFactory& engine, const std::string& id, const AdjustmentValues& values);
+        // Kimliği verilen ayarı uygular. Bilinmeyen kimlikte false. depth: derinlikli ayarların haritası; yoksa
+        // görüntüden tahmin edilir.
+        static bool apply(EngineFactory& engine, const std::string& id, const AdjustmentValues& values,
+                          const Kdepth::DepthMap* depth = nullptr);
     };
 
     // Eklenti desteğini kurar (AYAR işleyicisi + yerleşik manifest) ve kurulu eklentileri
@@ -144,6 +153,8 @@ namespace Krender {
         inline constexpr const char* SHADOWS_HIGHLIGHTS = "ayar.golge_isik";            // golge, isik
         inline constexpr const char* HUE_SATURATION = "ayar.ton_doygunluk";             // aci, doygunluk, aciklik
         inline constexpr const char* BLUR_SHARPEN = "ayar.bulaniklik_netlik";           // bulaniklik, netlik
+        inline constexpr const char* DEPTH_BLUR = "ayar.derinlik_bulaniklik";           // miktar, odak, alan, parlama
+        inline constexpr const char* FOG = "ayar.sis";                                  // yogunluk, baslangic, renk
 
         // Programla gelen renk paketi (resources/eklentiler/kivilcim.renk); eklentilerle aynı yoldan yüklenir.
         inline constexpr const char* COLOR_PLUGIN = "kivilcim.renk";

@@ -21,6 +21,11 @@ std::uint64_t ShapePipeline::contentHash(const Kdata::ShapeContent& content, int
     mixBytes(&style.cornerRadius, sizeof(style.cornerRadius));
     mixBytes(style.color, sizeof(style.color));
     mixBytes(content.points.data(), content.points.size() * sizeof(Kutil::RoiPoint));
+    if (content.type == Kdata::ShapeType::GRADIENT) {
+        const int kind = static_cast<int>(content.gradient.kind);
+        mixBytes(&kind, sizeof(kind));
+        mixBytes(content.gradient.stops.data(), content.gradient.stops.size() * sizeof(Kutil::GradientStop));
+    }
     return hash;
 }
 

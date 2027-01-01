@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -7,6 +8,7 @@
 #include "Mask/SelectionShape.h"
 #include "Lighting/LightTypes.h"
 #include "Transform/LayerTransform.h"
+#include "Transform/WarpField.h"
 
 namespace Kdata {
 
@@ -192,6 +194,9 @@ namespace Kdata {
         float opacity = 1.0f;
 
         Transform transform;           // PIXEL, TEXT, SHAPE, GROUP: tuvaldeki konum, boyut ve biçim (maskeleri birlikte taşınır)
+        // Sıvılaştırma (arka plan, PIXEL, TEXT, SHAPE): katmanın kendi uzayında, dönüşümden önce. Boş: yok. Alan
+        // paylaşılır ve değişmez kabul edilir; düzenleyen (Kui::LiquifyTool) kopyasını değiştirir.
+        std::shared_ptr<const Kutil::WarpField> liquify;
         std::string sourcePath = "";   // Eğer dışarıdan sürüklenmiş bir PNG ise orijinal yolu
 
         unsigned int thumbnailTextureID = 0;  // sahibi katman değilse (ör. kütüphane küçük resmi) silinmez

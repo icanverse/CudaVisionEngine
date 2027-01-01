@@ -33,6 +33,7 @@ namespace Kdata {
         CanvasStroke stroke;            // tuvalin bu karedeki fırça / silgi girdisi (geçici)
         TextEditData textEdit;          // metin aracının düzenlediği katman
         ShapeEditData shapeEdit;        // şekil aracının seçili katmanı ve taslağı (geçici)
+        GradientEditData gradientEdit;  // degrade aracı (geçici)
         ColorPickInput colorPick;       // renk seçicinin okuduğu yer (geçici)
         TransformEditData transformEdit; // dönüştürme aracı (geçici; dönüşüm katmandadır)
         MoveInput moveInput;            // taşıma aracının sürükleme girdisi (geçici)
@@ -87,6 +88,7 @@ namespace Kdata {
             crop.reset();
             textEdit = TextEditData{};
             shapeEdit = ShapeEditData{};
+            gradientEdit = GradientEditData{};
             colorPick = ColorPickInput{};
             transformEdit = TransformEditData{};
             colorTools = ColorToolData{};

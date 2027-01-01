@@ -4,6 +4,7 @@
 
 #include "Shape/ShapeStyle.h"
 #include "Text/TextStyle.h"
+#include "Transform/WarpField.h"
 
 namespace Kdata {
 
@@ -32,7 +33,9 @@ namespace Kdata {
         TRANSFORM,              // katman dönüştürme: ölçek, döndürme, bükme
         SELECT_WAND,            // sihirli değnek ve renk aralığı
         CLONE_STAMP,            // klonlama (rötuş katmanına)
-        HEAL                    // iyileştirme (rötuş katmanına)
+        HEAL,                   // iyileştirme (rötuş katmanına)
+        GRADIENT,               // degrade: renk geçişi katmanı; maske düzenlenirken maskeye geçiş
+        LIQUIFY                 // sıvılaştırma: itme, şişirme, büzme, döndürme
     };
 
     enum class InstantAction {
@@ -99,6 +102,24 @@ namespace Kdata {
         ShapeType currentShape = ShapeType::SQUARE;
         ShapeStyle style;
         int suggestedSide = 0;          // kalınlığın önerildiği belgenin kısa kenarı
+    };
+
+    using GradientKind = Kutil::GradientKind;
+    using GradientStyle = Kutil::GradientStyle;
+
+    // Sıradaki degradenin ayarları; degrade katmanı seçiliyken düzenleyici katmanınkini değiştirir (Kui::GradientTool).
+    struct GradientToolContext {
+        GradientStyle style;
+        GradientKind maskKind = GradientKind::LINEAR;
+        bool maskReversed = false;      // false: başta görünür, sonda gizli
+        bool maskMultiply = false;      // var olan maskeyi değiştirmez, onunla çarpılır
+    };
+
+    struct LiquifyToolContext {
+        Kutil::WarpBrushMode mode = Kutil::WarpBrushMode::PUSH;
+        float radius = 120.0f;          // proje pikseli
+        float strength = 0.6f;
+        int suggestedSide = 0;          // boyutun önerildiği belgenin kısa kenarı
     };
 
     struct ColorPickContext {
@@ -182,6 +203,8 @@ namespace Kdata {
         BrushToolContext brushCtx;
         EraseToolContext eraseCtx;
         ShapeToolContext shapeCtx;
+        GradientToolContext gradientCtx;
+        LiquifyToolContext liquifyCtx;
         ColorPickContext colorPickCtx;
         SelectionToolContext selectionCtx;
         ColorSelectContext colorSelectCtx;

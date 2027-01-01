@@ -9,6 +9,7 @@
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
 #include "Processing/MaskOperations.h"
+#include "Layers/GradientEditor.h"
 #include "Layers/MaskMenu.h"
 #include "Theme/SircaTheme.h"
 #include "imgui.h"
@@ -477,6 +478,8 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         ToolboxUI::drawIcon(drawList, Icon::Material,
                             ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
                             ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 240));
+    } else if (layer.type == Kdata::LayerType::SHAPE && layer.shape.type == Kdata::ShapeType::GRADIENT) {
+        Kui::GradientEditor::strip(drawList, thumbMin, thumbMax, layer.shape.gradient);
     } else if (layer.type == Kdata::LayerType::SHAPE) {
         // Şekil: kendi renginde simgesi; açık renk koyu, koyu renk açık zeminde
         const float* color = layer.shape.style.color;

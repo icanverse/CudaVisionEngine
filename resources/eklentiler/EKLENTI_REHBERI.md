@@ -79,7 +79,8 @@ ikonu temanın rengiyle boyar. İkon verilmezse kademeye göre varsayılan ikon 
 ### Uygulama özelliği (OZELLIK)
 
 `OZELLIK sunum` uygulamada hazır duran sunum araçlarını (tam ekran gösterim, müzik ve sayfa sesleri,
-sayfa geçişleri, Sunum ayarları) görünür yapar. Her kademede yazılabilir; bu sürümde tek ad `sunum`'dur.
+sayfa geçişleri, Sunum ayarları) görünür yapar. Her kademede yazılabilir; bu sürümdeki adlar `sunum` ve
+`birlestirme`'dir (odak birleştirme).
 Eklenti kapatılınca araçlar gizlenir, belgelerdeki sunum verisi silinmez.
 
 ### Ayar (KADEME cekirdek)

@@ -17,7 +17,7 @@ bool hasData(const Kdata::PagesData& pages) {
     const Kdata::PresentationSettings& settings = pages.settings;
     return !settings.musicPath.empty() || settings.autoAdvance > 0.0f || settings.loopShow ||
            std::any_of(pages.pages.begin(), pages.pages.end(),
-                       [](const Kdata::PageData& page) { return !page.audioPath.empty() || !page.transition.id.empty(); });
+                       [](const Kdata::PageData& page) { return !page.audioPath.empty() || !page.transition.id.empty() || page.motion.kind != Kdata::PageMotionKind::NONE; });
 }
 
 void openPluginPage(Kdata::WorkspaceStateData& state) {

@@ -50,6 +50,11 @@ if(KIVILCIM_RAW)
     target_compile_definitions(kivilcim-io PRIVATE KIVILCIM_RAW=1)
 endif()
 
+# Yazdırma (GDI), HEIC / AVIF (WIC)
+if(WIN32)
+    target_link_libraries(kivilcim-io PRIVATE gdi32 winspool windowscodecs ole32)
+endif()
+
 # WebP (libwebp, kök CMake)
 target_link_libraries(kivilcim-io PRIVATE webp webpdemux libwebpmux)
 target_include_directories(kivilcim-io PRIVATE "${libwebp_SOURCE_DIR}/src")

@@ -9,6 +9,7 @@
 #include "Mask/SelectionMask.h"
 #include "Render/ImageAnalysis.h"
 #include "Transform/LayerResampler.h"
+#include "Transform/WarpSampler.h"
 
 #include <cstdint>
 #include <memory>
@@ -20,6 +21,7 @@ namespace Krender { class ColorProfile; }
 #include <vector>
 
 class EngineFactory;
+namespace Kdepth { class DepthMap; class DepthLayerDocument; }
 class CudaDynamicTexture;
 
 namespace Kui {
@@ -166,6 +168,8 @@ namespace Kui {
         // katmana göredir; orada rötuş katmanı opaklıksız ve ayarsız (yazıldığı gibi) görünür.
         bool sampleAt(const Kdata::LayerData& layers, const LayerStack& layerStack, Kdata::SampleScope scope,
                       Kivilcim::Core::Cuda::CudaBuffer<unsigned char>& rgba);
+        // Son render'daki sahnenin derinliği: fiziksel katman, yoksa fotoğraftan kestirilen; hata: nullptr.
+        [[nodiscard]] const Kdepth::DepthMap* sceneDepth() { return adjustmentDepth(); }
         // Belge çözünürlüğündeki yardımcı hattı bırakır (gerekince yeniden kurulur).
         void releaseDocumentPipeline() { documentBackground.reset(); }
 
@@ -185,6 +189,7 @@ namespace Kui {
             Kdata::PixelMask mask;
             unsigned long long maskRevision;
             Kdata::Transform transform;
+            std::uint64_t liquify;
             bool operator==(const LayerSignature&) const = default;
         };
 
@@ -193,6 +198,7 @@ namespace Kui {
             unsigned long long revision = ~0ULL;
             const unsigned char* source = nullptr;   // ölçeklendiği katman tamponu (kopyala-yaz sonrası değişir)
             std::uint64_t transform = 0;             // dönüşüm zincirinin imzası (0: yok)
+            std::uint64_t liquify = 0;               // sıvılaştırmanın sürümü (0: yok)
         };
 
         struct ScaledMask {
@@ -271,6 +277,9 @@ namespace Kui {
         // Katmanın ayarlarının gördüğü içeriğin anahtarı (grupta üyelerin durumu).
         [[nodiscard]] std::uint64_t contentKeyOf(const Kdata::LayerData& layers, int index, const LayerStack& layerStack) const;
         bool presentDisplay(const LayerStack& layerStack);
+        // Derinlikli ayarların haritasını seçer: en üstteki fiziksel katman; yoksa kaynaktan tahmin (gerekince, bir kez).
+        void selectDepth(const Kdata::LayerData& layers, const LayerStack& layerStack);
+        [[nodiscard]] const Kdepth::DepthMap* adjustmentDepth();
         // Katmanın bu hattın boyutundaki pikselleri (LayerStack proxy boyutundan farklıysa: metin yeniden
         // çizilir, diğerleri büyütülür).
         const unsigned char* layerPixels(const Kdata::Layer& layer, const LayerStack& layerStack, const Kutil::TransformChain& chain);
@@ -313,6 +322,13 @@ namespace Kui {
         std::uint64_t sourceKey = 0;             // yüklenen kaynağın sırası (giriş imzasında)
         Krender::ImageHistogram histogram;
         bool histogramValid = false;
+
+        const Kdepth::DepthLayerDocument* depthDocument = nullptr;      // render() boyunca geçerli
+        std::uint64_t depthKey = 0;                                     // haritanın sürümü (ayar imzalarında)
+        std::unique_ptr<Kdepth::DepthMap> estimatedDepth;               // kaynaktan tahmin; kaynak değişince bırakılır
+
+        Kutil::WarpSampler warper;
+        Kivilcim::Core::Cuda::CudaBuffer<unsigned char> warped;         // sıvılaştırılan katmanın geçici kopyası
 
         const LightingPipeline* lightingSource = nullptr;
         MaterialPipeline* materialSource = nullptr;

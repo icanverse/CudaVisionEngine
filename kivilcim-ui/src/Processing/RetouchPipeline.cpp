@@ -66,6 +66,7 @@ int RetouchPipeline::resolveLayer(Kdata::WorkspaceStateData& state, LayerStack& 
 bool RetouchPipeline::prepare(Kdata::WorkspaceStateData& state, LayerStack& layerStack, AdjustmentPipeline& adjustments) {
     const int id = resolveLayer(state, layerStack);
     if (id < 0 || !adjustments.sampleAt(state.layers, layerStack, state.tools.retouchCtx.scope, sample)) return false;
+    layerStack.bakeLiquify(state.layers.layers[Kdata::LayerTree::indexOf(state.layers, id)]);
     base = layerStack.pixelBuffer(id);
     target = layerStack.beginPixelWrite(id);
     targetKeep = layerStack.pixelBuffer(id);

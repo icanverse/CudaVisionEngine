@@ -47,6 +47,26 @@ bool sampleInput(const Kdata::WorkspaceStateData& state, const Kutil::CanvasTran
     return true;
 }
 
+// İmlecin altındaki derinlik (derinlikli ayar açıkken).
+bool sampleDepth(const Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform, float& depth) {
+    const Kdata::AdjustmentInput* input = state.colorTools.input;
+    if (input == nullptr || input->depth.empty()) return false;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const Kutil::RoiPoint point = transform.screenToNormalized({mouse.x, mouse.y});
+    if (point.x < 0.0f || point.x >= 1.0f || point.y < 0.0f || point.y >= 1.0f) return false;
+    const int x = static_cast<int>(point.x * static_cast<float>(input->depthWidth));
+    const int y = static_cast<int>((1.0f - point.y) * static_cast<float>(input->depthHeight));
+    float sum = 0.0f;
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            const int sx = std::clamp(x + dx, 0, input->depthWidth - 1), sy = std::clamp(y + dy, 0, input->depthHeight - 1);
+            sum += input->depth[static_cast<std::size_t>(sy) * input->depthWidth + sx];
+        }
+    }
+    depth = sum / 25.0f;
+    return true;
+}
+
 } // namespace
 
 bool ColorRangeTool::pickParameter(Kdata::WorkspaceStateData& state, const Kutil::CanvasTransform& transform, bool hovered, bool activated) {
@@ -58,6 +78,16 @@ bool ColorRangeTool::pickParameter(Kdata::WorkspaceStateData& state, const Kutil
         return false;
     }
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const Krender::AdjustmentDefinition* definition = LayerAdjustments::definition(*adjustment);
+    const int index = definition != nullptr ? definition->parameterIndex(key) : -1;
+    if (index >= 0 && !definition->parameters[index].isText()) {
+        float depth = 0.0f;
+        if (activated && sampleDepth(state, transform, depth)) {
+            adjustment->setValue(key, std::clamp(depth, definition->parameters[index].minimum, definition->parameters[index].maximum));
+            key.clear();
+        }
+        return true;
+    }
     float picked[3];
     if (activated && sampleInput(state, transform, picked)) {
         const auto byte = [](float channel) { return static_cast<int>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f)); };

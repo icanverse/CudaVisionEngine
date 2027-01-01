@@ -1,6 +1,7 @@
 #include "Layers/MaskMenu.h"
 #include "Platform/Locale.h"
 
+#include "Layers/GradientEditor.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/MaskOperations.h"
@@ -72,6 +73,7 @@ void MaskMenu::brushPanel(Kdata::WorkspaceStateData& state) {
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
     // Fırçanın yönü; silgi hep tersini yapar.
+    ImGui::BeginDisabled(tools.activeCanvasTool == Kdata::CanvasTool::GRADIENT);
     const bool reveal = brush.maskReveal != erasing;
     if (ToolboxUI::toolButton("Gizle##Maske", Icon::Hidden, 22.0f, !reveal, tr("Gizle: boyanan yer görünmez / ayar etkisiz"))) {
         brush.maskReveal = erasing;
@@ -80,14 +82,23 @@ void MaskMenu::brushPanel(Kdata::WorkspaceStateData& state) {
     if (ToolboxUI::toolButton("Goster##Maske", Icon::Visible, 22.0f, reveal, tr("Göster: boyanan yer görünür / ayar etkili"))) {
         brush.maskReveal = !erasing;
     }
+    ImGui::EndDisabled();
     ImGui::SameLine(0.0f, 14.0f);
-    if (ToolboxUI::toolButton("Firca##Maske", Icon::Brush, 22.0f, !erasing, tr("Fırça"))) tools.activeCanvasTool = Kdata::CanvasTool::BRUSH;
+    if (ToolboxUI::toolButton("Firca##Maske", Icon::Brush, 22.0f, tools.activeCanvasTool == Kdata::CanvasTool::BRUSH, tr("Fırça"))) tools.activeCanvasTool = Kdata::CanvasTool::BRUSH;
     ImGui::SameLine();
     if (ToolboxUI::toolButton("Silgi##Maske", Icon::Erase, 22.0f, erasing, tr("Silgi: fırçanın tersini yapar"))) {
         tools.activeCanvasTool = Kdata::CanvasTool::ERASE;
     }
+    ImGui::SameLine();
+    const bool gradient = tools.activeCanvasTool == Kdata::CanvasTool::GRADIENT;
+    if (ToolboxUI::toolButton("Degrade##Maske", Icon::Gradient, 22.0f, gradient, tr("Degrade: maskeye yumuşak geçiş"))) {
+        tools.activeCanvasTool = Kdata::CanvasTool::GRADIENT;
+    }
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
+    if (gradient) {
+        GradientEditor::maskPanel(state);
+    } else {
     SircaWidgets::SliderOptions size;
     size.logarithmic = true;
     size.resetValue = 15.0f;
@@ -103,6 +114,7 @@ void MaskMenu::brushPanel(Kdata::WorkspaceStateData& state) {
     float& strength = erasing ? tools.eraseCtx.opacity : brush.maskOpacity;
     float percent = strength * 100.0f;
     if (SircaWidgets::propertySlider(tr("Güç"), "##MaskeGuc", &percent, 0.0f, 100.0f, "%.0f%%", full)) strength = percent / 100.0f;
+    }
 
     ImGui::Dummy(ImVec2(0.0f, 6.0f));
     ImGui::Checkbox(tr("Gizlenen yeri kırmızı göster"), &layers.maskOverlay);

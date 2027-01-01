@@ -35,6 +35,11 @@ Phrase phrase(const std::string& feature, int direction) {
     if (feature == "eski_film") return {tr("Eski film görünümü ver"), tr("eski film görünümü verdim")};
     if (feature == "film_greni") return {tr("Film greni ekle"), tr("film greni ekledim")};
     if (feature == "vinyet") return {tr("Kenarları karart"), tr("kenarları kararttım")};
+    if (feature == "derinlik_bulanik") return {tr("Arka planı bulanıklaştır"), tr("arka planı bulanıklaştırdım")};
+    if (feature == "sis") return {tr("Sis ekle"), tr("uzaklara sis ekledim")};
+    if (feature == "degrade") return {tr("Degrade ekle"), tr("Degrade aracını açtım, görüntünün üstünde sürükleyerek çizebilirsin.")};
+    if (feature == "sivilastir") return {tr("Sıvılaştır"), tr("Sıvılaştırma fırçasını açtım, değiştirmek istediğin yerin üstünden sürükle.")};
+    if (feature == "yazdir") return {tr("Yazdır"), tr("Yazdırma penceresini açtım.")};
     if (feature == "ufuk") return {tr("Ufku düzelt"), tr("ufku düzelttim")};
     if (feature == "perspektif") return {tr("Perspektifi düzelt"), tr("Perspektif ayarını açtım, değeri Özellikler'den seçebilirsin.")};
     if (feature == "lens") return {tr("Lens bozulmasını düzelt"), tr("Lens ayarını açtım, lensini Özellikler'den seçebilirsin.")};

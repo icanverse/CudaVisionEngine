@@ -241,6 +241,17 @@ std::vector<Wish> WishParser::parse(std::string_view text) const {
             if (previous.percent == 0.0f) previous.percent = wishes[i].percent;
         }
     }
+    // "Arka fon flu olsun ama kişi net kalsın": aynı isteğin ikinci anlatımı ayrı bir istek değildir.
+    for (std::size_t i = 1; i < wishes.size();) {
+        const Feature* feature = catalog.find(wishes[i].feature);
+        const bool repeated = feature != nullptr && feature->action != "renk_degistir" &&
+                              std::any_of(wishes.begin(), wishes.begin() + static_cast<std::ptrdiff_t>(i), [&](const Wish& earlier) {
+                                  return earlier.certain() && earlier.feature == wishes[i].feature && earlier.color == wishes[i].color &&
+                                         earlier.direction == wishes[i].direction;
+                              });
+        if (repeated) wishes.erase(wishes.begin() + static_cast<std::ptrdiff_t>(i));
+        else ++i;
+    }
     for (Wish& wish : wishes) {
         if (wish.certain()) wish.question = missing(wish);
     }

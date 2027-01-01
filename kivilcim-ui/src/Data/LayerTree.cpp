@@ -64,6 +64,8 @@ bool LayerTree::isShown(const LayerData& layers, int index) {
 }
 
 bool LayerTree::canTransform(const Layer& layer) {
+    // Degrade tüm katmanı kaplar; yeri kendi uçlarıyla değişir.
+    if (layer.type == LayerType::SHAPE && layer.shape.type == ShapeType::GRADIENT) return false;
     return !layer.isBackground && (layer.type == LayerType::PIXEL || layer.type == LayerType::TEXT ||
                                     layer.type == LayerType::SHAPE || layer.type == LayerType::GROUP);
 }

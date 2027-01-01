@@ -20,6 +20,8 @@ namespace Kdata {
         SAVE_AS_DIALOG,         // Farklı Kaydet Modalı
         EXPORT_SETTINGS,        // Çıktı Ayarları Penceresi
         IMPORT_DIALOG,          // İçe Aktarma Modalı
+        FOCUS_STACK,            // Odak birleştirme penceresi
+        PRINT,                  // Dosya › Yazdır
         PREFERENCES             // Motor/Proje Ayarları
     };
 

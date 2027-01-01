@@ -34,6 +34,8 @@ namespace Kdata {
         bool began = false;
         bool ended = false;
         std::vector<Kutil::RoiPoint> points;
+        float seconds = 0.0f;       // karenin süresi (sıvılaştırma dururken de sürer)
+        bool reversed = false;      // Alt basılı (sıvılaştırma: tersi)
 
         void clearFrame() {
             began = false;
@@ -116,6 +118,15 @@ namespace Kdata {
         Kutil::ShapeContent pending;            // LAYER_ADD_SHAPE ile oluşturulacak şekil (tuval uzayında)
         std::vector<Kutil::RoiPoint> draft;     // çizilmekte olan vektör yolunun noktaları (tuval uzayında)
         int historyHoldFrame = -1;              // bu karede geri alma adımı alınmaz (yeni pikseller sonraki karede)
+    };
+
+    // Degrade aracının durumu.
+    struct GradientEditData {
+        bool newLayer = false;                  // sıradaki sürükleme seçili degradeyi değiştirmez, yeni katman açar
+        int selectedStop = 0;
+        bool maskRequested = false;             // maskStart → maskEnd geçişi maskeye yazılır (Kui::MaskOperations tüketir)
+        Kutil::RoiPoint maskStart;              // tuval uzayı (normalize)
+        Kutil::RoiPoint maskEnd;
     };
 
     // Renk seçici: tuval okunacak yeri yazar, Kui::ColorPicker rengi doldurur ve onaylanınca araçlara verir. Normalize.

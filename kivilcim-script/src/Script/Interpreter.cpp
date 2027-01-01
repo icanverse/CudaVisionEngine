@@ -38,7 +38,7 @@ bool isImageFile(const fs::path& path) {
     const std::u8string raw = path.extension().u8string();   // string() Windows'ta istisna atabilir
     const std::string extension = lower(std::string(raw.begin(), raw.end()));
     if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".webp" || extension == ".bmp" || extension == ".tga" ||
-        extension == ".tif" || extension == ".tiff") {
+        extension == ".tif" || extension == ".tiff" || extension == ".heic" || extension == ".heif" || extension == ".avif") {
         return true;
     }
     // RAW (Kio::RawDecoder::extensions() ile aynı liste; betik modülü kivilcim-io'ya bağlı değil).

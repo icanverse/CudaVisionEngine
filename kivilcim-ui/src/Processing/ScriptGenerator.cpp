@@ -365,6 +365,10 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
     int textCount = 0, lightCount = 0, depthCount = 0;
     for (int index = 0; index < static_cast<int>(state.layers.layers.size()); ++index) {
         const Kdata::Layer& layer = state.layers.layers[index];
+        if (layer.liquify != nullptr && Kdata::LayerTree::isShown(state.layers, index)) {
+            note("\"" + layer.name + "\": sıvılaştırma betikte yok, katman sıvılaştırılmadan yazıldı",
+                 "\"" + layer.name + "\": liquify is not in scripts, the layer was written without it");
+        }
         if (layer.isBackground) continue;
         if (!Kdata::LayerTree::isShown(state.layers, index)) {
             note("\"" + layer.name + "\" gizli olduğu için atlandı", "\"" + layer.name + "\" is hidden and was skipped");

@@ -465,6 +465,7 @@ namespace Kivilcim {
                 if (layer.type == Kdata::LayerType::GROUP) meta << "L_EXPANDED: " << layer.isExpanded << "\n";
                 if (layer.isClipped) meta << "L_CLIPPED: 1\n";
                 if (layer.isRetouch) meta << "L_RETOUCH: 1\n";
+                if (layer.liquify != nullptr && !layer.liquify->isIdentity()) meta << "L_LIQUIFY: " << layer.liquify->encode() << "\n";
                 if (layer.pixelMask.exists()) meta << "L_MASK: " << layer.pixelMask.id << " " << layer.pixelMask.enabled << "\n";
                 for (const auto& adjustment : layer.adjustments) {
                     if (adjustment.kind.empty() || adjustment.kind.find_first_of(" \t\r\n") != std::string::npos) continue;
@@ -525,7 +526,15 @@ namespace Kivilcim {
                          << style.color[0] << " " << style.color[1] << " " << style.color[2] << " " << style.color[3] << "\n";
                     meta << std::setprecision(9) << "L_SHAPE_POINTS: " << shape.points.size();
                     for (const Kutil::RoiPoint& point : shape.points) meta << " " << point.x << " " << point.y;
-                    meta << "\n" << std::setprecision(6);
+                    meta << "\n";
+                    if (shape.type == Kdata::ShapeType::GRADIENT) {
+                        meta << std::setprecision(7) << "L_GRADIENT: " << static_cast<int>(shape.gradient.kind) << " " << shape.gradient.stops.size();
+                        for (const Kutil::GradientStop& stop : shape.gradient.stops) {
+                            meta << " " << stop.position << " " << stop.color[0] << " " << stop.color[1] << " " << stop.color[2] << " " << stop.color[3];
+                        }
+                        meta << "\n";
+                    }
+                    meta << std::setprecision(6);
                 }
                 if (layer.type == Kdata::LayerType::LIGHT) {
                     // Işık katmanı: ayarlar yazılır, aydınlatma açılışta yeniden üretilir.
@@ -729,6 +738,11 @@ namespace Kivilcim {
                     else if (line.find("L_PARENT: ") == 0) tempLayer.parentId = std::stoi(line.substr(10));
                     else if (line.find("L_EXPANDED: ") == 0) tempLayer.isExpanded = (line.substr(12) == "1");
                     else if (line.find("L_RETOUCH: ") == 0) tempLayer.isRetouch = (line.substr(11) == "1");
+                    else if (line.find("L_LIQUIFY: ") == 0) {
+                        Kutil::WarpField field;
+                        if (Kutil::WarpField::decode(line.substr(11), field)) tempLayer.liquify = std::make_shared<const Kutil::WarpField>(std::move(field));
+                        else broken = true;
+                    }
                     else if (line.find("L_CLIPPED: ") == 0) tempLayer.isClipped = (line.substr(11) == "1");
                     else if (line.find("L_MASK: ") == 0) {
                         std::istringstream values(line.substr(8));
@@ -836,11 +850,26 @@ namespace Kivilcim {
                         int type = 0, mode = 0, smooth = 0, closed = 0;
                         values >> type >> mode >> style.thickness >> style.cornerRadius >> smooth >> closed
                                >> style.color[0] >> style.color[1] >> style.color[2] >> style.color[3];
-                        knownNumber(type, 3);
-                        shape.type = static_cast<Kdata::ShapeType>(std::clamp(type, 0, 3));
+                        knownNumber(type, static_cast<int>(Kdata::ShapeType::GRADIENT));
+                        shape.type = static_cast<Kdata::ShapeType>(std::clamp(type, 0, static_cast<int>(Kdata::ShapeType::GRADIENT)));
                         style.drawMode = mode != 0 ? Kdata::ShapeDrawMode::FILL : Kdata::ShapeDrawMode::STROKE;
                         style.smooth = smooth != 0;
                         shape.closed = closed != 0;
+                    }
+                    else if (line.find("L_GRADIENT: ") == 0) {
+                        std::istringstream values(line.substr(12));
+                        int kind = 0;
+                        std::size_t count = 0;
+                        values >> kind >> count;
+                        knownNumber(kind, static_cast<int>(Kutil::GradientKind::ANGULAR));
+                        Kutil::GradientStyle& gradient = tempLayer.shape.gradient;
+                        gradient.kind = static_cast<Kutil::GradientKind>(std::clamp(kind, 0, static_cast<int>(Kutil::GradientKind::ANGULAR)));
+                        std::vector<Kutil::GradientStop> stops;
+                        Kutil::GradientStop stop;
+                        while (stops.size() < count && values >> stop.position >> stop.color[0] >> stop.color[1] >> stop.color[2] >> stop.color[3]) {
+                            stops.push_back(stop);
+                        }
+                        if (!stops.empty()) gradient.stops = std::move(stops);
                     }
                     else if (line.find("L_SHAPE_POINTS: ") == 0) {
                         std::istringstream values(line.substr(16));

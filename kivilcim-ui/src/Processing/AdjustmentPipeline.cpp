@@ -5,6 +5,8 @@
 #include "EngineFactory/EngineFactory.cuh"
 #include "OperationWrapper.cuh"
 #include "Data/LayerTree.h"
+#include "Depth/DepthEffects.h"
+#include "Depth/DepthLayerDocument.h"
 #include "Kernels/BlendModes.cuh"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
@@ -34,6 +36,11 @@ namespace Kui {
 namespace {
 
 constexpr float MASK_TINT = 0.55f;   // düzenlenen maskenin gizlediği yerin kırmızı örtüsü
+
+// Katmanın sıvılaştırmasının sürümü; 0: yok.
+std::uint64_t liquifyKey(const Kdata::Layer& layer) {
+    return layer.liquify != nullptr ? layer.liquify->getRevision() : 0;
+}
 
 } // namespace
 
@@ -200,6 +207,9 @@ void AdjustmentPipeline::release() {
     backgroundRgb.reset();
     adjustedLayers.clear();
     scaledLayers.clear();
+    estimatedDepth.reset();
+    depthDocument = nullptr;
+    depthKey = 0;
     adjustmentMasks.clear();
     movedMasks.clear();
     detailedLayers.clear();
@@ -301,6 +311,8 @@ const float* AdjustmentPipeline::adjustedBackgroundAt(const Kdata::LayerData& la
             if (layer.isBackground) { background = &layer; break; }
         }
         documentBackground->maskSource = maskSource;
+        documentBackground->depthDocument = depthDocument;
+        documentBackground->depthKey = depthKey;
         documentBackground->processBackground(background);
         documentBackground->hasRendered = true;   // aynı ayarlarla tekrar istenirse yeniden işlenmez
         return documentBackground->backgroundRgb.data();
@@ -362,6 +374,7 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
     if (!isReady()) return false;
 
     maskSource = &layerStack;
+    selectDepth(layers, layerStack);
     const Kdata::PixelMask* editedMask = !offscreen && layers.maskEditing && layers.maskOverlay ? layers.activeMask() : nullptr;
     overlayMask = editedMask != nullptr ? editedMask->id : 0;
     if (overlayMask != 0) overlayChain = chainOf(layers, layers.activeLayerIndex);
@@ -371,7 +384,7 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
         signature.push_back({layer.id, layer.isVisible, layer.opacity,
                              static_cast<int>(layer.blendMode), static_cast<int>(layer.type),
                              adjustmentsKey(layer.adjustments), layer.parentId, layer.isClipped, layer.pixelMask,
-                             layerStack.maskRevision(layer.pixelMask.id), layer.transform});
+                             layerStack.maskRevision(layer.pixelMask.id), layer.transform, liquifyKey(layer)});
     }
 
     // Özelliklerde başka ayar açıldıysa yalnızca onun girişi yakalanır (aşağıda).
@@ -465,12 +478,14 @@ void AdjustmentPipeline::processBackground(const Kdata::Layer* background) {
     static const std::vector<Kdata::LayerAdjustment> noAdjustments;
     const std::vector<Kdata::LayerAdjustment>& adjustments = background ? background->adjustments : noAdjustments;
 
-    const std::uint64_t signature = adjustmentsKey(adjustments);
-    if (hasRendered && signature == backgroundSignature && pendingCapture(adjustments, 0) == 0) return;
+    const std::uint64_t liquify = background != nullptr ? liquifyKey(*background) : 0;
+    const std::uint64_t signature = adjustmentsKey(adjustments) ^ (liquify * 0x9E3779B97F4A7C15ull);
+    if (hasRendered && signature == backgroundSignature && pendingCapture(adjustments, liquify) == 0) return;
 
     // Her seferinde değişmeyen orijinalden başlanır (tahribatsız).
-    engine->updateDeviceData(sourceFloat.data());
-    applyAdjustments(adjustments, {});
+    if (liquify != 0) warper.rgbFloat(sourceFloat.data(), engine->getDeviceData(), proxyWidth, proxyHeight, *background->liquify);
+    else engine->updateDeviceData(sourceFloat.data());
+    applyAdjustments(adjustments, {}, nullptr, liquify);
     backgroundRgb.copyFromDevice(engine->getDeviceData(), backgroundRgb.size());
     backgroundSignature = signature;
 }
@@ -478,7 +493,7 @@ void AdjustmentPipeline::processBackground(const Kdata::Layer* background) {
 const unsigned char* AdjustmentPipeline::processPixelLayer(const Kdata::Layer& layer, const unsigned char* pixels,
                                                            unsigned long long contentRevision,
                                                            const Kutil::TransformChain& chain) {
-    const std::uint64_t contentKey = (static_cast<std::uint64_t>(contentRevision) + 1) ^ chain.signature();
+    const std::uint64_t contentKey = (static_cast<std::uint64_t>(contentRevision) + 1) ^ chain.signature() ^ (liquifyKey(layer) * 0x9E3779B97F4A7C15ull);
     const bool capture = pendingCapture(layer.adjustments, contentKey) != 0;
     if (!capture && !LayerAdjustments::hasVisible(layer.adjustments)) {
         adjustedLayers.erase(layer.id);
@@ -726,6 +741,11 @@ const unsigned char* AdjustmentPipeline::pixelMask(const Kdata::PixelMask& mask,
 
 std::uint64_t AdjustmentPipeline::adjustmentsKey(const std::vector<Kdata::LayerAdjustment>& adjustments) const {
     std::uint64_t key = LayerAdjustments::signature(adjustments);
+    for (const Kdata::LayerAdjustment& adjustment : adjustments) {
+        if (!adjustment.isVisible) continue;
+        const Krender::AdjustmentDefinition* definition = LayerAdjustments::definition(adjustment);
+        if (definition != nullptr && definition->usesDepth()) key = (key ^ (depthKey + 0xD5)) * 1099511628211ull;
+    }
     if (maskSource == nullptr) return key;
     for (const Kdata::LayerAdjustment& adjustment : adjustments) {
         if (!adjustment.isVisible || !adjustment.pixelMask.exists()) continue;
@@ -736,9 +756,9 @@ std::uint64_t AdjustmentPipeline::adjustmentsKey(const std::vector<Kdata::LayerA
 
 std::uint64_t AdjustmentPipeline::contentKeyOf(const Kdata::LayerData& layers, int index, const LayerStack& layerStack) const {
     const Kdata::Layer& layer = layers.layers[index];
-    if (layer.isBackground) return 0;
+    if (layer.isBackground) return liquifyKey(layer);
     std::uint64_t key = static_cast<std::uint64_t>(layerStack.getContentRevision()) + 1;
-    if (layer.type != Kdata::LayerType::GROUP) return key;
+    if (layer.type != Kdata::LayerType::GROUP) return key ^ (liquifyKey(layer) * 0x9E3779B97F4A7C15ull);
     const auto mix = [&](std::uint64_t value) { key = (key ^ value) * 1099511628211ull; };
     for (int i = Kdata::LayerTree::subtreeBegin(layers, index); i < index; ++i) {
         const Kdata::Layer& member = layers.layers[i];
@@ -749,6 +769,7 @@ std::uint64_t AdjustmentPipeline::contentKeyOf(const Kdata::LayerData& layers, i
         mix(layerStack.maskRevision(member.pixelMask.id));
         mix(adjustmentsKey(member.adjustments));
         mix(chainOf(layers, i).signature());
+        mix(liquifyKey(member));
     }
     return key;
 }
@@ -761,14 +782,22 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
     const int stackWidth = layerStack.getWidth();
     const int stackHeight = layerStack.getHeight();
     const std::uint64_t transform = chain.signature();
-    if (transform == 0 && stackWidth == proxyWidth && stackHeight == proxyHeight) return pixels;
+    const std::uint64_t liquify = liquifyKey(layer);
+    if (transform == 0 && liquify == 0 && stackWidth == proxyWidth && stackHeight == proxyHeight) return pixels;
     if (stackWidth <= 0 || stackHeight <= 0) return nullptr;
 
     // Katman belge çözünürlüğünde; bu hattın boyutu farklı (önizleme: küçük, dışa aktarma: büyük olabilir).
     ScaledLayer& scaled = scaledLayers[layerId];
     if (!scaled.pixels.empty() && scaled.revision == layerStack.getContentRevision() && scaled.source == pixels &&
-        scaled.transform == transform) {
+        scaled.transform == transform && scaled.liquify == liquify) {
         return scaled.pixels.data();
+    }
+    scaled.liquify = liquify;
+    const unsigned char* original = pixels;      // önbellek anahtarı: katmanın kendi tamponu
+    if (liquify != 0) {
+        warped.resizeDiscard(static_cast<std::size_t>(stackWidth) * stackHeight * 4);
+        warper.rgba8(pixels, warped.data(), stackWidth, stackHeight, *layer.liquify);
+        pixels = warped.data();
     }
     const std::size_t count = static_cast<std::size_t>(proxyWidth) * proxyHeight * 4;
     if (scaled.pixels.size() != count) scaled.pixels.resizeDiscard(count);
@@ -779,8 +808,8 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
         int sourceWidth = stackWidth, sourceHeight = stackHeight;
         const float enlarge = chain.magnification() * static_cast<float>(proxyWidth) / stackWidth;
         Kutil::TransformChain sourceChain = chain;
-        const bool isText = layer.type == Kdata::LayerType::TEXT;
-        const bool isShape = layer.type == Kdata::LayerType::SHAPE;
+        const bool isText = layer.type == Kdata::LayerType::TEXT && liquify == 0;      // sıvılaştırılan, pikselinden büyütülür
+        const bool isShape = layer.type == Kdata::LayerType::SHAPE && liquify == 0;
         const int factor = isText || isShape ? Kutil::LayerDetail::factorFor(enlarge) : 1;
         if (factor > 1) {
             // Büyütülen metin ve şekil yüksek çözünürlükte yeniden çizilir; ölçek sürüklenirken yalnızca kat değişince yenilenir.
@@ -825,12 +854,12 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
         }
         resampler.rgba8(source, sourceWidth, sourceHeight, scaled.pixels.data(), proxyWidth, proxyHeight, sourceChain);
         scaled.revision = layerStack.getContentRevision();
-        scaled.source = pixels;
+        scaled.source = original;
         return scaled.pixels.data();
     }
 
     // Şekil ve metin büyütülecekse bu boyutta ayarlarından yeniden çizilir (keskin; TextPipeline ile aynı ölçek).
-    const bool upscale = proxyWidth > stackWidth || proxyHeight > stackHeight;
+    const bool upscale = liquify == 0 && (proxyWidth > stackWidth || proxyHeight > stackHeight);
     if (upscale && layer.type == Kdata::LayerType::SHAPE) {
         std::vector<unsigned char> rgba;
         const float projectToBuffer = originalWidth > 0 ? static_cast<float>(proxyWidth) / originalWidth : 1.0f;
@@ -858,7 +887,7 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
 
     OperationWrapper::resizeRgba8(pixels, stackWidth, stackHeight, scaled.pixels.data(), proxyWidth, proxyHeight);
     scaled.revision = layerStack.getContentRevision();
-    scaled.source = pixels;
+    scaled.source = original;
     return scaled.pixels.data();
 }
 
@@ -869,7 +898,7 @@ std::uint64_t AdjustmentPipeline::pendingCapture(const std::vector<Kdata::LayerA
                                     [this](const Kdata::LayerAdjustment& adjustment) { return adjustment.id == watchedAdjustment; });
     if (found == adjustments.end()) return 0;
     std::uint64_t key = adjustmentsKey({adjustments.begin(), found});
-    for (const std::uint64_t part : {contentKey, sourceKey, static_cast<std::uint64_t>(watchedAdjustment)}) {
+    for (const std::uint64_t part : {contentKey, sourceKey, depthKey, static_cast<std::uint64_t>(watchedAdjustment)}) {
         key = (key ^ part) * 1099511628211ull;
     }
     key |= 1;   // 0 "gerek yok" demektir
@@ -925,6 +954,13 @@ void AdjustmentPipeline::applyAdjustments(const std::vector<Kdata::LayerAdjustme
             input.histogram = Krender::ImageHistogram::compute(engine->getDeviceData(), proxyWidth, proxyHeight, CHANNELS, coverage);
             input.image = Krender::SmallCopy::make(engine->getDeviceData(), proxyWidth, proxyHeight, CHANNELS, INPUT_SIDE);
             input.adjustmentId = watchedAdjustment;
+            input.depth.clear();
+            const Krender::AdjustmentDefinition* watched = LayerAdjustments::definition(adjustment);
+            if (const Kdepth::DepthMap* depth = watched != nullptr && watched->usesDepth() ? adjustmentDepth() : nullptr) {
+                depth->download(input.depth);
+                input.depthWidth = depth->getWidth();
+                input.depthHeight = depth->getHeight();
+            }
             ++input.revision;
         }
         if (!adjustment.isVisible) continue;
@@ -981,8 +1017,35 @@ void AdjustmentPipeline::pruneAdjustmentMasks(const Kdata::LayerData& layers) {
 
 void AdjustmentPipeline::applyAdjustment(const Kdata::LayerAdjustment& adjustment) {
     // Ayarın anlamı (parametre dönüşümleri, adım sırası, etkisiz değerler) kayıt defterinde tek yerde.
-    Krender::AdjustmentRegistry::apply(*engine, adjustment.kind,
-                                       LayerAdjustments::registryValues(adjustment));
+    const Krender::AdjustmentDefinition* definition = LayerAdjustments::definition(adjustment);
+    if (definition == nullptr) return;
+    const Krender::AdjustmentValues values = LayerAdjustments::registryValues(adjustment);
+    const bool needsDepth = definition->usesDepth() && values[0] != 0.0f;
+    Krender::AdjustmentRegistry::apply(*engine, adjustment.kind, values, needsDepth ? adjustmentDepth() : nullptr);
+}
+
+void AdjustmentPipeline::selectDepth(const Kdata::LayerData& layers, const LayerStack& layerStack) {
+    depthDocument = nullptr;
+    depthKey = 0;
+    for (auto layer = layers.layers.rbegin(); layer != layers.layers.rend(); ++layer) {
+        if (layer->type != Kdata::LayerType::DEPTH) continue;
+        const Kdepth::DepthLayerDocument* document = layerStack.getDepthDocument(layer->id);
+        if (document == nullptr || !document->isReady()) continue;
+        depthDocument = document;
+        depthKey = (document->getRevision() + 1) * 1000003ull + static_cast<std::uint64_t>(layer->id);
+        return;
+    }
+}
+
+const Kdepth::DepthMap* AdjustmentPipeline::adjustmentDepth() {
+    if (depthDocument != nullptr && depthDocument->isReady()) return &depthDocument->getDepth();
+    if (estimatedDepth == nullptr) {
+        // Ayarlardan etkilenmesin diye değişmeyen kaynaktan.
+        auto depth = std::make_unique<Kdepth::DepthMap>();
+        if (!Kdepth::DepthEffects::estimate(sourceFloat.data(), proxyWidth, proxyHeight, CHANNELS, *depth)) return nullptr;
+        estimatedDepth = std::move(depth);
+    }
+    return estimatedDepth.get();
 }
 
 } // namespace Kui

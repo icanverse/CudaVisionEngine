@@ -72,12 +72,18 @@ bool PaintPipeline::update(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     bool painted = false;
     MaskOperations::update(state, layerStack, selection, projectWidth);
 
+    if (liquify.update(state, layerStack, selection, projectWidth)) {
+        cancel();
+        return false;   // katman içeriği değişmez; birleştirme kaymanın sürümüne bakar
+    }
+
     if (input.began) {
         cancel();
         const bool onMask = MaskOperations::editing(state.layers);
         if (onMask && !beginMaskStroke(state, layerStack, selection, projectWidth)) cancel();
         const int layerId = onMask ? -1 : resolveTarget(state, layerStack, input.tool);
         if (layerId >= 0) {
+            layerStack.bakeLiquify(state.layers.layers[Kdata::LayerTree::indexOf(state.layers, layerId)]);
             strokeBase = layerStack.pixelBuffer(layerId);
             LayerStack::PixelBuffer* target = layerStack.beginPixelWrite(layerId);
             strokeTarget = layerStack.pixelBuffer(layerId);   // geri alma vuruş ortasında olsa da bellek canlı kalır

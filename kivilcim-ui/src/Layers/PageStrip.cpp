@@ -7,6 +7,7 @@
 #include "Theme/SircaTheme.h"
 #include "Audio/AudioPlayer.h"
 #include "Presentation/PresentationAudio.h"
+#include "Presentation/PageMotionPlayer.h"
 #include "Presentation/PresentationFeature.h"
 
 #include <algorithm>
@@ -316,6 +317,10 @@ void PageStrip::renderStrip(Kdata::WorkspaceStateData* state, float width) {
                         transitionPageId = pages.pages[contextIndex].id;
                         transitionAnchor = contextAnchor;
                         openTransition = true;
+                    }
+                    if (ImGui::BeginMenu(tr("Hareketli fotoğraf"))) {
+                        Kui::PageMotionPlayer::menuItems(*state, contextIndex);
+                        ImGui::EndMenu();
                     }
                     renderAudioMenu(state, contextIndex);
                 }

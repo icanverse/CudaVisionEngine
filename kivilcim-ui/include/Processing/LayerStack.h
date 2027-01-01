@@ -90,6 +90,8 @@ namespace Kui {
         // Katmanın içeriğini CPU'daki RGBA8 tampondan (belge çözünürlüğü, satır 0 alt kenar)
         // yeni bir tampona yükler; tampon yoksa oluşturur. Eski tampon geçmişte kalır.
         bool replacePixels(int layerId, const unsigned char* hostRgba);
+        // Sıvılaştırmayı piksel katmanının piksellerine işler (boyamadan, kesmeden önce). Yapılacak bir şey yoksa false.
+        bool bakeLiquify(Kdata::Layer& layer);
         [[nodiscard]] bool downloadPixels(int layerId, std::vector<unsigned char>& outRgba) const;
         [[nodiscard]] Kdepth::DepthLayerDocument* getDepthDocument(int layerId);
         [[nodiscard]] const Kdepth::DepthLayerDocument* getDepthDocument(int layerId) const;

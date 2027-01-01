@@ -12,8 +12,9 @@
 namespace Kplugin {
 
     // Motorun eklentilere sunduğu API'nin sürümü. Sözleşme (manifest alanları, katkı biçimleri,
-    // çekirdek imzası) geriye uyumsuz değişince artar. Manifestteki MOTOR_API bu aralıkta olmalı.
-    constexpr int ENGINE_API_VERSION = 1;
+    // çekirdek imzası) geriye uyumsuz değişince ya da eski sürümlerin
+    // tanımadığı bir satır gelince artar: eski sürüm eklentiyi "hatalı" değil "yeni sürüm gerekli" gösterir. Manifestteki MOTOR_API bu aralıkta olmalı.
+    constexpr int ENGINE_API_VERSION = 2;      // 2: OZELLIK birlestirme (Sırça 1.2)
     constexpr int MIN_ENGINE_API_VERSION = 1;
 
     // Paket klasöründeki manifest dosyasının adı.

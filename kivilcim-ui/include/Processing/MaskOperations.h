@@ -27,6 +27,8 @@ namespace Kui {
     private:
         // Piksel seçimiyle (sihirli değnek) eklenen maskeleri katmanın kendi düzleminde piksel maskesine çevirir.
         static void bakeRasterShapes(Kdata::LayerData& layers, LayerStack& layerStack, int projectWidth);
+        // Degrade aracının geçişini düzenlenen maskeye yazar (Kdata::GradientEditData).
+        static bool applyGradient(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection);
         static bool apply(Kdata::WorkspaceStateData& state, LayerStack& layerStack, const SelectionPipeline& selection,
                           int projectWidth, Kdata::MaskRequest request);
     };

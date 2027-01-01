@@ -250,6 +250,30 @@ OZELLIK vinyet "Vinyet" "Vignette"
   ORNEK "shade the edges" "darkness around the borders" "spotlight on the center"
 SON
 
+OZELLIK derinlik_bulanik "Arka planı bulanıklaştır" "Blur the background"
+  EYLEM ayar ayar.derinlik_bulaniklik miktar=16
+  YON 1
+  TERIM "bokeh" "arka plan* bulan*" "arka plan* flu*" "arkası* bulan*" "arkası* flu*" "arkayı bulan*" "arkayı flu*" "blur* the background" "blur* background" "background blur*" "alan derinli*" "depth of field"
+  ORNEK "arka planı bulanıklaştır" "arkayı flu yap" "arka plan flu olsun" "sadece kişi net kalsın"
+  ORNEK "blur the background" "bokeh effect" "shallow depth of field" "portre modu gibi olsun"
+  ORNEK "arkası bulanık olsun" "arka plan bulanıklığı ekle" "alan derinliği ver" "uzaktakileri bulanıklaştır"
+  ORNEK "portrait mode" "make the background blurry" "blurred background" "keep only the person sharp"
+  ORNEK "ön plan net arkası yumuşak" "arka fonu flulaştır" "profesyonel makine gibi arkası flu" "öndeki net kalsın arkası bulansın"
+  ORNEK "out of focus background" "soften the background" "dslr look with blurry background" "make the subject stand out with blur"
+SON
+
+OZELLIK sis "Sis" "Fog"
+  EYLEM ayar ayar.sis yogunluk=0.55
+  YON 1
+  TERIM "sis ekle*" "sis ver*" "sis olsun" "sis bas*" "add fog" "add mist" "add some fog" "fog effect" "mist effect"
+  ORNEK "sis ekle" "sisli olsun" "sisli bir hava ver" "dağlara sis çöksün"
+  ORNEK "add fog" "make it foggy" "misty morning" "fog in the distance"
+  ORNEK "uzaklara sis ver" "ortalığı sis bassın" "sis efekti" "puslu bir sabah gibi olsun"
+  ORNEK "add some mist" "fog effect" "cover the background with fog" "misty forest look"
+  ORNEK "sisli orman havası" "arkaya duman gibi sis" "korku filmi gibi sisli" "biraz sis olsun"
+  ORNEK "spooky fog" "let fog roll in" "put mist behind them" "foggy mood"
+SON
+
 OZELLIK ufuk "Ufku düzelt" "Straighten"
   EYLEM olcum
   YON 1
@@ -379,6 +403,34 @@ OZELLIK kirp "Kırp" "Crop"
   ORNEK "tighter framing" "chop the top"
 SON
 
+OZELLIK degrade "Degrade" "Gradient"
+  EYLEM arac degrade
+  TERIM "degrade*" "gradient*" "gradyan*"
+  ORNEK "degrade ekle" "renk geçişi yap" "yukarıdan aşağı degrade" "iki renk arasında geçiş"
+  ORNEK "add a gradient" "gradient overlay" "color transition from top" "linear gradient"
+  ORNEK "gradyan koy" "üstten mavi geçiş" "renk geçişli arka plan" "dairesel degrade"
+  ORNEK "radial gradient" "fade from one color to another" "gradient tool" "degrade aracı"
+SON
+
+OZELLIK sivilastir "Sıvılaştır" "Liquify"
+  EYLEM arac sivilastir
+  TERIM "sıvılaştır*" "liquify" "liquefy"
+  ORNEK "sıvılaştır" "burnumu küçült" "belimi incelt" "yüzümü incelt"
+  ORNEK "liquify" "make my nose smaller" "slim the waist" "make me thinner"
+  ORNEK "beni zayıf göster" "dudaklarımı büyüt" "gözlerimi büyüt" "çenemi küçült"
+  ORNEK "bigger eyes" "push the edges with a brush" "warp the picture" "slimmer face"
+  ORNEK "kollarımı incelt" "karnımı içeri çek" "saçı kabarık yap" "görüntüyü iterek şekillendir"
+  ORNEK "make my lips bigger" "reshape the body" "pull in the belly" "fluffier hair"
+SON
+
+OZELLIK yazdir "Yazdır" "Print"
+  EYLEM arac yazdir
+  TERIM "yazdır*" "yazıcı*" "print" "printer"
+  ORNEK "yazdır" "bunu yazıcıdan çıkar" "çıktı al" "kağıda bas"
+  ORNEK "print this" "print the photo" "send to the printer" "make a hard copy"
+  ORNEK "fotoğrafı bastır" "a4 kağıda yazdır" "print it on paper" "print it out"
+SON
+
 OZELLIK metin "Metin" "Text"
   EYLEM arac metin
   ORNEK "yazı ekle" "üzerine başlık yaz" "add text" "write a title on it"
@@ -421,7 +473,7 @@ KAPSAM_DISI
   ORNEK "replace the background" "add a dog" "what is the weather" "tell me a joke"
   ORNEK "hello how are you" "adamı sil" "insanları kaldır" "yanıma birini ekle"
   ORNEK "kedi ekle" "arka planı kaldır" "arka planı orman yap" "gökyüzünü değiştir"
-  ORNEK "gözlerimi aç" "beni zayıf göster" "gülümset" "saçımı sarı yap"
+  ORNEK "gözlerimi aç" "gülümset" "saçımı sarı yap"
   ORNEK "saat kaç" "dolar kaç" "naber" "selam"
   ORNEK "teşekkürler" "kimsin sen" "şarkı söyle" "bir şiir yaz"
   ORNEK "haberleri oku" "remove people" "erase the car" "delete the man"
@@ -431,12 +483,12 @@ KAPSAM_DISI
   ORNEK "exchange rate"
   ORNEK "eski sevgilimi çıkar" "arkadaki çocuğu yok et" "turistleri kaldır" "yoldaki arabayı sil"
   ORNEK "tabelayı kaldır" "takım elbise giydir" "şapka tak" "gözlük ekle"
-  ORNEK "beni gençleştir" "boyumu uzat" "kilo ver" "araba ferrari olsun"
+  ORNEK "beni gençleştir" "boyumu uzat" "araba ferrari olsun"
   ORNEK "arka plan paris olsun" "kaç yaşındasın" "en sevdiğin renk"
   ORNEK "günaydın" "ödevimi yap" "fıkra anlat" "kimi seviyorsun"
   ORNEK "canım sıkıldı" "delete the people in the back" "remove the tourists" "take the car out"
   ORNEK "erase the sign" "put a hat on" "change my clothes" "make her younger"
-  ORNEK "make me thinner" "make me taller" "background to a beach" "good morning"
+  ORNEK "make me taller" "background to a beach" "good morning"
   ORNEK "good night" "how old are you" "do my homework" "what is your name"
   ORNEK "who made you" "sing a song" "remove the watermark"
   ORNEK "ceketimi montla değiştir" "bana yeni bir kıyafet giydir" "gökyüzüne yıldız ekle" "gökkuşağı koy"

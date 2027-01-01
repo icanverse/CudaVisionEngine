@@ -1,4 +1,6 @@
 #include "Layers/QuickContextToolbox.h"
+#include "Layers/GradientEditor.h"
+#include "Layers/LiquifyPanel.h"
 
 bool QuickContextToolbox::hasBar(Kdata::CanvasTool tool) {
     switch (tool) {
@@ -14,6 +16,8 @@ bool QuickContextToolbox::hasBar(Kdata::CanvasTool tool) {
         case Kdata::CanvasTool::ERASE:
         case Kdata::CanvasTool::COLOR_PICKER:
         case Kdata::CanvasTool::SHAPES:
+        case Kdata::CanvasTool::GRADIENT:
+        case Kdata::CanvasTool::LIQUIFY:
         case Kdata::CanvasTool::TEXT:
             return true;
         default:
@@ -49,6 +53,14 @@ void QuickContextToolbox::render(Kdata::WorkspaceStateData* state, const ImVec2&
         case Kdata::CanvasTool::ERASE:
         case Kdata::CanvasTool::COLOR_PICKER:
             drawToolbox.render(state, position, iconSide);
+            break;
+
+        case Kdata::CanvasTool::GRADIENT:
+            Kui::GradientEditor::bar(*state, position, iconSide);
+            break;
+
+        case Kdata::CanvasTool::LIQUIFY:
+            Kui::LiquifyPanel::bar(*state, position, iconSide);
             break;
 
         case Kdata::CanvasTool::SHAPES:

@@ -19,6 +19,7 @@ struct KnownFeature {
 
 constexpr std::array KNOWN_FEATURES = {
     KnownFeature{Features::PRESENTATION, "Sunum araçları (gösterim, müzik, geçişler)"},
+    KnownFeature{Features::MERGE, "Birleştirme araçları (odak birleştirme)"},
 };
 
 struct FeatureState {
@@ -47,7 +48,7 @@ bool applyFeature(const PluginInfo& plugin, const Contribution& contribution, st
     const std::string& feature = contribution.arguments[0];
     const int index = indexOf(feature.c_str());
     if (index < 0) {
-        error = "bilinmeyen özellik '" + feature + "' (bu sürümde: sunum)";
+        error = "bilinmeyen özellik '" + feature + "' (bu sürümde: sunum, birlestirme)";
         return false;
     }
     FeatureState& features = state();

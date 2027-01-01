@@ -1,5 +1,10 @@
 #include "Import/PhotoInfo.h"
 
+#include "Codec/HeifCodec.h"
+
+#include <algorithm>
+#include <iterator>
+
 #include "Codec/RawDecoder.h"
 #include "Import/ImageReader.h"
 
@@ -95,6 +100,19 @@ PhotoInfo PhotoInfoReader::parse(const std::vector<unsigned char>& bytes) {
         if (view.isValid()) view.directory(view.u32(4), info, true);
     };
     if (bytes.size() < 12) return info;
+    if (HeifCodec::isHeif(bytes)) {
+        // Exif bölümü: "Exif", iki sıfır, ardından TIFF.
+        static constexpr unsigned char MARK[] = {'E', 'x', 'i', 'f', 0, 0};
+        for (auto at = bytes.begin(); (at = std::search(at, bytes.end(), std::begin(MARK), std::end(MARK))) != bytes.end(); ++at) {
+            const auto start = static_cast<std::size_t>(at - bytes.begin()) + 6;
+            if (start + 8 > bytes.size()) break;
+            if ((bytes[start] == 'I' && bytes[start + 1] == 'I') || (bytes[start] == 'M' && bytes[start + 1] == 'M')) {
+                tiff(start, bytes.size() - start);
+                break;
+            }
+        }
+        return info;
+    }
     if (bytes[0] != 0xFF || bytes[1] != 0xD8) {
         tiff(0, bytes.size());
         return info;

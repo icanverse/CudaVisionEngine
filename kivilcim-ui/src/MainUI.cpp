@@ -1029,6 +1029,8 @@ void MainUI::processWorkspaceInput() {
         appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::SAVE_AS_DIALOG ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::IMPORT_DIALOG ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::FOCUS_STACK ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::PRINT ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
         return;   // editorun / pencerenin kendi kisayollari var
     }
@@ -1039,6 +1041,11 @@ void MainUI::processWorkspaceInput() {
     }
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_E)) {
         appState.editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        return;
+    }
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_P)) {
+        dropUnwrittenText();
+        appState.editors.activeEditor = Kdata::ExclusiveEditor::PRINT;
         return;
     }
 
@@ -1290,6 +1297,7 @@ void MainUI::renderPanels() {
                 appState.layers, layerStack, appState.selection.shapes);
             appState.assistant.measured = true;
         }
+        presentationShow.renderMotion(appState, adjustmentPipeline, layerStack);
         presentationShow.renderTransition(appState);
         {
             // Seçili materyal katmanının derleme durumu (Özellikler paneli)
@@ -1327,6 +1335,13 @@ void MainUI::renderPanels() {
         }
         if (importDialog.render(appState, workspaceUI.getViewportId())) {
             importImages();
+        }
+        printDialog.render(appState, workspaceUI.getViewportId(), [this](int index, std::vector<float>& rgba, int& width, int& height, Kdata::CropData& crop) {
+            bool fullResolution = false;
+            return renderPageComposite(index, rgba, width, height, crop, fullResolution);
+        });
+        if (const std::string merged = focusStackDialog.render(appState, workspaceUI.getViewportId()); !merged.empty()) {
+            pendingProjectImages.push_back(merged);     // sonuç yeni belge olarak açılır
         }
         if (exportDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId(),
                                 adjustmentPipeline.getProxyWidth(), adjustmentPipeline.getProxyHeight())) {
