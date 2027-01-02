@@ -78,4 +78,7 @@ __global__ void resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHei
 __global__ void applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,
                                         const float* d_matrix, const float* d_encode, int lutSize);
 
+// Baskı önizlemesi: size³ x 4 tablo (R en hızlı; 4. kanal renk farkı). warnAbove > 0: farkı bunu aşan yerler gri boyanır.
+__global__ void applyProofRgba(float* d_rgba, int width, int height, const float* d_table, int size, float warnAbove);
+
 #endif // KIVILCIM_VISION_KERNELS_LAYERCOMPOSITE_CUH

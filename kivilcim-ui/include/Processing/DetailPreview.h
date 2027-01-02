@@ -25,6 +25,7 @@ namespace Kui {
                             bool contentChanged, bool busy, float screenScale, double now);
         // Ekran profili (nullptr: sRGB).
         void setDisplayProfile(const Krender::ColorProfile* profile);
+        void setPrintProof(const std::vector<float>& table, float warnAbove);
         void release();
 
     private:
@@ -36,6 +37,8 @@ namespace Kui {
         std::unique_ptr<AdjustmentPipeline> pipeline;
         std::future<std::unique_ptr<AdjustmentPipeline::DecodedImage>> decoding;
         std::optional<Krender::ColorProfile> displayProfile;
+        std::vector<float> proofTable;
+        float proofWarn = 0.0f;
         bool isCurrent = false;         // doku belgenin son halini gösteriyor
         bool hasFailed = false;         // bu sayfada yeniden denenmez
         double quietSince = 0.0;

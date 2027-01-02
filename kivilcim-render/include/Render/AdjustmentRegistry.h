@@ -162,6 +162,9 @@ namespace Krender {
         inline constexpr const char* CURVES = "kivilcim.renk/egriler";       // rgb, kirmizi, yesil, mavi, parlaklik
         inline constexpr const char* HUE_CURVES = "kivilcim.renk/ton_egrileri";
         inline constexpr const char* COLOR_RANGES = "kivilcim.renk/hsl";     // ton_<renk>, doygunluk_<renk>, parlaklik_<renk>
+        inline constexpr const char* SPLIT_TONING = "kivilcim.renk/tonlama";          // guc, golge, isik, denge, gecis, ten
+        inline constexpr const char* SELECTIVE_COLOR = "kivilcim.renk/secici_renk";   // guc, renk, tolerans, yumusaklik
+        inline constexpr const char* FOCUS_ACCENT = "kivilcim.renk/odak_vurgusu";     // karartma, solma
         inline constexpr const char* LUT = "kivilcim.renk/lut";              // lut, yogunluk
 
         // Programla gelen lens paketi (resources/eklentiler/kivilcim.lens).

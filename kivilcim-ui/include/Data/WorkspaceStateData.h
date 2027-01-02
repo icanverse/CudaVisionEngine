@@ -76,6 +76,9 @@ namespace Kdata {
             tools.activeCanvasTool = CanvasTool::NONE;
             tools.activeAdjustment.clear();
             tools.activePluginPanel.clear();
+            tools.layerStylePanel = false;
+            tools.lightEffectsPanel = false;
+            editors.lightEffects = LightEffectsContext{};
             editors.activeEditor = ExclusiveEditor::NONE;
 
             // Katmanları Sıfırla

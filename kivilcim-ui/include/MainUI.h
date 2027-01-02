@@ -20,12 +20,15 @@
 #include "PreferencesPanel.h"
 #include "Processing/AdjustmentPipeline.h"
 #include "Processing/DetailPreview.h"
+#include "Processing/PrintProofing.h"
 #include "Processing/LayerStack.h"
 #include "Processing/LayerThumbnails.h"
+#include "Processing/LightEffects.h"
 #include "Processing/SelectionPipeline.h"
 #include "Processing/PaintPipeline.h"
 #include "Processing/TextPipeline.h"
 #include "Processing/ShapePipeline.h"
+#include "Processing/SmartObjects.h"
 #include "Processing/TransformPipeline.h"
 #include "Processing/ClipboardPipeline.h"
 #include "Processing/ColorPicker.h"
@@ -40,7 +43,7 @@
 #include "Tools/NodeGraphEditor.h"
 #include "Dialogs/SaveAsDialog.h"
 #include "Dialogs/ExportDialog.h"
-#include "Dialogs/FocusStackDialog.h"
+#include "Dialogs/MergeDialog.h"
 #include "Dialogs/SubjectDialog.h"
 #include "Dialogs/PrintDialog.h"
 #include "Dialogs/ImportDialog.h"
@@ -110,6 +113,8 @@ private:
     bool documentDamaged = false;
     // Etkin olmayan, kaydedilmemiş değişikliği olan sayfaların RAM kopyası (sayfa kimliği).
     std::unordered_map<int, std::shared_ptr<Kui::PageSnapshot>> pageMemory;
+    // Açılacak yeni belgenin PSD'den gelen katmanları (openProject alır).
+    std::shared_ptr<Kui::PsdImport::Result> pendingLayers;
     // Sayfa küçük resimlerinin CPU kopyası (satır 0 alt kenar) ve diske yazılmamış olanlar.
     struct ThumbnailPixels {
         std::vector<unsigned char> rgba;
@@ -179,15 +184,19 @@ private:
     std::uintptr_t displayMonitor = 0;
     void updateDisplayProfile();
     void applyDisplayProfile(const Krender::ColorProfile* profile);
+    void updatePrintProof();
+    Kui::PrintProofing printProofing;
 
     // Katmanların GPU içeriği ve yapısal işlemleri; Fiziksel Katman editörü.
     Kui::LayerStack layerStack;
+    Kui::LightEffects lightEffects;
     Kui::LayerThumbnails layerThumbnails;   // Katmanlar panelindeki küçük resimler
     Kui::SelectionPipeline selectionPipeline;
     Kui::PaintPipeline paintPipeline;
     Kui::TransformPipeline transformPipeline;
     Kui::TextPipeline textPipeline;
     Kui::ShapePipeline shapePipeline;
+    Kui::SmartObjects smartObjects;
     Kui::ClipboardPipeline clipboardPipeline;
     Kui::MagneticLassoPipeline magneticPipeline;
     Kui::ColorSelectPipeline colorSelectPipeline;   // sihirli değnek ve renk aralığı
@@ -201,7 +210,7 @@ private:
     Kui::SaveAsDialog saveAsDialog;
     Kui::ExportDialog exportDialog;
     Kui::ImportDialog importDialog;
-    Kui::FocusStackDialog focusStackDialog;
+    Kui::MergeDialog mergeDialog;
     Kui::SubjectDialog subjectDialog;
     Kui::PrintDialog printDialog;
     Kui::PresentationSettingsDialog presentationSettingsDialog;

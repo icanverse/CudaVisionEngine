@@ -1,6 +1,8 @@
 #ifndef KIVILCIM_IO_EXPORT_IMAGEEXPORTER_H
 #define KIVILCIM_IO_EXPORT_IMAGEEXPORTER_H
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -35,11 +37,16 @@ namespace Kio {
             float bottom = 1.0f;
         };
 
+        // Düzleştirilmiş RGB (0-1) → CMYK mürekkep (0-1), count piksel. Birden çok iş parçacığından çağrılır.
+        using InkConverter = std::function<void(const float* rgb, float* cmyk, std::size_t count)>;
+
+        // toInk verilirse TIFF CMYK yazılır (şeffaflık beyaza düzleşir); iccProfile o baskı profili olmalıdır.
         static bool exportImage(const std::vector<float>& rgbaBottomUp, int sourceWidth, int sourceHeight,
                                 const CropRect& crop, ExportFormat format, int outputWidth, int outputHeight,
                                 int quality, bool keepTransparency, int dpi, const std::string& pathUtf8,
                                 std::string& error, int bitDepth = 8,
-                                const std::vector<unsigned char>& iccProfile = {}, bool lossless = false);
+                                const std::vector<unsigned char>& iccProfile = {}, bool lossless = false,
+                                const InkConverter& toInk = {});
 
         // Çok sayfalı belge (PDF, PPTX, ODP). Her sayfa kendi birleştirmesi, kırpması ve çıktı boyutuyla.
         struct Page {

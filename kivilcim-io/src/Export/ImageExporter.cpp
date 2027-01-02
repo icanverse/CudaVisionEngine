@@ -7,6 +7,7 @@
 #include "stb_image_write.h"
 
 #include <algorithm>
+#include <thread>
 #include <cctype>
 #include <iterator>
 #include <cmath>
@@ -805,7 +806,7 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
                                 const CropRect& crop, ExportFormat format, int outputWidth, int outputHeight,
                                 int quality, bool keepTransparency, int dpi, const std::string& pathUtf8,
                                 std::string& error, int bitDepth, const std::vector<unsigned char>& iccProfile,
-                                bool lossless) {
+                                bool lossless, const InkConverter& toInk) {
     if (sourceWidth <= 0 || sourceHeight <= 0 ||
         rgbaBottomUp.size() < static_cast<std::size_t>(sourceWidth) * sourceHeight * 4) {
         error = "Dışa aktarılacak görüntü hazır değil.";
@@ -848,18 +849,44 @@ bool ImageExporter::exportImage(const std::vector<float>& rgbaBottomUp, int sour
                 return false;
             }
         }
-        const bool keepAlpha = keepTransparency;
+        const bool cmyk = toInk && format == ExportFormat::TIFF;
+        const bool keepAlpha = keepTransparency && !cmyk;
         RawImage raw;
         raw.width = outputWidth;
         raw.height = outputHeight;
-        raw.channels = keepAlpha ? 4 : 3;
+        raw.channels = keepAlpha || cmyk ? 4 : 3;
+        raw.isCmyk = cmyk;
         raw.bitsPerSample = bitDepth == 16 ? 16 : 8;
         raw.iccProfile = iccProfile;
         const std::size_t count = static_cast<std::size_t>(outputWidth) * outputHeight;
         const float maximum = raw.bitsPerSample == 16 ? 65535.0f : 255.0f;
         if (raw.bitsPerSample == 16) raw.samples16.resize(count * raw.channels);
         else raw.samples8.resize(count * raw.channels);
-        for (std::size_t i = 0; i < count; ++i) {
+        if (cmyk) {
+            const std::size_t workers = std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 8);
+            std::vector<std::thread> threads;
+            for (std::size_t w = 0; w < workers; ++w) {
+                threads.emplace_back([&, w] {
+                    std::vector<float> rgb(static_cast<std::size_t>(outputWidth) * 3), ink(static_cast<std::size_t>(outputWidth) * 4);
+                    for (std::size_t y = w; y < static_cast<std::size_t>(outputHeight); y += workers) {
+                        const float* in = &sized[y * outputWidth * 4];
+                        for (int x = 0; x < outputWidth; ++x) {
+                            const float a = std::clamp(in[x * 4 + 3], 0.0f, 1.0f);
+                            for (int c = 0; c < 3; ++c) rgb[x * 3 + c] = std::clamp(in[x * 4 + c], 0.0f, 1.0f) * a + (1.0f - a);
+                        }
+                        toInk(rgb.data(), ink.data(), static_cast<std::size_t>(outputWidth));
+                        const std::size_t start = y * outputWidth * 4;
+                        for (std::size_t i = 0; i < ink.size(); ++i) {
+                            const float q = std::clamp(ink[i], 0.0f, 1.0f) * maximum + 0.5f;
+                            if (raw.bitsPerSample == 16) raw.samples16[start + i] = static_cast<std::uint16_t>(q);
+                            else raw.samples8[start + i] = static_cast<std::uint8_t>(q);
+                        }
+                    }
+                });
+            }
+            for (std::thread& thread : threads) thread.join();
+        }
+        for (std::size_t i = 0; i < count && !cmyk; ++i) {
             const float a = std::clamp(sized[i * 4 + 3], 0.0f, 1.0f);
             for (int c = 0; c < raw.channels; ++c) {
                 float v = std::clamp(sized[i * 4 + c], 0.0f, 1.0f);

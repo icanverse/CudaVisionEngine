@@ -2,7 +2,8 @@
 #define KIVILCIM_UTILITY_MERGE_FOCUSSTACK_H
 
 #include "Cuda/CudaBuffer.cuh"
-#include "Merge/ImageAligner.h"
+#include "Merge/FrameMerger.h"
+#include "Merge/PyramidBlender.h"
 
 #include <string>
 #include <vector>
@@ -17,7 +18,7 @@ namespace Kutil {
     //   3. blend(kare)    aynı sırayla  : harita ile Laplace piramidinde karışır (ek yeri görünmez)
     //   4. finish(sonuç)
     // Sonuç ilk karenin çerçevesindedir. Kareler: RGB float, aynı boyut. Hata: std::exception.
-    class FocusStack {
+    class FocusStack final : public FrameMerger {
     public:
         struct Frame {
             Similarity transform;       // ilk kare → bu kare
@@ -29,17 +30,18 @@ namespace Kutil {
 
         explicit FocusStack(bool alignFrames = true) : aligning(alignFrames) {}
 
-        bool measure(const std::vector<float>& rgb, int width, int height);
-        void prepare();
-        void blend(const std::vector<float>& rgb);
-        void finish(std::vector<float>& rgba);      // opak RGBA
+        bool measure(const std::vector<float>& rgb, int width, int height) override;
+        void prepare() override;
+        void blend(const std::vector<float>& rgb) override;
+        void finish(MergedImage& result) override;
+        [[nodiscard]] bool isUsed(std::size_t index) const override { return frames[index].used; }
 
         [[nodiscard]] const std::vector<Frame>& getFrames() const { return frames; }
         // Her noktanın karesi (yarı boyut); prepare'dan sonra.
         [[nodiscard]] const std::vector<unsigned char>& getLabels() const { return labels; }
 
         // width x height için gereken ekran kartı belleği (bayt).
-        [[nodiscard]] static std::size_t memoryNeeded(int width, int height);
+        [[nodiscard]] std::size_t memoryNeeded(int width, int height, std::size_t count) const override;
 
     private:
         using Buffer = Kivilcim::Core::Cuda::CudaBuffer<float>;
@@ -60,12 +62,7 @@ namespace Kutil {
         Buffer best, worst;                     // en yüksek ve en düşük netlik
         Kivilcim::Core::Cuda::CudaBuffer<unsigned char> chosen;
 
-        struct Layer {
-            int width = 0, height = 0;
-            Buffer image, mask, sum;
-        };
-        std::vector<Layer> pyramid;
-        Buffer upsampled;
+        PyramidBlender blender;
 
         void load(const std::vector<float>& rgb, const Frame& frame);
     };

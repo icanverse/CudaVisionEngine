@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -7,6 +8,7 @@
 #include "ToolData.h"
 #include "Mask/SelectionShape.h"
 #include "Lighting/LightTypes.h"
+#include "Style/LayerStyle.h"
 #include "Transform/LayerTransform.h"
 #include "Transform/WarpField.h"
 
@@ -16,12 +18,13 @@ namespace Kdata {
     enum class LayerType {
         PIXEL = 0,     // Standart görsel/boyama katmanı
         TEXT = 1,      // Yazı katmanı
-        ADJUSTMENT = 2, // Ayar katmanı (Parlaklık, Kontrast vb.)
+        ADJUSTMENT = 2, // Ayar katmanı: kendi görüntüsü yoktur, ayarları altındaki birleşime uygulanır (geçirgen olmayan grupta yalnız üyelere)
         DEPTH = 3,      // Fiziksel katman: derinlik verisi, tuvalde çizilmez (Kdepth)
         LIGHT = 4,      // Işık katmanı: fiziksel katmanın derinliğiyle altındakileri aydınlatır (Klight)
         MATERIAL = 5,   // Materyal katmanı: materyal grafiğini (Knode) maskesi kadar altındakilere uygular
         GROUP = 6,      // Katman grubu: içeriği yoktur, üyeleri Layer::parentId ile bağlanır (Kdata::LayerTree)
-        SHAPE = 7       // Şekil katmanı: düzenlenebilir daire, çizgi, dikdörtgen ya da vektör yolu
+        SHAPE = 7,      // Şekil katmanı: düzenlenebilir daire, çizgi, dikdörtgen ya da vektör yolu
+        SMART = 8       // Akıllı nesne: kendi çözünürlüğünde saklanan, değiştirilebilen görsel
     };
 
     // Karışım modları. Numaralar kayda yazılır ve Kernels/BlendModes.cuh ile aynıdır (adlar ve menü sırası orada):
@@ -146,6 +149,21 @@ namespace Kdata {
         }
     };
 
+    // Akıllı nesnenin özgün görseli. Katmanlar ve geçmiş adımları paylaşır; kurulduktan sonra değişmez.
+    struct SmartSource {
+        std::uint64_t serial = 0;       // içeriğin kimliği (Kui::SmartObjects verir, kaydedilmez)
+        std::string name;               // özgün dosyanın adı
+        int width = 0;
+        int height = 0;
+        std::vector<unsigned char> rgba;    // satır 0 alt kenar
+    };
+    // placement: özgün görselin bütününün (0-1) tuvaldeki yeri; dayanak sol üst köşe, katmanın dönüşümü üstüne uygulanır.
+    struct SmartContent {
+        std::shared_ptr<const SmartSource> source;
+        Transform placement{0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, {}};
+        bool operator==(const SmartContent&) const = default;
+    };
+
     // Materyal katmanının dışarı açık bir girişine verilen değer.
     struct MaterialValue {
         int node = 0;
@@ -182,6 +200,15 @@ namespace Kdata {
         bool operator==(const MaterialLayerSettings&) const = default;
     };
 
+    // Işık efektinin kurduğu grubun işareti: seçilince Özellikler'de aynı panel açılır (Kui::LightEffects).
+    struct LightEffectTag {
+        std::string package;            // içerik kimliği (Kplugin::ContentItem::id); boş: ışık efekti değil
+        float color[3] = {1.0f, 0.13f, 0.19f};
+        float color2[3] = {0.05f, 0.8f, 1.0f};
+        float power = 1.0f;             // 0-1.5
+        bool operator==(const LightEffectTag&) const = default;
+    };
+
     struct Layer {
         int id;
         std::string name;
@@ -193,8 +220,8 @@ namespace Kdata {
         bool isLocked = false;
         float opacity = 1.0f;
 
-        Transform transform;           // PIXEL, TEXT, SHAPE, GROUP: tuvaldeki konum, boyut ve biçim (maskeleri birlikte taşınır)
-        // Sıvılaştırma (arka plan, PIXEL, TEXT, SHAPE): katmanın kendi uzayında, dönüşümden önce. Boş: yok. Alan
+        Transform transform;           // PIXEL, TEXT, SHAPE, SMART, GROUP: tuvaldeki konum, boyut ve biçim (maskeleri birlikte taşınır)
+        // Sıvılaştırma (arka plan, PIXEL, TEXT, SHAPE, SMART): katmanın kendi uzayında, dönüşümden önce. Boş: yok. Alan
         // paylaşılır ve değişmez kabul edilir; düzenleyen (Kui::LiquifyTool) kopyasını değiştirir.
         std::shared_ptr<const Kutil::WarpField> liquify;
         std::string sourcePath = "";   // Eğer dışarıdan sürüklenmiş bir PNG ise orijinal yolu
@@ -206,6 +233,12 @@ namespace Kdata {
         bool isExpanded = true;        // GROUP: listede açık mı
         bool isClipped = false;        // kırpma maskesi: yalnızca altındaki katmanın kapladığı yerde görünür
         PixelMask pixelMask;           // fırçayla boyanan katman maskesi
+
+        // Katman stilleri (gölge, ışıma, kontur, neon …): PIXEL, TEXT, SHAPE, SMART ve GROUP; ADJUSTMENT'ta maskesinin alanı. Kırpılmış katmanlar da
+        // dahil edildikten sonra uygulanır.
+        Kutil::LayerStyles styles;
+
+        LightEffectTag lightEffect;    // yalnızca GROUP
 
         // Rötuş katmanı: klonlama, iyileştirme ve doldurmanın yazıldığı piksel katmanı.
         bool isRetouch = false;
@@ -222,6 +255,9 @@ namespace Kdata {
         // Yalnızca SHAPE katmanında anlamlıdır (piksel hali Kui::ShapePipeline'da üretilir).
         ShapeContent shape;
 
+        // Yalnızca SMART katmanında anlamlıdır (piksel hali Kui::SmartObjects'te üretilir).
+        SmartContent smart;
+
         // Yalnızca LIGHT katmanında anlamlıdır: ışıklar ve derinliğin alındığı fiziksel katman.
         Klight::LightingSettings lighting;
         int lightDepthLayerId = -1;
@@ -229,6 +265,13 @@ namespace Kdata {
         // Yalnızca MATERIAL katmanında anlamlıdır.
         MaterialLayerSettings material;
     };
+
+    // Katman stili alabilir mi? Ayar katmanında stilin kenarı maskesidir. Arka planın kenarı yoktur; ışık, materyal ve derinlik katmanı kendi görüntüsünü taşımaz.
+    inline bool canStyle(const Layer& layer) {
+        return !layer.isBackground && (layer.type == LayerType::PIXEL || layer.type == LayerType::TEXT || layer.type == LayerType::SHAPE ||
+                                       layer.type == LayerType::SMART || layer.type == LayerType::GROUP ||
+                                       (layer.type == LayerType::ADJUSTMENT && layer.pixelMask.exists()));
+    }
 
     struct LayerData {
         std::vector<Layer> layers;      // indeks 0 en alttaki katman

@@ -208,11 +208,12 @@ SON
 ICERIK on_ayar sicak icerik/sicak.kvlcm-onayar "Sıcak ton" "Warm tone"
 ```
 
-İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`, `sunum_sablonu`, `kus`. Bu sürümde arayüze bağlı olanlar:
+İçerik türleri: `on_ayar`, `lut`, `betik`, `materyal`, `firca`, `sunum_sablonu`, `kus`, `isik_efekti`. Bu sürümde arayüze bağlı olanlar:
 
 - `on_ayar`: Filtreler › Ön ayarlar.
 - `lut`: LUT galerisinde "Eklentilerden" başlığı altında. Dosya `.cube` olmalıdır:
   `ICERIK lut aksam icerik/aksam.cube "Akşam" "Evening"`.
+- `isik_efekti`: sağ şeritteki Işık efektleri. Biçimi aşağıda.
 
 Ön ayar dosyasının biçimi:
 
@@ -228,6 +229,34 @@ AYAR com.ornek.renkli/renkli_egri renk=#ffcc88
 Eğri, renk ve LUT değerleri tırnaksız yazılır; boşluk içeriyorsa çiftin tamamı tırnağa alınır: `"lut=kullanici/yaz akşamı.cube"`.
 
 Kurulu olmayan bir eklentinin ayarı ön ayarda atlanır.
+
+#### Işık efekti
+
+Bir katman grubu tarif eder; kullanıcı kurduktan sonra her katmanı elle değiştirebilir. Uzantı `.kvlcm-isik`:
+
+```text
+ICERIK isik_efekti gece icerik/gece.kvlcm-isik "Gece" "Night"
+```
+
+```text
+KVLCM_ISIK 1
+RENK "#ff1f33" "#12d3ff"
+KATMAN disari "Çevre" "Surroundings" yumusaklik=0.01
+  AYAR kivilcim.renk/odak_vurgusu karartma=0.6*guc
+KATMAN ozne "Renkli ışık" "Colored light"
+  STIL kenar_isigi renk=renk1 guc=1.5*guc boy=0.06 aci=180 miktar=1
+KATMAN cizgi "Neon" "Neon"
+  STIL neon renk=renk2 guc=1.6*guc boy=0.09 uzaklik=0.0035
+```
+
+- `RENK`: panelde görünen ana renk ve (varsa) ikinci renk. Renkler tırnak içinde yazılır; tırnaksız `#` yorumdur.
+- `KATMAN <alan> "Ad" "Name"`: alttan üste. Alan `tum` (her yer), `ozne`, `disari` (öznenin dışı) ya da `cizgi`
+  (kullanıcının seçili çizgi katmanı, yoksa öznenin kenarı).
+- `AYAR`: o alana uygulanan ayar; ön ayardaki gibi yazılır. Kurulu olmayan eklentinin ayarı atlanır.
+- `STIL`: `golge`, `ic_golge`, `isima`, `ic_isima`, `kontur`, `renk_kaplama`, `kabartma`, `neon`, `kenar_isigi`.
+  Anahtarları: `renk`, `renk2`, `guc`, `boy`, `uzaklik`, `aci`, `miktar`, `bicim`.
+- Sayılar `a`, `b*guc` ya da `a+b*guc` olabilir; `guc` paneldeki güç kaydırıcısıdır. `boy`, `uzaklik` ve `yumusaklik`
+  belge genişliğinin payıdır. Renk olarak `renk1` ve `renk2` kullanıcının seçtiği renklerdir.
 
 #### Kuş sözleri (her kademede)
 

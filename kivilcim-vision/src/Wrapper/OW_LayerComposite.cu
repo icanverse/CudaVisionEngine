@@ -184,6 +184,15 @@ void OperationWrapper::applyColorTransformRgba(float* d_rgba, int width, int hei
     checkKernelError("Apply color transform");
 }
 
+void OperationWrapper::applyProofRgba(float* d_rgba, int width, int height, const float* d_table, int size, float warnAbove) {
+    dim3 gridSize, blockSize;
+    calculateGrid(width, height, gridSize, blockSize);
+
+    ::applyProofRgba<<<gridSize, blockSize>>>(d_rgba, width, height, d_table, size, warnAbove);
+
+    checkKernelError("Apply print proof");
+}
+
 void OperationWrapper::resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHeight,
                                    unsigned char* d_dst, int dstWidth, int dstHeight) {
     dim3 gridSize, blockSize;

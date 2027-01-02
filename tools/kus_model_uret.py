@@ -41,9 +41,11 @@ def read_catalog():
             continue
         if words[0] == "OZELLIK":
             current = words[1]
+        elif words[0] == "OGREN":
+            current = None  # örnekleri modele girmez, programda öğrenilir
         elif words[0] == "KAPSAM_DISI":
             current = OUT_OF_SCOPE
-        elif words[0] == "ORNEK":
+        elif words[0] == "ORNEK" and current is not None:
             examples += [(current, lower(text)) for text in re.findall(r'"([^"]*)"', line)]
     return examples
 

@@ -31,8 +31,10 @@ namespace Kassist {
         };
         std::vector<Step> steps;            // katmana eklenecek ayarlar, sırayla
         std::string openAdjustment;         // etkisiz değerleriyle açılacak ayar
-        std::string tool;                   // "kirp", "metin", "iyilestir", "isik"
-        std::string toolOption;             // "isik": hazır ayarın kimliği (Klight::LightingPresets) ya da boş
+        std::string tool;                   // "kirp", "metin", "iyilestir", "isik", "gecis"
+        std::string toolOption;             // "isik": hazır ayarın kimliği (Klight::LightingPresets); "gecis": hazır grafiğin adı; ya da boş
+        float toolSpeed = 1.0f;             // "gecis": istenen hız (1 olağan)
+        std::string toolColor;              // "gecis": cümledeki renk ("#rrggbb"); yoksa boş
         std::vector<Outcome> outcomes;      // her istek için bir tane
 
         [[nodiscard]] bool has(Result result) const;

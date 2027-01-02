@@ -1,0 +1,9 @@
+KVLCM_ISIK 1
+# Gölge ve ışıklar iki renge boyanır, özne iki yandan aydınlanır.
+RENK "#ff1f33" "#12d3ff"
+KATMAN tum "Renkli tonlama" "Split toning"
+  AYAR kivilcim.renk/tonlama guc=0.8*guc golge=renk2 isik=renk1 denge=-0.1 gecis=0.5 ten=0.35
+KATMAN disari "Karartma" "Darkening" yumusaklik=0.012
+  AYAR kivilcim.renk/odak_vurgusu karartma=0.45*guc
+KATMAN ozne "İki yandan ışık" "Light from both sides"
+  STIL kenar_isigi renk=renk1 renk2=renk2 guc=1.8*guc boy=0.05 aci=15 miktar=0.2 bicim=1

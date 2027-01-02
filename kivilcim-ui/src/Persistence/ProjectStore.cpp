@@ -11,6 +11,7 @@
 #include "Render/TransitionRegistry.h"
 #include "Processing/AdjustmentPipeline.h"
 #include "Processing/LayerStack.h"
+#include "Processing/SmartObjects.h"
 #include "TextureUtility/TextureUtility.h"
 
 #include <algorithm>
@@ -45,6 +46,10 @@ std::filesystem::path pixelFile(const std::filesystem::path& folder, int layerId
     return folder / ("katman_" + std::to_string(layerId) + ".png");
 }
 
+std::filesystem::path smartFile(const std::filesystem::path& folder, int layerId) {
+    return folder / ("nesne_" + std::to_string(layerId) + ".png");
+}
+
 std::filesystem::path depthFile(const std::filesystem::path& folder, int layerId) {
     return folder / ("derinlik_" + std::to_string(layerId) + ".kdepth");
 }
@@ -71,7 +76,7 @@ void removeStaleFiles(const std::filesystem::path& folder, const std::set<std::s
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
         const std::string name = FileDialogs::toUtf8(entry.path().filename());
         const bool isContent = name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0 ||
-                               name.rfind("maske_", 0) == 0;
+                               name.rfind("maske_", 0) == 0 || name.rfind("nesne_", 0) == 0;
         if (isContent && keep.find(name) == keep.end()) {
             std::filesystem::remove(entry.path(), error);
         }
@@ -166,6 +171,9 @@ std::size_t PageSnapshot::byteSize() const {
     for (const auto& [id, image] : pixels) total += image.rgba.size();
     for (const auto& [id, mask] : masks) total += mask.rgba.size();
     for (const auto& [id, bytes] : depth) total += bytes.size();
+    for (const Kdata::Layer& layer : layers.layers) {
+        if (layer.smart.source != nullptr) total += layer.smart.source->rgba.size();
+    }
     return total;
 }
 
@@ -205,7 +213,8 @@ DocumentState ProjectStore::inspect(const Kdata::ProjectData& project) {
             // Hiç düzenlenmemiş sayfanın kaydı yoktur; içerik dosyası varsa tanımları kaybolmuştur.
             for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
                 const std::string name = FileDialogs::toUtf8(entry.path().filename());
-                if (name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0 || name.rfind("maske_", 0) == 0) damaged = true;
+                if (name.rfind("katman_", 0) == 0 || name.rfind("derinlik_", 0) == 0 || name.rfind("maske_", 0) == 0 ||
+                    name.rfind("nesne_", 0) == 0) damaged = true;
             }
             continue;
         }
@@ -220,6 +229,8 @@ DocumentState ProjectStore::inspect(const Kdata::ProjectData& project) {
         for (const Kdata::Layer& layer : layers.layers) {
             if (layer.type == Kdata::LayerType::PIXEL && !layer.isBackground) {
                 if (!isPng(pixelFile(folder, layer.id))) damaged = true;
+            } else if (layer.type == Kdata::LayerType::SMART) {
+                if (!isPng(smartFile(folder, layer.id))) damaged = true;
             } else if (layer.type == Kdata::LayerType::DEPTH) {
                 std::ifstream stream(depthFile(folder, layer.id), std::ios::binary);
                 const Kdepth::DepthLayerDocument::FileState file = Kdepth::DepthLayerDocument::checkFile(stream);
@@ -333,6 +344,15 @@ bool ProjectStore::write(const std::filesystem::path& folder, const Kdata::Proje
             } else {
                 success = false;
             }
+        } else if (layer.type == Kdata::LayerType::SMART) {
+            const std::filesystem::path path = smartFile(folder, layer.id);
+            const Kdata::SmartSource* source = layer.smart.source.get();
+            if (source != nullptr && !source->rgba.empty() &&
+                TextureUtility::savePixelsPng(FileDialogs::toUtf8(path), source->rgba.data(), source->width, source->height, 4)) {
+                keep.insert(FileDialogs::toUtf8(path.filename()));
+            } else {
+                success = false;
+            }
         } else if (layer.type == Kdata::LayerType::DEPTH) {
             const auto found = snapshot.depth.find(layer.id);
             const std::filesystem::path path = depthFile(folder, layer.id);
@@ -387,7 +407,7 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
         return false;
     }
 
-    for (const Kdata::Layer& saved : out.layers.layers) {
+    for (Kdata::Layer& saved : out.layers.layers) {
         if (saved.isBackground) continue;
         if (saved.type == Kdata::LayerType::PIXEL) {
             int width = 0, height = 0, sourceWidth = 0, sourceHeight = 0;
@@ -403,6 +423,10 @@ bool ProjectStore::read(const std::filesystem::path& folder, PageSnapshot& out) 
             image.height = height;
             std::free(pixels);
             out.pixels.emplace(saved.id, std::move(image));
+        } else if (saved.type == Kdata::LayerType::SMART) {
+            const std::string name = saved.smart.source != nullptr ? saved.smart.source->name : std::string();
+            saved.smart.source = SmartObjects::load(FileDialogs::toUtf8(smartFile(folder, saved.id)), name);
+            if (saved.smart.source == nullptr) out.incomplete = true;
         } else if (saved.type == Kdata::LayerType::DEPTH) {
             std::ifstream stream(depthFile(folder, saved.id), std::ios::binary);
             if (!stream) {
@@ -495,8 +519,11 @@ bool ProjectStore::restore(Kdata::WorkspaceStateData& state, LayerStack& layerSt
             }
             layerStack.attachDepthLayer(saved.id, std::move(document));
             layers.layers.push_back(saved);
-        } else if (saved.type == Kdata::LayerType::GROUP) {
+        } else if (saved.type == Kdata::LayerType::GROUP || saved.type == Kdata::LayerType::ADJUSTMENT) {
             layers.layers.push_back(saved);
+        } else if (saved.type == Kdata::LayerType::SMART) {
+            if (saved.smart.source != nullptr && !saved.smart.source->rgba.empty()) layers.layers.push_back(saved);
+            else complete = false;
         } else if (saved.type == Kdata::LayerType::TEXT || saved.type == Kdata::LayerType::SHAPE ||
                    saved.type == Kdata::LayerType::LIGHT || saved.type == Kdata::LayerType::MATERIAL) {
             // Metnin piksel hali TextPipeline'da, şeklinki ShapePipeline'da, ışığın aydınlatması LightingPipeline'da,

@@ -49,6 +49,10 @@ namespace Kdata {
         LAYER_LOCK, LAYER_VIS,
         LAYER_UP, LAYER_DELETE, LAYER_DUPLICATE,
         LAYER_GROUP, LAYER_UNGROUP,
+        LAYER_TO_SMART,         // piksel katmanı → akıllı nesne (Kui::SmartObjects)
+        LAYER_REPLACE_CONTENT,  // akıllı nesnenin görselini değiştir (dosya penceresi)
+        LAYER_ADD_ADJUSTMENT,   // boş ayar katmanı
+        LAYER_RASTERIZE,        // yazı, şekil, akıllı nesne → piksel katmanı
         LAYER_MASK,             // katmanlar panelinin maske düğmesi (panel içinde işlenir)
         LAYER_ADD_TEXT,         // Kdata::TextEditData::pendingX/Y konumunda metin katmanı
         LAYER_ADD_SHAPE,        // Kdata::ShapeEditData::pending içeriğiyle şekil katmanı
@@ -196,6 +200,8 @@ namespace Kdata {
     struct ToolData {
         CanvasTool activeCanvasTool = CanvasTool::NONE;
         std::string activeAdjustment;   // seçili ayarın kayıt defteri kimliği (boş: yok)
+        bool layerStylePanel = false;   // Özellikler'de seçili katmanın stilleri açık
+        bool lightEffectsPanel = false; // Özellikler'de ışık efektleri açık
         std::string activePluginPanel;  // Özellikler'de gösterilen eklenti paneli (UiItem kimliği; boş: yok)
         InstantAction lastFiredAction = InstantAction::NONE;
 

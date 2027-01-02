@@ -1,8 +1,9 @@
-#ifndef KIVILCIM_UI_PROCESSING_FOCUSSTACKJOB_H
-#define KIVILCIM_UI_PROCESSING_FOCUSSTACKJOB_H
+#ifndef KIVILCIM_UI_PROCESSING_MERGEJOB_H
+#define KIVILCIM_UI_PROCESSING_MERGEJOB_H
 
 #include "Import/ImageReader.h"
-#include "Merge/FocusStack.h"
+#include "Data/EditorData.h"
+#include "Merge/FrameMerger.h"
 
 #include <future>
 #include <memory>
@@ -11,13 +12,14 @@
 
 namespace Kui {
 
-    // Odak birleştirme işi: dosyalar arka planda çözülür, GPU adımı karede bir kare olarak ana iş parçacığında
+    // Kare birleştirme işi (odak, HDR, panorama): dosyalar arka planda çözülür, GPU adımı karede bir kare olarak ana iş parçacığında
     // yapılır (arayüz donmaz). Sonuç ilk dosyanın yanına 16 bit PNG olarak yazılır; kaynak dosyalara dokunulmaz.
-    class FocusStackJob {
+    class MergeJob {
     public:
-        ~FocusStackJob() { cancel(); }
+        ~MergeJob() { cancel(); }
 
-        void start(std::vector<std::string> paths, bool align);
+        // option: karelerin hizalanması; panoramada boş kenarların kırpılması.
+        void start(Kdata::MergeKind kind, std::vector<std::string> paths, bool option);
         void cancel();      // süren okuma / yazma beklenir
         // Her karede çağrılır. İş bu karede bittiyse true (başarı ya da hata).
         bool update();
@@ -28,9 +30,10 @@ namespace Kui {
         [[nodiscard]] const std::string& errorText() const { return error; }
         // Diğerlerine benzemediği için kullanılmayan kareler (dosya adı).
         [[nodiscard]] const std::vector<std::string>& skippedFiles() const { return skipped; }
+        [[nodiscard]] bool wasReduced() const { return reduced; }      // belleğe sığsın diye küçültüldü
 
     private:
-        enum class Stage { IDLE, MEASURE, BLEND, WRITE };
+        enum class Stage { IDLE, MEASURE, ANALYZE, BLEND, WRITE };
         struct Loaded {
             Kio::FloatImage image;
             std::string error;
@@ -39,11 +42,15 @@ namespace Kui {
         Stage stage = Stage::IDLE;
         std::vector<std::string> paths;
         std::size_t next = 0;
-        std::unique_ptr<Kutil::FocusStack> stack;
+        Kdata::MergeKind kind = Kdata::MergeKind::FOCUS;
+        std::vector<std::size_t> order;         // BLEND: karelerin veriliş sırası
+        std::unique_ptr<Kutil::FrameMerger> merger;
+        std::future<std::string> analyzing;     // hata metni; boş: tamam
         std::future<Loaded> loading;
         std::future<std::string> writing;       // hata metni; boş: yazıldı
         std::vector<unsigned char> profile;     // ilk karenin ICC profili
         int width = 0, height = 0;
+        bool reduced = false;
         std::string output, error;
         std::vector<std::string> skipped;
 
@@ -53,4 +60,4 @@ namespace Kui {
 
 } // namespace Kui
 
-#endif // KIVILCIM_UI_PROCESSING_FOCUSSTACKJOB_H
+#endif // KIVILCIM_UI_PROCESSING_MERGEJOB_H

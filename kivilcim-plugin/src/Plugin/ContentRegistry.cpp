@@ -23,7 +23,7 @@ ContentState& state() {
 
 constexpr std::array KNOWN_KINDS = {ContentKinds::PRESET, ContentKinds::LUT, ContentKinds::SCRIPT,
                                     ContentKinds::MATERIAL, ContentKinds::BRUSH, ContentKinds::PRESENTATION_TEMPLATE,
-                                    ContentKinds::ASSISTANT};
+                                    ContentKinds::ASSISTANT, ContentKinds::LIGHT_EFFECT};
 
 bool applyContent(const PluginInfo& plugin, const Contribution& contribution, std::string& error) {
     const std::vector<std::string>& args = contribution.arguments;
@@ -33,7 +33,7 @@ bool applyContent(const PluginInfo& plugin, const Contribution& contribution, st
     }
     const std::string& kind = args[0];
     if (std::none_of(KNOWN_KINDS.begin(), KNOWN_KINDS.end(), [&](const char* known) { return kind == known; })) {
-        error = "bilinmeyen içerik türü '" + kind + "' (on_ayar, lut, betik, materyal, firca, sunum_sablonu, kus)";
+        error = "bilinmeyen içerik türü '" + kind + "' (on_ayar, lut, betik, materyal, firca, sunum_sablonu, kus, isik_efekti)";
         return false;
     }
     if (!isValidLocalId(args[1])) {

@@ -60,6 +60,7 @@ namespace Kui {
     //   kunye.kvlcm            projenin adı (ProjectLabel)
     //   proje.kvlcm            ilk sayfanın (kimlik 0) katman tanımları + ayarları (KvlcmSerializer, KVLCM_V2)
     //   katman_<id>.png        piksel katmanları (belge boyutunda RGBA)
+    //   nesne_<id>.png         akıllı nesnelerin özgün görseli (kendi boyutunda RGBA)
     //   maske_<id>.png         katman ve ayar maskeleri (belge boyutunda gri; id: Kdata::PixelMask)
     //   derinlik_<id>.kdepth   fiziksel katmanlar (Kdepth::DepthLayerDocument::save)
     //   onizleme.png           sayfa şeridinin küçük resmi

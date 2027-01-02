@@ -1,0 +1,7 @@
+KVLCM_ISIK 1
+# Öznenin kenarına renkli ışık, çevresine hafif karartma.
+RENK "#ff1f33"
+KATMAN disari "Karartma" "Darkening" yumusaklik=0.012
+  AYAR kivilcim.renk/odak_vurgusu karartma=0.62*guc solma=0.3*guc
+KATMAN ozne "Kenar ışığı" "Rim light"
+  STIL kenar_isigi renk=renk1 guc=2*guc boy=0.045 aci=25 miktar=0.3

@@ -94,6 +94,7 @@ public:
                             unsigned char* d_dst, int dstWidth, int dstHeight);
     static void applyColorTransformRgba(float* d_rgba, int width, int height, const float* d_decode,
                                         const float* d_matrix, const float* d_encode, int lutSize);
+    static void applyProofRgba(float* d_rgba, int width, int height, const float* d_table, int size, float warnAbove);
     static void scaleAlphaByMask(unsigned char* d_rgba8, const unsigned char* d_mask, int width, int height, bool keepOutside);
     static void compositeOffsetRgba8(unsigned char* d_dst, const unsigned char* d_base, const unsigned char* d_floating,
                                      int width, int height, int offsetX, int offsetY);

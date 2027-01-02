@@ -1,0 +1,6 @@
+KVLCM_ISIK 1
+# Seçilen renk kalır, gerisi siyah beyaz ve daha kontrastlı olur.
+RENK "#e0202c"
+KATMAN tum "Seçici renk" "Selective color"
+  AYAR kivilcim.renk/secici_renk guc=1*guc renk=renk1 tolerans=32 yumusaklik=0.5
+  AYAR ayar.parlaklik_kontrast kontrast=1+0.18*guc

@@ -228,6 +228,7 @@ void MainUI::releasePageContent() {
     depthLayerEditor.close();
     layerStack.release();
     layerThumbnails.release();
+    lightEffects.release();
     detailPreview.release();
     appState.viewport.detailTexture = 0;
     adjustmentPipeline.release();
@@ -236,6 +237,7 @@ void MainUI::releasePageContent() {
     transformPipeline.release();
     textPipeline.reset();
     shapePipeline.reset();
+    smartObjects.reset();
     clipboardPipeline.release();
     magneticPipeline.reset();
     colorSelectPipeline.reset();
@@ -297,6 +299,7 @@ void MainUI::loadActivePage(const Kui::PageSnapshot* snapshot) {
         // Metin, ışık ve materyal katmanları birleştirmeden önce üretilir (küçük resim ilk karede doğru olsun).
         textPipeline.update(appState, layerStack, appState.project.projectWidth);
         shapePipeline.update(appState, layerStack, appState.project.projectWidth);
+        smartObjects.update(appState, layerStack);
         lightingPipeline.update(appState, layerStack);
         materialPipeline.update(appState, layerStack);
         adjustmentPipeline.render(appState.layers, layerStack);
@@ -492,6 +495,16 @@ int MainUI::addPagesFromImages(const std::vector<std::string>& paths, int insert
             page.width = sourceWidth;
             page.height = sourceHeight;
         }
+        if (Kui::PsdImport::isPsd(path)) {
+            Kui::PsdImport::Result document;
+            if (Kui::PsdImport::read(path, document)) {     // katmanlarıyla
+                page.imagePath.clear();
+                page.width = document.width;
+                page.height = document.height;
+                pageMemory[page.id] = std::move(document.page);
+            }
+            if (!document.notes.empty()) showDocumentMessage(document.notes, false);
+        }
 
         pages.pages.insert(pages.pages.begin() + insertAt, page);
         if (insertAt <= pages.activeIndex) ++pages.activeIndex;
@@ -525,6 +538,19 @@ int MainUI::addLayersFromImages(const std::vector<std::string>& paths) {
         // Kendi boyutunda; belgeye sığmıyorsa oranını koruyarak sığdırılır.
         const float boxWidth = std::min(static_cast<float>(documentWidth), sourceWidth * documentScale);
         const float boxHeight = std::min(static_cast<float>(documentHeight), sourceHeight * documentScale);
+        if (appState.editors.importCtx.asSmartObject) {
+            Kdata::SmartContent content;
+            content.source = Kui::SmartObjects::make(fileStem(path), imageWidth, imageHeight,
+                                                     {image, image + static_cast<std::size_t>(imageWidth) * imageHeight * 4});
+            std::free(image);
+            const float scale = std::min(boxWidth / imageWidth, boxHeight / imageHeight);
+            content.placement.scaleX = imageWidth * scale / documentWidth;
+            content.placement.scaleY = imageHeight * scale / documentHeight;
+            content.placement.posX = (1.0f - content.placement.scaleX) * 0.5f;
+            content.placement.posY = (1.0f - content.placement.scaleY) * 0.5f;
+            if (layerStack.addSmartLayer(appState.layers, content) >= 0) ++added;
+            continue;
+        }
         int x = 0, y = 0, width = 0, height = 0;
         fitRect(imageWidth, imageHeight, (documentWidth - boxWidth) * 0.5f, (documentHeight - boxHeight) * 0.5f, boxWidth, boxHeight,
                 x, y, width, height);
@@ -862,6 +888,7 @@ bool MainUI::renderStoredPage(const Kdata::ProjectData& document, const Kdata::P
     Kui::LayerStack stack;
     Kui::TextPipeline text;
     Kui::ShapePipeline shape;
+    Kui::SmartObjects smart;
     Kui::LightingPipeline lighting;
     Kui::MaterialPipeline material;
     bool ok = false;
@@ -878,6 +905,7 @@ bool MainUI::renderStoredPage(const Kdata::ProjectData& document, const Kdata::P
             if (snapshot != nullptr) Kui::ProjectStore::restore(scratch, stack, full, *snapshot);
             text.update(scratch, stack, scratch.project.projectWidth);
             shape.update(scratch, stack, scratch.project.projectWidth);
+            smart.update(scratch, stack);
             lighting.update(scratch, stack);
             material.update(scratch, stack);
             full.render(scratch.layers, stack);

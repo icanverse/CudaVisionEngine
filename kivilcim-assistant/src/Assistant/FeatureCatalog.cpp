@@ -153,8 +153,9 @@ bool FeatureCatalog::read(const std::filesystem::path& file, const std::string& 
             block = Block::NONE;
         } else if (key == "ORNEK") {
             // Kendi örneklerimiz model dosyasındadır (tools/kus_model_uret.py), eklentininkiler burada toplanır.
-            for (std::size_t i = 1; plugin && i < words.size(); ++i) {
-                if (++sentences > MAXIMUM_PLUGIN_EXAMPLES) return fail("çok fazla örnek: " + list.back().id);
+            const bool collected = plugin || (block == Block::FEATURE && list.back().learned);
+            for (std::size_t i = 1; collected && i < words.size(); ++i) {
+                if (++sentences > MAXIMUM_PLUGIN_EXAMPLES && plugin) return fail("çok fazla örnek: " + list.back().id);
                 examples.emplace_back(list.back().id, lower(words[i]));
             }
         } else if (block == Block::FEATURE) {
@@ -168,6 +169,7 @@ bool FeatureCatalog::read(const std::filesystem::path& file, const std::string& 
                     feature.action += " " + (local ? pluginId + "/" + words[i] : words[i]);
                 }
             } else if (key == "YON" && words.size() == 2) feature.fixedDirection = words[1].starts_with("-") ? -1 : 1;
+            else if (key == "OGREN" && !plugin) feature.learned = true;
             else if (key == "DUZELT") feature.corrective = true;
             else if (key == "ARTIR") addPatterns(words, 1, feature.increase);
             else if (key == "AZALT") addPatterns(words, 1, feature.decrease);

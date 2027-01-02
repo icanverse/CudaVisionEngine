@@ -10,8 +10,11 @@
 #include "Data/ToolRegistry.h"
 #include "Dialogs/DialogFrame.h"
 #include "Processing/LayerAdjustments.h"
+#include "Processing/LightEffects.h"
 #include "Processing/MaskOperations.h"
 #include "Layers/GradientEditor.h"
+#include "Layers/LayerStylePanel.h"
+#include "Layers/LightEffectsPanel.h"
 #include "Layers/LiquifyPanel.h"
 #include "Layers/MaskMenu.h"
 #include "Layers/QuickActions.h"
@@ -250,12 +253,24 @@ void QuickInspectorToolbox::render(Kdata::WorkspaceStateData* state, float displ
                              state->tools.activeCanvasTool == Kdata::CanvasTool::ERASE ||
                              state->tools.activeCanvasTool == Kdata::CanvasTool::GRADIENT);
     const Kplugin::UiItem* pluginPanel = Kui::PluginUi::find(state->tools.activePluginPanel);
+    // Ayar, araç ya da eklenti paneli seçilince stil paneli kapanır.
+    if (state->tools.isAdjustmentActive() || state->tools.activeCanvasTool != Kdata::CanvasTool::NONE || pluginPanel != nullptr) {
+        state->tools.layerStylePanel = false;
+        state->tools.lightEffectsPanel = false;
+    }
+    // Panel açıkken ya da bir efektin grubu seçiliyken (başka araç yokken) ışık efektleri görünür.
+    const bool lightEffects = state->tools.lightEffectsPanel || (Kui::LightEffects::activeGroup(state->layers) != nullptr &&
+                                                                 state->tools.activeCanvasTool == Kdata::CanvasTool::NONE && pluginPanel == nullptr);
     if (state->tools.isAdjustmentActive()) {
         renderAdjustment(state);
     } else if (paintsMask) {
         const bool gradient = state->tools.activeCanvasTool == Kdata::CanvasTool::GRADIENT;
         toolHeading(Icon::Mask, gradient ? tr("Maskede degrade") : tr("Maske fırçası"), std::string());
         Kui::MaskMenu::brushPanel(*state);
+    } else if (lightEffects && !state->tools.layerStylePanel) {
+        Kui::LightEffectsPanel::panel(*state);
+    } else if (state->tools.layerStylePanel && activeLayer != nullptr && Kdata::canStyle(*activeLayer)) {
+        Kui::LayerStylePanel::panel(*state, *activeLayer);
     } else if (pluginPanel != nullptr) {
         Kui::PluginUi::panel(*pluginPanel);
         ImGui::Dummy(ImVec2(0.0f, 4.0f));

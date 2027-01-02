@@ -370,7 +370,7 @@ public:
             {258, 3, static_cast<std::uint32_t>(image.channels),
              image.channels <= 2 ? static_cast<std::uint32_t>(image.bitsPerSample | (image.channels == 2 ? image.bitsPerSample << 16 : 0)) : bitsOffset},
             {259, 3, 1, 8},
-            {262, 3, 1, image.channels >= 3 ? 2u : 1u},
+            {262, 3, 1, image.isCmyk ? 5u : image.channels >= 3 ? 2u : 1u},
             {273, 4, 1, imageOffset},
             {277, 3, 1, static_cast<std::uint32_t>(image.channels)},
             {278, 4, 1, static_cast<std::uint32_t>(image.height)},
@@ -381,7 +381,7 @@ public:
             {296, 3, 1, 2},
             {317, 3, 1, 2},
         };
-        if (image.channels == 2 || image.channels == 4) tags.push_back({338, 3, 1, 2});   // ilişkisiz alfa
+        if (image.channels == 2 || (image.channels == 4 && !image.isCmyk)) tags.push_back({338, 3, 1, 2});   // ilişkisiz alfa
         if (!image.iccProfile.empty()) tags.push_back({34675, 7, static_cast<std::uint32_t>(image.iccProfile.size()), iccOffset});
         std::sort(tags.begin(), tags.end(), [](const Tag& a, const Tag& b) { return a.tag < b.tag; });
 

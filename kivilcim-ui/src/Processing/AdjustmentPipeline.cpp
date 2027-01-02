@@ -15,6 +15,7 @@
 #include "Processing/SelectionPipeline.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/ColorProfile.h"
+#include "Render/PrintProfile.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "TextureUtility/TextureUtility.h"
 #include "stb_image_resize.h"
@@ -384,7 +385,7 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
         signature.push_back({layer.id, layer.isVisible, layer.opacity,
                              static_cast<int>(layer.blendMode), static_cast<int>(layer.type),
                              adjustmentsKey(layer.adjustments), layer.parentId, layer.isClipped, layer.pixelMask,
-                             layerStack.maskRevision(layer.pixelMask.id), layer.transform, liquifyKey(layer)});
+                             layerStack.maskRevision(layer.pixelMask.id), layer.transform, liquifyKey(layer), layer.styles.signature()});
     }
 
     // Özelliklerde başka ayar açıldıysa yalnızca onun girişi yakalanır (aşağıda).
@@ -442,18 +443,30 @@ bool AdjustmentPipeline::render(const Kdata::LayerData& layers, const LayerStack
 bool AdjustmentPipeline::presentDisplay(const LayerStack& layerStack) {
     shownOverlay = overlayMask;
     const unsigned char* tint = overlayMask != 0 ? pixelMask({overlayMask, true}, layerStack, overlayChain) : nullptr;
-    if (displayDecode.empty() && tint == nullptr) return displayTexture->updateFromDeviceData(compositeBuffer.data(), 4, 1.0f);
+    if (displayDecode.empty() && proofTable.empty() && tint == nullptr) return displayTexture->updateFromDeviceData(compositeBuffer.data(), 4, 1.0f);
 
     // Önizleme kopyası: maske örtüsü ve ekran profili birleştirilmiş görüntüyü değiştirmez.
     if (displayBuffer.size() != compositeBuffer.size()) displayBuffer.resizeDiscard(compositeBuffer.size());
     displayBuffer.copyFromDevice(compositeBuffer);
     if (tint != nullptr) OperationWrapper::tintByMask(displayBuffer.data(), tint, proxyWidth, proxyHeight, MASK_TINT);
+    if (!proofTable.empty()) OperationWrapper::applyProofRgba(displayBuffer.data(), proxyWidth, proxyHeight, proofTable.data(), Krender::PrintProof::SIZE, proofWarn);
     if (!displayDecode.empty()) {
         OperationWrapper::applyColorTransformRgba(displayBuffer.data(), proxyWidth, proxyHeight, displayDecode.data(),
                                                   displayMatrix.data(), displayEncode.data(),
                                                   Krender::ColorTransform::LUT_SIZE);
     }
     return displayTexture->updateFromDeviceData(displayBuffer.data(), 4, 1.0f);
+}
+
+void AdjustmentPipeline::setPrintProof(const std::vector<float>& table, float warnAbove) {
+    lastContentRevision = ~0ULL;
+    proofWarn = warnAbove;
+    if (table.empty()) {
+        proofTable.reset();
+        return;
+    }
+    proofTable.resizeDiscard(table.size());
+    proofTable.copyFromHost(table.data(), table.size());
 }
 
 void AdjustmentPipeline::setDisplayProfile(const Krender::ColorProfile* profile) {
@@ -542,6 +555,7 @@ void AdjustmentPipeline::composite(const Kdata::LayerData& layers, const LayerSt
     std::erase_if(adjustedLayers, [&](const auto& entry) { return !layerExists(entry); });
     std::erase_if(detailedLayers, [&](const auto& entry) { return !layerExists(entry); });
     std::erase_if(scaledLayers, [&](const auto& entry) { return !layerExists(entry); });
+    if (std::none_of(layers.layers.begin(), layers.layers.end(), [](const Kdata::Layer& layer) { return layer.styles.active(); })) styleRenderer.reset();
     std::erase_if(scaledMasks, [&](const auto& entry) { return layerStack.maskBuffer(entry.first) == nullptr; });
 
     compositeRange(layers, layerStack, -1, 0, static_cast<int>(layers.layers.size()), compositeBuffer.data());
@@ -591,12 +605,12 @@ void AdjustmentPipeline::compositeRange(const Kdata::LayerData& layers, const La
             return DrawStyle{std::clamp(source.opacity, 0.0f, 1.0f), static_cast<int>(source.blendMode), keepAlpha};
         };
         if (layer.isBackground) {   // tamponda zaten var
-            for (const int i : clipped) drawLayer(layers, layerStack, i, target, target, styleOf(layers.layers[i], true));
+            for (const int i : clipped) drawStyled(layers, layerStack, i, target, target, styleOf(layers.layers[i], true));
             continue;
         }
         if (!layer.isVisible) continue;   // gizli tabanın kırpılmışları da görünmez
         if (clipped.empty()) {
-            drawLayer(layers, layerStack, index, target, target, styleOf(layer, false));
+            drawStyled(layers, layerStack, index, target, target, styleOf(layer, false));
             continue;
         }
 
@@ -604,10 +618,62 @@ void AdjustmentPipeline::compositeRange(const Kdata::LayerData& layers, const La
         unit.buffer().zero();
         float* pixels = unit.buffer().data();
         drawLayer(layers, layerStack, index, pixels, target, {});
-        for (const int i : clipped) drawLayer(layers, layerStack, i, pixels, pixels, styleOf(layers.layers[i], true));
+        for (const int i : clipped) drawStyled(layers, layerStack, i, pixels, pixels, styleOf(layers.layers[i], true));
         const DrawStyle style = styleOf(layer, false);
+        if (Kdata::canStyle(layer) && layer.styles.active()) {
+            compositeStyled(layer, pixels, target, style);
+            continue;
+        }
         OperationWrapper::compositeLayerRgbaFloat(target, pixels, proxyWidth, proxyHeight, style.opacity, style.blendMode);
     }
+}
+
+void AdjustmentPipeline::drawStyled(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target,
+                                    float* backdrop, const DrawStyle& style) {
+    const Kdata::Layer& layer = layers.layers[index];
+    if (!Kdata::canStyle(layer) || !layer.styles.active()) {
+        drawLayer(layers, layerStack, index, target, backdrop, style);
+        return;
+    }
+    ScratchImage unit(*this);
+    if (layer.type == Kdata::LayerType::ADJUSTMENT) {
+        // Ayarlar alttakilere, stiller maskenin kenarına uygulanır; katmanın kendi görüntüsü yoktur.
+        drawLayer(layers, layerStack, index, target, backdrop, style);
+        Kutil::LayerStyleRenderer::areaFromMask(pixelMask(layer.pixelMask, layerStack), unit.buffer().data(), proxyWidth, proxyHeight);
+        Kutil::LayerStyles styles = layer.styles;
+        styles.fillOpacity = 0.0f;
+        compositeStyled(layer, styles, unit.buffer().data(), target, style);
+        return;
+    }
+    unit.buffer().zero();
+    drawLayer(layers, layerStack, index, unit.buffer().data(), backdrop, {});
+    compositeStyled(layer, unit.buffer().data(), target, style);
+}
+
+void AdjustmentPipeline::compositeStyled(const Kdata::Layer& layer, float* unit, float* target, const DrawStyle& style) {
+    compositeStyled(layer, layer.styles, unit, target, style);
+}
+
+void AdjustmentPipeline::compositeStyled(const Kdata::Layer& layer, const Kutil::LayerStyles& styles, float* unit, float* target,
+                                         const DrawStyle& style) {
+    if (style.opacity <= 0.0f) return;
+    if (styleRenderer == nullptr) styleRenderer = std::make_unique<Kutil::LayerStyleRenderer>();
+    const float scale = originalWidth > 0 ? static_cast<float>(proxyWidth) / static_cast<float>(originalWidth) : 1.0f;
+    // Çizgiyle çizilmiş şekilde neon borusu çizginin kendisidir.
+    const bool line = layer.type == Kdata::LayerType::SHAPE && layer.shape.type != Kdata::ShapeType::GRADIENT &&
+                      (layer.shape.type == Kdata::ShapeType::LINE || layer.shape.style.drawMode == Kdata::ShapeDrawMode::STROKE);
+    styleRenderer->begin(unit, proxyWidth, proxyHeight, styles, scale, line ? layer.shape.style.thickness : 0.0f);
+    const int blendMode = style.blendMode == LAYER_BLEND_PASS_THROUGH ? LAYER_BLEND_NORMAL : style.blendMode;
+    if (styles.has(Kutil::StyleKind::SHADOW)) {
+        ScratchImage shadow(*this);
+        if (styleRenderer->shadow(shadow.buffer().data())) {
+            OperationWrapper::compositeLayerRgbaFloat(target, shadow.buffer().data(), proxyWidth, proxyHeight, style.opacity, LAYER_BLEND_NORMAL,
+                                                      nullptr, style.keepAlpha);
+        }
+    }
+    styleRenderer->decorate(unit);
+    OperationWrapper::compositeLayerRgbaFloat(target, unit, proxyWidth, proxyHeight, style.opacity, blendMode, nullptr, style.keepAlpha);
+    styleRenderer->light(target, style.opacity, style.keepAlpha);
 }
 
 void AdjustmentPipeline::drawLayer(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target,
@@ -638,6 +704,28 @@ void AdjustmentPipeline::drawLayer(const Kdata::LayerData& layers, const LayerSt
             return;
         }
 
+        case Kdata::LayerType::ADJUSTMENT: {
+            // Ayar katmanı: o ana kadarki birleşimi ayarlar; maskesi ve opaklığı kadar etkilidir.
+            const std::uint64_t contentKey = contentKeyOf(layers, index, layerStack);
+            if (pendingCapture(layer.adjustments, contentKey) == 0 && !LayerAdjustments::hasVisible(layer.adjustments)) return;
+            ScratchImage before(*this);
+            cudaMemcpy(before.buffer().data(), target, before.buffer().size() * sizeof(float), cudaMemcpyDeviceToDevice);
+            OperationWrapper::copyRgbaToRgb(target, engine->getDeviceData(), proxyWidth, proxyHeight, CHANNELS);
+            applyAdjustments(layer.adjustments, {}, nullptr, contentKey);
+            OperationWrapper::copyRgbToRgbaKeepAlpha(engine->getDeviceData(), target, proxyWidth, proxyHeight, CHANNELS);
+            const unsigned char* mask = pixelMask(layer.pixelMask, layerStack);
+            if (style.blendMode == LAYER_BLEND_NORMAL) {
+                if (mask != nullptr || layer.opacity < 1.0f) {
+                    OperationWrapper::mixRgbaByMask(target, before.buffer().data(), mask, proxyWidth, proxyHeight, std::clamp(layer.opacity, 0.0f, 1.0f));
+                }
+                return;
+            }
+            OperationWrapper::compositeLayerRgbaFloat(before.buffer().data(), target, proxyWidth, proxyHeight, std::clamp(layer.opacity, 0.0f, 1.0f),
+                                                      style.blendMode, mask, true);
+            cudaMemcpy(target, before.buffer().data(), before.buffer().size() * sizeof(float), cudaMemcpyDeviceToDevice);
+            return;
+        }
+
         case Kdata::LayerType::MATERIAL: {
             // Materyal katmanı: altındaki birleşimden üretilir, maskesi kadar karışır.
             if (materialSource == nullptr) return;
@@ -650,6 +738,7 @@ void AdjustmentPipeline::drawLayer(const Kdata::LayerData& layers, const LayerSt
 
         case Kdata::LayerType::PIXEL:
         case Kdata::LayerType::SHAPE:    // şeklin pikselleri ShapePipeline'dan, metninki TextPipeline'dan
+        case Kdata::LayerType::SMART:    // akıllı nesneninki SmartObjects'ten
         case Kdata::LayerType::TEXT: {
             const Kutil::TransformChain chain = chainOf(layers, index);
             const unsigned char* pixels = layerPixels(layer, layerStack, chain);
@@ -758,9 +847,11 @@ std::uint64_t AdjustmentPipeline::contentKeyOf(const Kdata::LayerData& layers, i
     const Kdata::Layer& layer = layers.layers[index];
     if (layer.isBackground) return liquifyKey(layer);
     std::uint64_t key = static_cast<std::uint64_t>(layerStack.getContentRevision()) + 1;
-    if (layer.type != Kdata::LayerType::GROUP) return key ^ (liquifyKey(layer) * 0x9E3779B97F4A7C15ull);
+    // Ayar katmanı altındaki her şeyi, grup üyelerini görür.
+    const bool below = layer.type == Kdata::LayerType::ADJUSTMENT;
+    if (layer.type != Kdata::LayerType::GROUP && !below) return key ^ (liquifyKey(layer) * 0x9E3779B97F4A7C15ull);
     const auto mix = [&](std::uint64_t value) { key = (key ^ value) * 1099511628211ull; };
-    for (int i = Kdata::LayerTree::subtreeBegin(layers, index); i < index; ++i) {
+    for (int i = below ? 0 : Kdata::LayerTree::subtreeBegin(layers, index); i < index; ++i) {
         const Kdata::Layer& member = layers.layers[i];
         mix(static_cast<std::uint64_t>(member.id));
         mix((member.isVisible ? 1u : 0u) | (member.isClipped ? 2u : 0u) | (member.pixelMask.enabled ? 4u : 0u) |
@@ -770,6 +861,7 @@ std::uint64_t AdjustmentPipeline::contentKeyOf(const Kdata::LayerData& layers, i
         mix(adjustmentsKey(member.adjustments));
         mix(chainOf(layers, i).signature());
         mix(liquifyKey(member));
+        mix(member.styles.signature());
     }
     return key;
 }
@@ -783,6 +875,10 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
     const int stackHeight = layerStack.getHeight();
     const std::uint64_t transform = chain.signature();
     const std::uint64_t liquify = liquifyKey(layer);
+    const bool isSmart = layer.type == Kdata::LayerType::SMART && layer.smart.source != nullptr;
+    if (const auto it = detailedLayers.find(layerId); !isSmart && it != detailedLayers.end() && it->second.smart != 0) {
+        detailedLayers.erase(it);      // pikselleştirildi: özgün görsel ekran kartında kalmasın
+    }
     if (transform == 0 && liquify == 0 && stackWidth == proxyWidth && stackHeight == proxyHeight) return pixels;
     if (stackWidth <= 0 || stackHeight <= 0) return nullptr;
 
@@ -803,6 +899,24 @@ const unsigned char* AdjustmentPipeline::layerPixels(const Kdata::Layer& layer, 
     if (scaled.pixels.size() != count) scaled.pixels.resizeDiscard(count);
 
     scaled.transform = transform;
+    if (isSmart && liquify == 0 && (transform != 0 || proxyWidth > stackWidth || proxyHeight > stackHeight)) {
+        // Özgün görselden, tek adımda: büyütmede ayrıntı geri gelir, tuvalin dışında kalan kısım kaybolmaz.
+        const Kdata::SmartSource& smart = *layer.smart.source;
+        DetailedLayer& detailed = detailedLayers[layerId];
+        if (detailed.smart != smart.serial || detailed.pixels.size() != smart.rgba.size()) {
+            detailed.smart = 0;
+            detailed.pixels.resizeDiscard(smart.rgba.size());
+            detailed.pixels.copyFromHost(smart.rgba.data(), smart.rgba.size());
+            detailed.smart = smart.serial;
+        }
+        Kutil::TransformChain sourceChain(chain.getAspect());
+        sourceChain.add(layer.smart.placement);
+        for (const Kutil::LayerTransform& step : chain.getSteps()) sourceChain.add(step);
+        resampler.rgba8(detailed.pixels.data(), smart.width, smart.height, scaled.pixels.data(), proxyWidth, proxyHeight, sourceChain);
+        scaled.revision = layerStack.getContentRevision();
+        scaled.source = original;
+        return scaled.pixels.data();
+    }
     if (transform != 0) {
         const unsigned char* source = pixels;
         int sourceWidth = stackWidth, sourceHeight = stackHeight;
@@ -928,6 +1042,8 @@ Krender::ImageAnalysis AdjustmentPipeline::analyzeActiveLayer(const Kdata::Layer
         float* pixels = image.buffer().data();
         if (layers.layers[layers.activeLayerIndex].isBackground) {
             OperationWrapper::initializeCompositeFromRgb(backgroundRgb.data(), pixels, proxyWidth, proxyHeight, CHANNELS, 1.0f);
+        } else if (layers.layers[layers.activeLayerIndex].type == Kdata::LayerType::ADJUSTMENT) {   // gördüğü görüntü: birleşim
+            image.buffer().copyFromDevice(compositeBuffer);
         } else {
             image.buffer().zero();
             drawLayer(layers, layerStack, layers.activeLayerIndex, pixels, pixels, {});

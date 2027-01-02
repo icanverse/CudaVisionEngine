@@ -29,9 +29,9 @@ bool sameLayers(const Kdata::LayerData& a, const Kdata::LayerData& b) {
         if (x.id != y.id || x.name != y.name || x.type != y.type || x.blendMode != y.blendMode ||
             x.isVisible != y.isVisible || x.isLocked != y.isLocked || x.opacity != y.opacity ||
             x.isBackground != y.isBackground || x.adjustments.size() != y.adjustments.size() ||
-            !x.text.sameContent(y.text) || !(x.shape == y.shape) || x.lighting != y.lighting || x.lightDepthLayerId != y.lightDepthLayerId ||
+            !x.text.sameContent(y.text) || !(x.shape == y.shape) || !(x.smart == y.smart) || x.lighting != y.lighting || x.lightDepthLayerId != y.lightDepthLayerId ||
             !(x.material == y.material) || x.parentId != y.parentId || x.isClipped != y.isClipped || x.isRetouch != y.isRetouch ||
-            x.liquify != y.liquify || !(x.pixelMask == y.pixelMask) || !(x.transform == y.transform)) {
+            !(x.styles == y.styles) || !(x.lightEffect == y.lightEffect) || x.liquify != y.liquify || !(x.pixelMask == y.pixelMask) || !(x.transform == y.transform)) {
             return false;
         }
         for (std::size_t k = 0; k < x.adjustments.size(); ++k) {

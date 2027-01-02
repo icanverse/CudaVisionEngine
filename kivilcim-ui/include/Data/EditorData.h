@@ -1,6 +1,8 @@
 #pragma once
+#include "Data/LayerData.h"
 #include "Export/ImageExporter.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 // Gerekirse Node veya IsoLine yapılarını buraya include edebilirsin
@@ -20,13 +22,16 @@ namespace Kdata {
         SAVE_AS_DIALOG,         // Farklı Kaydet Modalı
         EXPORT_SETTINGS,        // Çıktı Ayarları Penceresi
         IMPORT_DIALOG,          // İçe Aktarma Modalı
-        FOCUS_STACK,            // Odak birleştirme penceresi
+        MERGE,                  // Dosya › Birleştir (EditorData::mergeKind)
         PRINT,                  // Dosya › Yazdır
         SUBJECT,                // Konuyu seç / Arka planı sil / Derinliği çıkar (EditorData::subjectAction)
         PREFERENCES             // Motor/Proje Ayarları
     };
 
     // Yapay zekâ işi (SubjectDialog): ne yapılacağı. SCENE_DEPTH: derinlik çıkarıp fiziksel katman olarak ekler.
+    // Birleştirme penceresinin işi: farklı odak, farklı pozlama, yan yana kareler.
+    enum class MergeKind { FOCUS, HDR, PANORAMA };
+
     enum class SubjectAction { SELECT, REMOVE_BACKGROUND, SCENE_DEPTH };
 
     // ==========================================
@@ -58,7 +63,8 @@ namespace Kdata {
         bool lossless = false;          // WebP: kayıpsız (quality kullanılmaz)
         bool keepTransparency = true;   // PNG / TGA / TIFF / WebP; diğerlerinde beyaz zemine düzleştirilir
         int bitDepth = 8;               // PNG / TIFF: 8 ya da 16
-        int outputProfile = 0;          // Krender::ColorManagement::OutputProfile (PNG / JPEG / TIFF / WebP; diğerleri sRGB)
+        static constexpr int CMYK = 3;
+        int outputProfile = 0;          // Krender::ColorManagement::OutputProfile (PNG / JPEG / TIFF / WebP; diğerleri sRGB) ya da CMYK (TIFF)
         float scale = 1.0f;             // proje boyutuna göre (customSize kapalıyken)
         bool customSize = false;
         int customWidth = 0;
@@ -70,12 +76,22 @@ namespace Kdata {
         std::string pluginFormat;       // eklentinin DISA_AKTAR öğesi (UiItem kimliği; boş: yerleşik biçim)
     };
 
+    // Görünüm › Baskı önizlemesi. Yalnızca ekranı etkiler; profil dışa aktarmadaki CMYK için de kullanılır.
+    struct PrintProofState {
+        bool enabled = false;
+        bool warnGamut = false;         // basılamayan renkler gri
+        bool paperColor = false;        // kâğıdın rengi, mürekkebin gerçek siyahı
+        bool chooseProfile = false;     // istek: profil seçme penceresi
+        std::string profileName;        // boş: kullanılabilir profil yok
+    };
+
     // İçe aktar: seçilen görseller etkin sayfaya katman ya da belgeye yeni sayfa olur.
     struct ImportContext {
         static constexpr int AS_LAYER = 0;
         static constexpr int AS_PAGE = 1;
         std::vector<std::string> paths;
         int target = AS_LAYER;          // son seçim hatırlanır
+        bool asSmartObject = false;     // AS_LAYER: özgün boyutuyla; görsel sayfadan büyükse seçili gelir
     };
 
     // Farklı kaydet: projenin kopyası (yeni kimlik) kütüphaneye eklenir.
@@ -104,6 +120,13 @@ namespace Kdata {
         enum class Request { NONE, MATERIAL, TRANSITION };
         Request request = Request::NONE;
         std::string transitionPluginId;    // TRANSITION: bu kullanıcı geçişi düzenlenir (boş: yeni geçiş)
+        // TRANSITION: yeni geçiş bu tarifle başlar (kuşa yazılan istek).
+        struct TransitionWish {
+            std::string ready;             // hazır grafiğin dosya adı, sıra numarasız ("yanma"); boş: rastgele
+            float speed = 1.0f;
+            std::string color;             // ışıyan kenarın rengi ("#rrggbb"); boş: grafiğinki
+        };
+        std::optional<TransitionWish> transitionWish;
 
         // Galeri açılınca bu katmanın materyali değiştirilir (-1: yeni katman).
         int galleryLayerId = -1;
@@ -139,9 +162,33 @@ namespace Kdata {
         int language = 0;                 // Kscript::Language (Ayarlar'dan; MainUI her kare yazar)
     };
 
+    // Işık efektleri paneli ile Kui::LightEffects arasındaki istekler (geçici).
+    enum class LightEffectRequest { NONE, CHOOSE, CONFIGURE, ACCEPT, CANCEL, FOCUS, RIM, INVERT_SELECTION };
+    struct LightEffectsContext {
+        struct Entry {
+            std::string id;                         // ContentItem kimliği
+            std::string name;
+            unsigned int thumbnail = 0;             // sahibi LightEffects; 0: henüz yok
+            bool secondColor = false;
+            bool needsSubject = false;
+            float color[3] = {1.0f, 0.13f, 0.19f};  // paketin kendi renkleri
+            float color2[3] = {0.05f, 0.8f, 1.0f};
+        };
+        std::vector<Entry> entries;
+        LightEffectRequest request = LightEffectRequest::NONE;
+        LightEffectTag wanted;                      // CHOOSE / CONFIGURE için istenen paket, renkler, güç
+        int groupId = -1;                           // düzenlenen grup; -1: henüz seçilmedi
+        bool previewing = false;                    // grup henüz kabul edilmedi (geçmiş askıda)
+        bool hasSubject = false;
+        float aspect = 1.5f;                        // küçük resimlerin en boy oranı
+    };
+
     struct EditorData {
+        LightEffectsContext lightEffects;
         ExclusiveEditor activeEditor = ExclusiveEditor::NONE;
         SubjectAction subjectAction = SubjectAction::SELECT;
+        MergeKind mergeKind = MergeKind::FOCUS;
+        PrintProofState printProof;
         bool modelDownloadRequested = false;    // onay verildi: köşe kartı (ModelDownloadCard) subjectAction'ın modelini indirsin
         bool modelDownloading = false;
         SubjectAction modelDownloadAction = SubjectAction::SELECT;      // inen modelin işi

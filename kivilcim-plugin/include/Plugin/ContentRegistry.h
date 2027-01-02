@@ -16,6 +16,7 @@ namespace Kplugin {
         inline constexpr const char* MATERIAL = "materyal";  // düğüm materyali (.kvlcm-materyal)
         inline constexpr const char* BRUSH = "firca";        // fırça ucu (görsel)
         inline constexpr const char* ASSISTANT = "kus";      // kuş yardımcının tanıyacağı istekler (.kvlcm-kus)
+        inline constexpr const char* LIGHT_EFFECT = "isik_efekti";   // hazır ışık efekti (.kvlcm-isik)
         inline constexpr const char* PRESENTATION_TEMPLATE = "sunum_sablonu";   // sunum şablonu (.kvlcm-sunum)
     }
 

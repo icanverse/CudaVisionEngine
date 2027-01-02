@@ -19,6 +19,9 @@ namespace Kui {
         const unsigned char* maskForLayer(const unsigned char* canvasMask, const Kdata::LayerData& layers, int index,
                                           const LayerStack& layerStack, LayerStack::PixelBuffer& scratch);
 
+        // Katmanın dönüşümünü bütün maskelerine işler (dönüşümü sıfırlamaz).
+        void bakeMasks(Kdata::Layer& layer, LayerStack& layerStack);
+
         // Belgenin genişlik / yükseklik oranı.
         static float aspectOf(const LayerStack& layerStack);
 

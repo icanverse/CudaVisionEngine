@@ -31,6 +31,10 @@ void CanvasKeys::pressEscape(Kdata::WorkspaceStateData& state) {
     const Kdata::CanvasTool tool = state.tools.activeCanvasTool;
     if (isDrafting(state) || tool == Kdata::CanvasTool::CROP || tool == Kdata::CanvasTool::TRANSFORM ||
         state.pages.gridView || state.pages.focusMode || state.assistant.focused) return;
+    if (state.editors.lightEffects.previewing) {
+        state.editors.lightEffects.request = Kdata::LightEffectRequest::CANCEL;
+        return;
+    }
     if (state.selection.hasSelection()) state.selection.clear();
     else state.layers.maskEditing = false;
 }

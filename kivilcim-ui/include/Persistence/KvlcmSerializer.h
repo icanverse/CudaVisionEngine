@@ -123,6 +123,7 @@ namespace Kivilcim {
 
                 file << "CACHE_PATH: " << user.cache_path << "\n";
                 file << "EXP_PATH: " << user.default_export_path << "\n";
+                file << "PRINT_PROFILE: " << user.printProfilePath << "\n";
 
                 file << "AUTO_SAVE: " << user.enableAutoSave << "\n";
                 file << "AUTO_SAVE_MIN: " << user.autoSaveIntervalMinutes << "\n";
@@ -174,6 +175,7 @@ namespace Kivilcim {
 
                     else if (line.find("CACHE_PATH: ") == 0) outPref.cache_path = line.substr(12);
                     else if (line.find("EXP_PATH: ") == 0) outPref.default_export_path = line.substr(10);
+                    else if (line.find("PRINT_PROFILE: ") == 0) outPref.printProfilePath = line.substr(15);
 
                     else if (line.find("AUTO_SAVE: ") == 0) outPref.enableAutoSave = (line.substr(11) == "1");
                     else if (line.find("SCRIPT_LANGUAGE: ") == 0) outPref.scriptLanguage = std::stoi(line.substr(17)) == 1 ? 1 : 0;
@@ -466,6 +468,18 @@ namespace Kivilcim {
                 if (layer.isClipped) meta << "L_CLIPPED: 1\n";
                 if (layer.isRetouch) meta << "L_RETOUCH: 1\n";
                 if (layer.liquify != nullptr && !layer.liquify->isIdentity()) meta << "L_LIQUIFY: " << layer.liquify->encode() << "\n";
+                static const auto defaultStyles = Kutil::LayerStyles::defaults();
+                for (int kind = 0; kind < Kutil::STYLE_COUNT; ++kind) {
+                    const Kutil::StyleEffect& effect = layer.styles.effects[kind];
+                    if (!(effect == defaultStyles[kind])) meta << "L_STYLE: " << Kutil::LayerStyles::encode(static_cast<Kutil::StyleKind>(kind), effect) << "\n";
+                }
+                if (const Kdata::LightEffectTag& effect = layer.lightEffect; !effect.package.empty()) {
+                    meta << "L_ISIK: " << effect.package;
+                    for (const float value : effect.color) meta << " " << value;
+                    for (const float value : effect.color2) meta << " " << value;
+                    meta << " " << effect.power << "\n";
+                }
+                if (layer.styles.fillOpacity < 1.0f) meta << "L_FILL: " << layer.styles.fillOpacity << "\n";
                 if (layer.pixelMask.exists()) meta << "L_MASK: " << layer.pixelMask.id << " " << layer.pixelMask.enabled << "\n";
                 for (const auto& adjustment : layer.adjustments) {
                     if (adjustment.kind.empty() || adjustment.kind.find_first_of(" \t\r\n") != std::string::npos) continue;
@@ -516,6 +530,12 @@ namespace Kivilcim {
                         else if (c != '\r') escaped += c;
                     }
                     meta << "L_TEXT_CONTENT: " << escaped << "\n";
+                }
+                if (layer.type == Kdata::LayerType::SMART && layer.smart.source != nullptr) {
+                    // Özgün görsel nesne_<id>.png dosyasındadır.
+                    const Kdata::Transform& placement = layer.smart.placement;
+                    meta << std::setprecision(9) << "L_SMART: " << placement.posX << " " << placement.posY << " " << placement.scaleX << " "
+                         << placement.scaleY << " " << placement.rotation << " " << layer.smart.source->name << "\n" << std::setprecision(6);
                 }
                 if (layer.type == Kdata::LayerType::SHAPE) {
                     // Şekil katmanı da ayarlarından yeniden çizilir.
@@ -727,7 +747,7 @@ namespace Kivilcim {
                     else if (line.find("L_OPACITY: ") == 0) tempLayer.opacity = std::stof(line.substr(11));
                     else if (line.find("L_TYPE: ") == 0) {
                         const int type = std::stoi(line.substr(8));
-                        knownNumber(type, static_cast<int>(Kdata::LayerType::SHAPE));
+                        knownNumber(type, static_cast<int>(Kdata::LayerType::SMART));
                         tempLayer.type = static_cast<Kdata::LayerType>(type);
                     }
                     else if (line.find("L_BLEND: ") == 0) {
@@ -743,6 +763,21 @@ namespace Kivilcim {
                         if (Kutil::WarpField::decode(line.substr(11), field)) tempLayer.liquify = std::make_shared<const Kutil::WarpField>(std::move(field));
                         else broken = true;
                     }
+                    else if (line.find("L_STYLE: ") == 0) {
+                        knownNumber(std::atoi(line.c_str() + 9), Kutil::STYLE_COUNT - 1);
+                        if (!Kutil::LayerStyles::decode(line.substr(9), tempLayer.styles)) broken = true;
+                    }
+                    else if (line.find("L_ISIK: ") == 0) {
+                        std::istringstream values(line.substr(8));
+                        Kdata::LightEffectTag effect;
+                        values >> effect.package;
+                        for (float& value : effect.color) values >> value;
+                        for (float& value : effect.color2) values >> value;
+                        values >> effect.power;
+                        if (values) tempLayer.lightEffect = effect;
+                        else broken = true;
+                    }
+                    else if (line.find("L_FILL: ") == 0) tempLayer.styles.fillOpacity = std::clamp(std::stof(line.substr(8)), 0.0f, 1.0f);
                     else if (line.find("L_CLIPPED: ") == 0) tempLayer.isClipped = (line.substr(11) == "1");
                     else if (line.find("L_MASK: ") == 0) {
                         std::istringstream values(line.substr(8));
@@ -844,6 +879,14 @@ namespace Kivilcim {
                         light.type = static_cast<Klight::LightType>(type);
                         light.enabled = enabled != 0;
                         if (values || values.eof()) tempLayer.lighting.lights.push_back(light);
+                    }
+                    else if (line.find("L_SMART: ") == 0) {
+                        std::istringstream values(line.substr(9));
+                        Kdata::Transform& placement = tempLayer.smart.placement;
+                        values >> placement.posX >> placement.posY >> placement.scaleX >> placement.scaleY >> placement.rotation;
+                        auto source = std::make_shared<Kdata::SmartSource>();   // pikselleri ProjectStore doldurur
+                        if (values.get() == ' ') std::getline(values, source->name);
+                        tempLayer.smart.source = std::move(source);
                     }
                     else if (line.find("L_SHAPE: ") == 0) {
                         std::istringstream values(line.substr(9));

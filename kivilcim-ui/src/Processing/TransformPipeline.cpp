@@ -43,12 +43,14 @@ void TransformPipeline::measure(Kdata::WorkspaceStateData& state, const LayerSta
     const int end = layer.type == Kdata::LayerType::GROUP ? index : index + 1;
     for (int i = begin; i < end; ++i) {
         const Kdata::Layer& member = layers.layers[i];
-        if (member.type != Kdata::LayerType::PIXEL && member.type != Kdata::LayerType::TEXT && member.type != Kdata::LayerType::SHAPE) continue;
+        if (member.type != Kdata::LayerType::PIXEL && member.type != Kdata::LayerType::TEXT && member.type != Kdata::LayerType::SHAPE &&
+            member.type != Kdata::LayerType::SMART) continue;
         const unsigned char* pixels = layerStack.getPixels(member.id);
         float l = 0.0f, t = 0.0f, r = 1.0f, b = 1.0f;
-        if (pixels == nullptr || !Kutil::LayerResampler::contentBounds(pixels, layerStack.getWidth(), layerStack.getHeight(), l, t, r, b)) continue;
-        // Grupta üyenin kutusu, grubun kendi uzayına (üyeden gruba kadarki dönüşümlerle) taşınır.
         Kutil::TransformChain chain(aspect);
+        if (member.type == Kdata::LayerType::SMART) chain.add(member.smart.placement);   // kutu: görselin bütünü (tuvalden taşabilir)
+        else if (pixels == nullptr || !Kutil::LayerResampler::contentBounds(pixels, layerStack.getWidth(), layerStack.getHeight(), l, t, r, b)) continue;
+        // Grupta üyenin kutusu, grubun kendi uzayına (üyeden gruba kadarki dönüşümlerle) taşınır.
         for (int step = i; i != index && step >= 0 && step != index; step = Kdata::LayerTree::indexOf(layers, layers.layers[step].parentId)) {
             chain.add(layers.layers[step].transform);
         }
@@ -85,7 +87,16 @@ bool TransformPipeline::rasterize(Kdata::Layer& layer, LayerStack& layerStack) {
     if (target == nullptr) return false;
     resampler.rgba8(source->data(), width, height, target->data(), width, height, chain);
 
-    // Katmanın bütün piksel maskeleri de tuvale işlenir.
+    bakeMasks(layer, layerStack);
+    layer.transform = {};
+    layerStack.markContentChanged();
+    return true;
+}
+
+void TransformPipeline::bakeMasks(Kdata::Layer& layer, LayerStack& layerStack) {
+    const int width = layerStack.getWidth(), height = layerStack.getHeight();
+    Kutil::TransformChain chain(aspectOf(layerStack));
+    chain.add(layer.transform);
     const auto bakeMask = [&](const Kdata::PixelMask& mask) {
         const auto maskSource = mask.exists() ? layerStack.maskBuffer(mask.id) : nullptr;
         LayerStack::PixelBuffer* maskTarget = maskSource ? layerStack.beginMaskWrite(mask.id) : nullptr;
@@ -98,9 +109,6 @@ bool TransformPipeline::rasterize(Kdata::Layer& layer, LayerStack& layerStack) {
             for (Kutil::RoiPoint& point : shape.points) point = chain.map(point);
         }
     }
-    layer.transform = {};
-    layerStack.markContentChanged();
-    return true;
 }
 
 void TransformPipeline::update(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {

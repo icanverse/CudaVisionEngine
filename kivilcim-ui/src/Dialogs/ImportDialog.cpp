@@ -65,6 +65,7 @@ bool ImportDialog::pickFiles(Kdata::WorkspaceStateData& state) {
     state.editors.importCtx.paths = std::move(picked);
     error.clear();
     loadPreview(state.editors.importCtx.paths.front());
+    state.editors.importCtx.asSmartObject = previewWidth > state.project.projectWidth || previewHeight > state.project.projectHeight;
     return true;
 }
 
@@ -126,6 +127,10 @@ bool ImportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId) 
     DialogFrame::fieldLabel(tr("Eklenecek yer"));
     const char* const targets[] = {tr("Katman"), tr("Yeni sayfa")};
     DialogFrame::segmented("##ImportTarget", &context.target, targets, 2, fieldWidth);
+    if (context.target == Kdata::ImportContext::AS_LAYER) {
+        ImGui::Checkbox(tr("Akıllı nesne olarak ekle"), &context.asSmartObject);
+        ImGui::SetItemTooltip(tr("Görsel kendi boyutunda saklanır: küçültüp yeniden büyütünce bozulmaz, içeriği sonradan değiştirilebilir. Üstüne boyanamaz."));
+    }
 
     std::string hint;
     if (context.target == Kdata::ImportContext::AS_LAYER) {

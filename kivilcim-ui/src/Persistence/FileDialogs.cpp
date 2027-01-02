@@ -82,7 +82,7 @@ std::string FileDialogs::sanitizeFileName(const std::string& name) {
 }
 
 std::vector<std::string> FileDialogs::imageExtensions() {
-    std::vector<std::string> extensions = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tga", ".tif", ".tiff"};
+    std::vector<std::string> extensions = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tga", ".tif", ".tiff", ".psd", ".psb"};
     if (Kio::RawDecoder::supported()) {
         const auto& raw = Kio::RawDecoder::extensions();
         extensions.insert(extensions.end(), raw.begin(), raw.end());
@@ -94,7 +94,7 @@ bool FileDialogs::isSupportedImage(const std::string& pathUtf8) {
     std::string extension = toUtf8(fromUtf8(pathUtf8).extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    const std::vector<std::string> known = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tga", ".tif", ".tiff"};
+    const std::vector<std::string> known = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tga", ".tif", ".tiff", ".psd", ".psb"};
     return std::find(known.begin(), known.end(), extension) != known.end() || Kio::RawDecoder::isRawExtension(extension);
 }
 

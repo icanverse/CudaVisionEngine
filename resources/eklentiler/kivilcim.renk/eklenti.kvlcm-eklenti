@@ -2,7 +2,7 @@ KVLCM_EKLENTI 1
 KIMLIK kivilcim.renk
 AD "Renk araçları" "Color tools"
 ACIKLAMA "Seviyeler, eğriler, renk aralıkları, renk değiştirme ve LUT" "Levels, curves, color ranges, color replacement and LUTs"
-SURUM 1.0.0
+SURUM 1.1.0
 MOTOR_API 1
 KADEME cekirdek
 ARKA_UC cuda
@@ -119,4 +119,37 @@ AYAR renk_degistir "Renk değiştirme" "Replace color"
   PARAMETRE tolerans "Tolerans" "Tolerance" 40 2 120 "%.0f"
   PARAMETRE yumusaklik "Geçiş" "Falloff" 0.5 0 1 "%.2f"
   PARAMETRE guc "Güç" "Strength" 1 0 1 "%.2f"
+SON
+
+AYAR tonlama "Renkli tonlama" "Split toning"
+  ACIKLAMA "Gölgelere bir renk, ışıklara başka bir renk verir; parlaklık korunur." "Gives the shadows one color and the highlights another; luminance stays."
+  KAYNAK kernels/tonlama.cu
+  GIRIS renkliTonlama
+  NOKTASAL
+  PARAMETRE guc "Güç" "Strength" 0 0 1 "%.2f"
+  RENK golge "Gölgeler" "Shadows" "#0fb8d6"
+  RENK isik "Işıklar" "Highlights" "#ff2a3c"
+  PARAMETRE denge "Denge" "Balance" 0 -1 1 "%+.2f"
+  PARAMETRE gecis "Geçiş" "Blending" 0.6 0 1 "%.2f"
+  PARAMETRE ten "Ten koruma" "Skin protection" 0 0 1 "%.2f"
+SON
+
+AYAR secici_renk "Seçici renk" "Selective color"
+  ACIKLAMA "Seçilen renk kalır, gerisi siyah beyaz olur." "Keeps the chosen color and turns the rest black and white."
+  KAYNAK kernels/secici_renk.cu
+  GIRIS seciciRenk
+  NOKTASAL
+  PARAMETRE guc "Güç" "Strength" 0 0 1 "%.2f"
+  RENK renk "Kalan renk" "Color to keep" "#d3262b"
+  PARAMETRE tolerans "Tolerans" "Tolerance" 30 5 120 "%.0f°"
+  PARAMETRE yumusaklik "Geçiş" "Falloff" 0.5 0 1 "%.2f"
+SON
+
+AYAR odak_vurgusu "Odak vurgusu" "Focus accent"
+  ACIKLAMA "Karartır ve rengini azaltır. Maskeyle öznenin dışına uygulanır." "Darkens and mutes colors. Use a mask to affect only what is around the subject."
+  KAYNAK kernels/odak_vurgusu.cu
+  GIRIS odakVurgusu
+  NOKTASAL
+  PARAMETRE karartma "Karartma" "Darkening" 0 0 1 "%.2f"
+  PARAMETRE solma "Renk azaltma" "Desaturation" 0 0 1 "%.2f"
 SON

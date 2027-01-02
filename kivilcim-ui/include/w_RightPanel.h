@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Data/ProjectData.h"
+#include "Persistence/PsdImport.h"
 #include <string>
 #include <functional>
+#include <memory>
+#include <utility>
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -38,6 +41,8 @@ public:
     void handleDroppedFiles(const std::vector<std::string>& paths);
     // Birlikte seçilen / bırakılan görsellerden ilki dışındakiler (proje açılınca sayfa olurlar).
     std::vector<std::string> takeExtraImages();
+    // Yeni proje bir PSD'den geldiyse katmanları ve iletisi (yoksa nullptr); MainUI belgeyi açarken alır.
+    std::shared_ptr<Kui::PsdImport::Result> takeLayeredDocument() { return std::exchange(layeredDocument, nullptr); }
     // "Sunum olarak aç" anahtarı: açıkken birlikte açılan görseller sayfa olur, kapalıyken ayrı belgeler.
     bool presentationRequested() const { return presentationMode; }
     // Görsel okuması (iş parçacığı) bitti mi; başlangıç ekranı gizliyken de her kare çağrılır.
@@ -82,6 +87,7 @@ private:
 
     // Thread tarafından yazılıp ana döngü tarafından okunacak ham veriler
     unsigned char* rawResizedData = nullptr;
+    std::shared_ptr<Kui::PsdImport::Result> layeredDocument;
     int loadedOrigW = 0;
     int loadedOrigH = 0;
 

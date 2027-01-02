@@ -95,10 +95,12 @@ namespace Kui {
         struct Template {
             std::string name;
             std::string text;              // .kvlcm-materyal
+            std::string file;              // uzantısız dosya adı: "02_yanma"
         };
         std::vector<Template> templates;   // resources/gecis_grafikleri
         bool templatesLoaded = false;
         std::string transitionPluginId;    // kurulu hali (boş: henüz kaydedilmedi)
+        std::optional<Kdata::NodeGraphContext::TransitionWish> requestedWish;   // açılacak yeni geçişin tarifi
         std::string requestedPluginId;     // açılması istenen geçiş (PendingAction::TRANSITION)
         bool transitionPlaying = true;
         float transitionProgress = 0.0f;
@@ -109,6 +111,7 @@ namespace Kui {
         void loadTemplates();
         void newTransition();
         void openTransition(const std::string& pluginId);
+        void openWish(const Kdata::NodeGraphContext::TransitionWish& wish);
         void applyTransitionGraph(Knode::NodeGraph next);   // geri alınabilir: önceki grafik geçmişe girer
         bool saveTransition();
         void updateTransition(const Kdata::WorkspaceStateData& state, float deltaTime);

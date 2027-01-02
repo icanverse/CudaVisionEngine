@@ -339,7 +339,7 @@ void NodeGraphEditor::loadTemplates() {
         text << file.rdbuf();
         Knode::NodeGraph loaded;
         std::vector<std::string> errors;
-        if (Knode::MaterialFile::read(text.str(), loaded, errors)) templates.push_back({loaded.name, text.str()});
+        if (Knode::MaterialFile::read(text.str(), loaded, errors)) templates.push_back({loaded.name, text.str(), FileDialogs::toUtf8(path.stem())});
     }
 }
 
@@ -364,6 +364,41 @@ void NodeGraphEditor::openTransition(const std::string& pluginId) {
     newTransition();
     graph = std::move(loaded);
     transitionPluginId = pluginId;
+}
+
+void NodeGraphEditor::openWish(const Kdata::NodeGraphContext::TransitionWish& wish) {
+    loadTemplates();
+    Knode::NodeGraph next;
+    std::vector<std::string> errors;
+    const auto ready = std::find_if(templates.begin(), templates.end(), [&](const Template& item) {
+        return !wish.ready.empty() && item.file.ends_with("_" + wish.ready);
+    });
+    if (ready != templates.end() && Knode::MaterialFile::read(ready->text, next, errors)) {
+        next.name = tr(ready->name);
+    } else {
+        std::random_device random;
+        next = Knode::TransitionGenerator::random(random());
+        next.name = tr("Rastgele geçiş");
+    }
+    next.duration = std::clamp(next.duration / std::max(wish.speed, 0.1f), 0.2f, 5.0f);
+    if (unsigned code = 0; std::sscanf(wish.color.c_str(), "#%06x", &code) == 1) {
+        const float red = ((code >> 16) & 255) / 255.0f, green = ((code >> 8) & 255) / 255.0f, blue = (code & 255) / 255.0f;
+        float hue = 0.0f, saturation = 0.0f, value = 0.0f;
+        ImGui::ColorConvertRGBtoHSV(red, green, blue, hue, saturation, value);
+        std::vector<int> colors, hues;
+        for (const Knode::Node& node : next.nodes()) {
+            if (node.type == "renk") colors.push_back(node.id);
+            else if (node.type == "hsvRenk") hues.push_back(node.id);
+        }
+        const auto set = [&](int id, const char* input, Knode::NodeValue amount) { next.setValue(id, next.find(id)->definition()->inputIndex(input), amount); };
+        for (const int id : colors) set(id, "renk", {red, green, blue});
+        for (const int id : hues) {
+            set(id, "ton", {hue});
+            set(id, "doygunluk", {saturation});
+        }
+    }
+    newTransition();
+    graph = std::move(next);
 }
 
 void NodeGraphEditor::applyTransitionGraph(Knode::NodeGraph next) {
@@ -482,7 +517,8 @@ void NodeGraphEditor::performAction(PendingAction action, Kdata::WorkspaceStateD
         case PendingAction::OPEN:  openGraph(); break;
         case PendingAction::MATERIAL:   newGraph(); break;
         case PendingAction::TRANSITION:
-            if (requestedPluginId.empty()) newTransition();
+            if (requestedWish) openWish(*requestedWish);
+            else if (requestedPluginId.empty()) newTransition();
             else openTransition(requestedPluginId);
             break;
         case PendingAction::LAYER: openLayerGraph(state, pendingLayerId); break;
@@ -720,8 +756,9 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentP
     if (const auto request = std::exchange(state.editors.nodeGraphCtx.request, Kdata::NodeGraphContext::Request::NONE);
         request == Kdata::NodeGraphContext::Request::TRANSITION) {
         requestedPluginId = std::exchange(state.editors.nodeGraphCtx.transitionPluginId, {});
+        requestedWish = std::exchange(state.editors.nodeGraphCtx.transitionWish, std::nullopt);
         // Zaten açık olan geçişe dönülüyorsa kaldığı yerden sürer.
-        if (!transitionMode() || requestedPluginId != transitionPluginId) requestAction(PendingAction::TRANSITION, state);
+        if (requestedWish || !transitionMode() || requestedPluginId != transitionPluginId) requestAction(PendingAction::TRANSITION, state);
     } else if (request == Kdata::NodeGraphContext::Request::MATERIAL && transitionMode()) {
         requestAction(PendingAction::MATERIAL, state);
     }

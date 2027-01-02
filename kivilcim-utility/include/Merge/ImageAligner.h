@@ -30,8 +30,23 @@ namespace Kutil {
             bool reliable = false;
         };
 
+        struct Options {
+            const Similarity* start = nullptr;  // verilirse kaba arama yapılmaz
+            float overlap = 0.3f;               // karelerin en az bu kadarı örtüşmeli
+            float reliable = 0.6f;              // güvenilir sayılan en düşük benzerlik
+        };
+
         // Aynı boyutta iki gri görüntü (0-1).
-        static Result align(const std::vector<float>& reference, const std::vector<float>& moved, int width, int height);
+        static Result align(const std::vector<float>& reference, const std::vector<float>& moved, int width, int height, const Options& options);
+        static Result align(const std::vector<float>& reference, const std::vector<float>& moved, int width, int height) {
+            return align(reference, moved, width, height, Options{});
+        }
+
+        // Küçük gri kopya (alan ortalaması).
+        static std::vector<float> grayCopy(const std::vector<float>& rgb, int width, int height, int targetWidth, int targetHeight);
+        // Çevresine göre parlaklık (ortası 0,5): pozlamadan ve geniş ton geçişlerinden bağımsız hizalama için. Böyle
+        // görüntülerde rastgele yerleşimin benzerliği 0'a yakındır.
+        static std::vector<float> localContrast(const std::vector<float>& gray, int width, int height);
     };
 
 } // namespace Kutil

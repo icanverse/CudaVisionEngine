@@ -1,10 +1,14 @@
 #include "Assistant/AssistantPanel.h"
 
+#include "Dialogs/MergeDialog.h"
 #include "Dialogs/SubjectDialog.h"
+#include "Layers/LayerStylePanel.h"
+#include "Processing/LightEffects.h"
 #include "Assistant/AssistantTexts.h"
 #include "Layers/BirdOutline.h"
 #include "Platform/Locale.h"
 #include "Platform/Resources.h"
+#include "Presentation/PresentationFeature.h"
 #include "Processing/LayerAdjustments.h"
 #include "TextureUtility/TextureUtility.h"
 #include "Theme/Neon.h"
@@ -127,7 +131,7 @@ void AssistantPanel::submit(Kdata::WorkspaceStateData& state, const std::string&
     answer = std::async(std::launch::async, [core = core, text]() -> Answer {
         try {
             if (!core->model.loaded() && core->error.empty()) {
-                if (core->model.load(Kcore::Resources::path("kus/kus.kvlcm-model"), core->error)) core->model.learn(core->catalog.pluginExamples());
+                if (core->model.load(Kcore::Resources::path("kus/kus.kvlcm-model"), core->error)) core->model.learn(core->catalog.newExamples());
                 else std::cerr << "[Kus] " << core->error << "\n";
             }
             if (!core->error.empty()) return {{}, core->error};
@@ -193,6 +197,25 @@ void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
         return;
     }
 
+    if (plan.tool == "gecis" && !PresentationFeature::available()) {
+        askAgain(tr("Sayfa geçişleri için sunum eklentisi gerekir. Ayarlar'daki Eklentiler sekmesinden açabilirsin."));
+        return;
+    }
+
+    const bool merging = plan.tool == "hdr" || plan.tool == "panorama" || plan.tool == "odak_birlestirme";
+    if (merging && !MergeDialog::available()) {
+        askAgain(tr("Kare birleştirme için Birleştirme eklentisi gerekir. Ayarlar'daki Eklentiler sekmesinden ekleyebilirsin."));
+        return;
+    }
+    if (plan.tool == "katman_stili") {
+        const int index = state.layers.activeLayerIndex, count = static_cast<int>(state.layers.layers.size());
+        const Kdata::Layer* active = index >= 0 && index < count ? &state.layers.layers[index] : nullptr;
+        if (active == nullptr || active->isLocked || !Kdata::canStyle(*active)) {
+            askAgain(tr("Stil eklenecek katmanı seçip yeniden dene: yazı, şekil ya da kesilmiş bir görüntü olabilir. Arka plana stil verilemiyor."));
+            return;
+        }
+    }
+
     const int layerIndex = state.layers.activeLayerIndex;
     for (const Kassist::Plan::Step& step : plan.steps) {
         const int id = LayerAdjustments::append(state, step.adjustment, !step.geometric);
@@ -212,8 +235,28 @@ void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
         state.editors.lightingCtx.editingLayerId = -1;
         state.editors.lightingCtx.preset = plan.toolOption;
         state.editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
+    } else if (plan.tool == "gecis") {
+        Kdata::NodeGraphContext& context = state.editors.nodeGraphCtx;
+        context.request = Kdata::NodeGraphContext::Request::TRANSITION;
+        context.transitionPluginId.clear();
+        context.transitionWish = Kdata::NodeGraphContext::TransitionWish{plan.toolOption, plan.toolSpeed, plan.toolColor};
+        state.editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
     } else if (plan.tool == "yazdir") {
         state.editors.activeEditor = Kdata::ExclusiveEditor::PRINT;
+    } else if (plan.tool == "isik_efektleri") {
+        LightEffects::open(state);
+    } else if (plan.tool == "odak_vurgusu") {
+        state.editors.lightEffects.request = Kdata::LightEffectRequest::FOCUS;
+    } else if (plan.tool == "katman_stili") {
+        if (plan.toolOption == "golge") LayerStylePanel::open(state, Kutil::StyleKind::SHADOW);
+        else if (plan.toolOption == "kontur") LayerStylePanel::open(state, Kutil::StyleKind::STROKE);
+        else if (plan.toolOption == "neon") LayerStylePanel::open(state, Kutil::StyleKind::NEON);
+        else if (plan.toolOption == "isima") LayerStylePanel::open(state, Kutil::StyleKind::GLOW);
+        else LayerStylePanel::open(state);
+    } else if (merging) {
+        MergeDialog::open(state, plan.tool == "hdr" ? Kdata::MergeKind::HDR : plan.tool == "panorama" ? Kdata::MergeKind::PANORAMA : Kdata::MergeKind::FOCUS);
+    } else if (plan.tool == "baski_onizleme") {
+        state.editors.printProof.enabled = true;
     } else if (plan.tool == "arka_plan_sil" || plan.tool == "konu_sec") {
         SubjectDialog::request(state, plan.tool == "konu_sec" ? Kdata::SubjectAction::SELECT : Kdata::SubjectAction::REMOVE_BACKGROUND);
     } else if (!plan.tool.empty()) {

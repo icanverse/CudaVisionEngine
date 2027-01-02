@@ -344,6 +344,29 @@ __global__ void applyColorTransformRgba(float* d_rgba, int width, int height, co
     pixel[2] = lookupLut(d_encode + 2 * lutSize, lutSize, sqrtf(fmaxf(m[6] * r + m[7] * g + m[8] * b, 0.0f)));
 }
 
+__global__ void applyProofRgba(float* d_rgba, int width, int height, const float* d_table, int size, float warnAbove) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+    float* pixel = d_rgba + (static_cast<size_t>(y) * width + x) * 4;
+    int low[3];
+    float part[3];
+    for (int i = 0; i < 3; ++i) {
+        const float position = fminf(fmaxf(pixel[i], 0.0f), 1.0f) * (size - 1);
+        low[i] = min(static_cast<int>(position), size - 2);
+        part[i] = position - low[i];
+    }
+    float sum[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (int corner = 0; corner < 8; ++corner) {
+        const int r = corner & 1, g = (corner >> 1) & 1, b = corner >> 2;
+        const float weight = (r ? part[0] : 1.0f - part[0]) * (g ? part[1] : 1.0f - part[1]) * (b ? part[2] : 1.0f - part[2]);
+        const float* entry = d_table + (((low[2] + b) * size + low[1] + g) * size + low[0] + r) * 4;
+        for (int c = 0; c < 4; ++c) sum[c] += weight * entry[c];
+    }
+    const bool warn = warnAbove > 0.0f && sum[3] > warnAbove;
+    for (int c = 0; c < 3; ++c) pixel[c] = warn ? 0.5f : sum[c];
+}
+
 __global__ void resizeRgba8(const unsigned char* d_src, int srcWidth, int srcHeight,
                             unsigned char* d_dst, int dstWidth, int dstHeight) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x;

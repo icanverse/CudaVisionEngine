@@ -45,7 +45,7 @@ bool ClipboardPipeline::capture(const Kdata::WorkspaceStateData& state, const La
     const int width = layerStack.getWidth();
     const int height = layerStack.getHeight();
     if (layer == nullptr || width <= 0 || height <= 0 || layer->type == Kdata::LayerType::DEPTH ||
-        layer->type == Kdata::LayerType::MATERIAL) return false;
+        layer->type == Kdata::LayerType::MATERIAL || layer->type == Kdata::LayerType::ADJUSTMENT) return false;
 
     const std::size_t count = static_cast<std::size_t>(width) * height * 4;
     if (out.size() != count) out.resizeDiscard(count);
@@ -188,7 +188,7 @@ void ClipboardPipeline::updateMove(Kdata::WorkspaceStateData& state, LayerStack&
             cancelMove();
             const Kdata::Layer* layer = activeLayer(state);
             const bool movable = layer != nullptr && !layer->isLocked && layer->type != Kdata::LayerType::DEPTH &&
-                                 layer->type != Kdata::LayerType::MATERIAL;
+                                 layer->type != Kdata::LayerType::MATERIAL && layer->type != Kdata::LayerType::ADJUSTMENT;
 
             if (movable && capture(state, layerStack, adjustments, selection.maskData(), moveFloating)) {
                 const std::size_t count = static_cast<std::size_t>(width) * height * 4;

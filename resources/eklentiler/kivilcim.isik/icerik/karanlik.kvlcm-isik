@@ -1,0 +1,10 @@
+KVLCM_ISIK 1
+# Her yer kısılır, özne önde kalır.
+RENK "#ff6a2a"
+KATMAN disari "Karanlık" "Darkness" yumusaklik=0.03
+  AYAR kivilcim.renk/odak_vurgusu karartma=0.88*guc solma=0.5*guc
+KATMAN tum "Gece tonu" "Night tone"
+  AYAR kivilcim.renk/egriler rgb=0,0;0.25,0.17;0.6,0.55;1,0.94
+  AYAR kivilcim.film/vinyet miktar=0.55*guc yaricap=0.75 yumusaklik=0.6
+KATMAN ozne "Kenar ışığı" "Rim light"
+  STIL kenar_isigi renk=renk1 guc=1*guc boy=0.03 aci=60 miktar=0.2

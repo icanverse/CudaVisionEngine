@@ -72,6 +72,9 @@ bool LayerStack::handleAction(Kdata::WorkspaceStateData& state, AdjustmentPipeli
     Kdata::LayerData& layers = state.layers;
 
     switch (state.tools.lastFiredAction) {
+        case Kdata::InstantAction::LAYER_ADD_ADJUSTMENT:
+            addAdjustmentLayer(state.layers);
+            break;
         case Kdata::InstantAction::LAYER_ADD:
             addPixelLayer(layers);
             break;
@@ -246,6 +249,27 @@ int LayerStack::addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeConten
     }
 }
 
+int LayerStack::addSmartLayer(Kdata::LayerData& layers, const Kdata::SmartContent& content) {
+    if (width <= 0 || height <= 0 || content.source == nullptr) return -1;
+
+    try {
+        auto pixels = std::make_shared<PixelBuffer>(static_cast<std::size_t>(width) * height * 4);
+        pixels->zero();
+
+        Kdata::Layer layer;
+        layer.type = Kdata::LayerType::SMART;
+        layer.name = makeUniqueName(layers, content.source->name.empty() ? tr("Akıllı nesne") : content.source->name);
+        layer.smart = content;
+
+        const int id = insertLayer(layers, layer);
+        pixelBuffers[id] = std::move(pixels);
+        return id;
+    } catch (const std::exception& error) {
+        std::cerr << "[LayerStack] Akilli nesne eklenemedi: " << error.what() << "\n";
+        return -1;
+    }
+}
+
 int LayerStack::addLightLayer(Kdata::LayerData& layers, int depthLayerId, const Klight::LightingSettings& settings) {
     Kdata::Layer layer;
     layer.type = Kdata::LayerType::LIGHT;
@@ -261,6 +285,41 @@ int LayerStack::addMaterialLayer(Kdata::LayerData& layers, const Kdata::Material
     layer.name = makeUniqueName(layers, name.empty() ? tr(MATERIAL_LAYER_NAME) : name);
     layer.material = settings;
     return insertLayer(layers, layer);
+}
+
+int LayerStack::addAdjustmentLayer(Kdata::LayerData& layers, const std::string& name) {
+    Kdata::Layer layer;
+    layer.type = Kdata::LayerType::ADJUSTMENT;
+    layer.name = makeUniqueName(layers, name.empty() ? tr("Ayar katmanı") : name);
+    return insertLayer(layers, layer);
+}
+
+int LayerStack::addGroup(Kdata::LayerData& layers, int index, int parentId, Kdata::Layer group, std::vector<Kdata::Layer> members) {
+    try {
+        group.type = Kdata::LayerType::GROUP;
+        group.id = layers.nextLayerId++;
+        group.parentId = parentId;
+        group.name = makeUniqueName(layers, group.name);
+        for (Kdata::Layer& member : members) {
+            member.id = layers.nextLayerId++;
+            member.parentId = group.id;
+            for (Kdata::LayerAdjustment& adjustment : member.adjustments) adjustment.id = layers.nextAdjustmentId++;
+            if (member.type != Kdata::LayerType::SHAPE) continue;
+            auto pixels = std::make_shared<PixelBuffer>(static_cast<std::size_t>(width) * height * 4);
+            pixels->zero();
+            pixelBuffers[member.id] = std::move(pixels);
+        }
+        const int count = static_cast<int>(members.size());
+        const auto at = layers.layers.insert(layers.layers.begin() + index, members.begin(), members.end());
+        layers.layers.insert(at + count, group);
+        layers.activeLayerIndex = index + count;
+        ++contentRevision;
+        ++structureRevision;
+        return group.id;
+    } catch (const std::exception& error) {
+        std::cerr << "[LayerStack] Grup eklenemedi: " << error.what() << "\n";
+        return -1;
+    }
 }
 
 int LayerStack::addDepthLayer(Kdata::LayerData& layers, std::unique_ptr<Kdepth::DepthLayerDocument> document) {
@@ -396,7 +455,7 @@ int LayerStack::duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipelin
         std::unordered_map<int, int> newIds;
         for (const Kdata::Layer& layer : block) {
             const bool needsPixels = layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT ||
-                                     layer.type == Kdata::LayerType::SHAPE;
+                                     layer.type == Kdata::LayerType::SHAPE || layer.type == Kdata::LayerType::SMART;
             if (needsPixels && getPixels(layer.id) == nullptr) return -1;
         }
         for (Kdata::Layer& copy : block) {
@@ -681,6 +740,12 @@ bool LayerStack::replacePixels(int layerId, const unsigned char* hostRgba) {
         std::cerr << "[LayerStack] Katman icerigi yuklenemedi: " << error.what() << "\n";
         return false;
     }
+}
+
+void LayerStack::replacePixels(int layerId, std::shared_ptr<PixelBuffer> pixels) {
+    if (!pixels) return;
+    pixelBuffers[layerId] = std::move(pixels);
+    ++contentRevision;
 }
 
 std::uint64_t LayerStack::contentSignature() const {

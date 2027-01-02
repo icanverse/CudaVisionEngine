@@ -67,7 +67,7 @@ bool LayerTree::canTransform(const Layer& layer) {
     // Degrade tüm katmanı kaplar; yeri kendi uçlarıyla değişir.
     if (layer.type == LayerType::SHAPE && layer.shape.type == ShapeType::GRADIENT) return false;
     return !layer.isBackground && (layer.type == LayerType::PIXEL || layer.type == LayerType::TEXT ||
-                                    layer.type == LayerType::SHAPE || layer.type == LayerType::GROUP);
+                                    layer.type == LayerType::SHAPE || layer.type == LayerType::SMART || layer.type == LayerType::GROUP);
 }
 
 Kutil::TransformChain LayerTree::transformChain(const LayerData& layers, int index, float aspect, bool includeSelf) {
@@ -101,7 +101,7 @@ int LayerTree::clipBase(const LayerData& layers, int index) {
     while (below >= 0 && layers.layers[below].parentId == parentId) {
         const Layer& candidate = layers.layers[below];
         if (!candidate.isClipped && candidate.type != LayerType::DEPTH) {   // fiziksel katman yalnızca veridir, atlanır
-            return candidate.type == LayerType::LIGHT ? -1 : below;         // ışığın kendi görüntüsü yoktur
+            return candidate.type == LayerType::LIGHT || candidate.type == LayerType::ADJUSTMENT ? -1 : below;   // kendi görüntüleri yoktur
         }
         below = subtreeBegin(layers, below) - 1;
     }

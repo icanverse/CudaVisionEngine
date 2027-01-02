@@ -4,6 +4,7 @@
 #include "Codec/ImageCodecs.h"
 #include "Codec/RawDecoder.h"
 #include "Codec/WebpCodec.h"
+#include "Import/PsdReader.h"
 #include "stb_image.h"
 #include "stb_image_resize.h"
 
@@ -159,9 +160,25 @@ bool ImageReader::readInternal(const std::string& pathUtf8, int channels, bool b
         error = "dosya açılamadı";
         return false;
     }
+    return decodeBytes(bytes, pathUtf8, channels, bottomUp, halfSizeRaw, image, rawFullWidth, rawFullHeight, error);
+}
+
+bool ImageReader::readMemory(const std::vector<unsigned char>& bytes, const std::string& nameUtf8, int channels, bool bottomUp,
+                             FloatImage& image, std::string& error) {
+    int fullWidth = 0, fullHeight = 0;
+    try {
+        return decodeBytes(bytes, nameUtf8, channels, bottomUp, false, image, fullWidth, fullHeight, error);
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+}
+
+bool ImageReader::decodeBytes(const std::vector<unsigned char>& bytes, const std::string& nameUtf8, int channels, bool bottomUp,
+                              bool halfSizeRaw, FloatImage& image, int& rawFullWidth, int& rawFullHeight, std::string& error) {
     RawImage raw;
     bool decoded = false;
-    if (RawDecoder::isRawPath(pathUtf8)) {
+    if (RawDecoder::isRawPath(nameUtf8)) {
         // RAW (DNG/NEF/ARW TIFF tabanlıdır: TIFF çözücüye düşerse gömülü önizleme okunurdu).
         int fullWidth = 0, fullHeight = 0;
         decoded = RawDecoder::decode(bytes, halfSizeRaw, raw, fullWidth, fullHeight, error);
@@ -171,6 +188,8 @@ bool ImageReader::readInternal(const std::string& pathUtf8, int channels, bool b
         decoded = WebpCodec::decode(bytes, raw, error);
     } else if (HeifCodec::isHeif(bytes)) {
         decoded = HeifCodec::decode(bytes, raw, error);
+    } else if (PsdReader::isPsd(bytes)) {
+        decoded = PsdReader::decodeMerged(bytes, raw, error);
     } else {
         decoded = ImageCodecs::isTiff(bytes) ? ImageCodecs::decodeTiff(bytes, raw, error) : decodeWithStb(bytes, raw, error);
     }

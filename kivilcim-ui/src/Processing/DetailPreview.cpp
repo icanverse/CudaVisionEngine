@@ -27,6 +27,13 @@ void DetailPreview::setDisplayProfile(const Krender::ColorProfile* profile) {
     isCurrent = false;
 }
 
+void DetailPreview::setPrintProof(const std::vector<float>& table, float warnAbove) {
+    proofTable = table;
+    proofWarn = warnAbove;
+    if (pipeline) pipeline->setPrintProof(table, warnAbove);
+    isCurrent = false;
+}
+
 void DetailPreview::release() {
     if (decoding.valid()) decoding.wait();
     decoding = {};
@@ -69,6 +76,7 @@ bool DetailPreview::prepare(const Kdata::WorkspaceStateData& state, int side, in
         return false;
     }
     created->setDisplayProfile(displayProfile ? &*displayProfile : nullptr);
+    created->setPrintProof(proofTable, proofWarn);
     pipeline = std::move(created);
     return true;
 }

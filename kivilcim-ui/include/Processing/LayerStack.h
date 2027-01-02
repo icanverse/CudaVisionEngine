@@ -61,10 +61,16 @@ namespace Kui {
         int addTextLayer(Kdata::LayerData& layers, const Kdata::TextContent& content);
         // Şekil katmanı: metin gibi; piksel hali ShapePipeline'da üretilir.
         int addShapeLayer(Kdata::LayerData& layers, const Kdata::ShapeContent& content);
+        // Akıllı nesne: piksel hali SmartObjects'te üretilir.
+        int addSmartLayer(Kdata::LayerData& layers, const Kdata::SmartContent& content);
         // Işık katmanı: içerik tamponu yoktur; sonucu LightingPipeline üretir.
         int addLightLayer(Kdata::LayerData& layers, int depthLayerId, const Klight::LightingSettings& settings);
         // Materyal katmanı (içeriği MaterialPipeline birleştirmede üretir). name boşsa "Materyal".
         int addMaterialLayer(Kdata::LayerData& layers, const Kdata::MaterialLayerSettings& settings, const std::string& name = {});
+        // Ayar katmanı: içeriği yoktur, ayarları altındaki her şeye uygulanır. name boşsa "Ayar katmanı".
+        int addAdjustmentLayer(Kdata::LayerData& layers, const std::string& name = {});
+        // Grubu üyeleriyle (alttan üste) index sırasına ekler ve seçer; kimlikler burada verilir, şekil üyelerine boş tampon açılır.
+        int addGroup(Kdata::LayerData& layers, int index, int parentId, Kdata::Layer group, std::vector<Kdata::Layer> members);
         int addDepthLayer(Kdata::LayerData& layers, std::unique_ptr<Kdepth::DepthLayerDocument> document);
         bool deleteActiveLayer(Kdata::LayerData& layers);
         int duplicateActiveLayer(Kdata::LayerData& layers, AdjustmentPipeline& pipeline);
@@ -90,6 +96,7 @@ namespace Kui {
         // Katmanın içeriğini CPU'daki RGBA8 tampondan (belge çözünürlüğü, satır 0 alt kenar)
         // yeni bir tampona yükler; tampon yoksa oluşturur. Eski tampon geçmişte kalır.
         bool replacePixels(int layerId, const unsigned char* hostRgba);
+        void replacePixels(int layerId, std::shared_ptr<PixelBuffer> pixels);   // hazır GPU tamponu (belge boyutunda)
         // Sıvılaştırmayı piksel katmanının piksellerine işler (boyamadan, kesmeden önce). Yapılacak bir şey yoksa false.
         bool bakeLiquify(Kdata::Layer& layer);
         [[nodiscard]] bool downloadPixels(int layerId, std::vector<unsigned char>& outRgba) const;

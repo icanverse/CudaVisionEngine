@@ -167,8 +167,17 @@ Plan WishPlanner::plan(const std::vector<Wish>& wishes, const FeatureCatalog& ca
                 plan.tool = "isik";
                 plan.toolOption = feature->option(FeatureCatalog::split(wish.text));
                 result = Result::OPENED;
+            } else if (kind == "gecis") {
+                const std::vector<std::string> words = FeatureCatalog::split(wish.text);
+                const std::vector<FeatureCatalog::Paint> paints = catalog.paints(words);
+                plan.tool = "gecis";
+                plan.toolOption = feature->option(words);
+                plan.toolSpeed = catalog.words("YAVAS").matches(words) ? 0.6f : catalog.words("HIZLI").matches(words) ? 1.7f : 1.0f;
+                plan.toolColor = paints.empty() ? std::string() : paints.front().code;
+                result = Result::OPENED;
             } else if (kind == "arac" && action >> argument) {
                 plan.tool = argument;
+                plan.toolOption = feature->option(FeatureCatalog::split(wish.text));
                 result = Result::OPENED;
             }
         }

@@ -79,7 +79,7 @@ const CanvasPreset PRESETS[] = {
 constexpr int PRESET_COUNT = static_cast<int>(sizeof(PRESETS) / sizeof(PRESETS[0]));
 constexpr int CUSTOM_PRESET = PRESET_COUNT - 1;
 
-const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tga", ".tif", ".tiff" };
+const char* IMAGE_EXTENSIONS[] = { ".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tga", ".tif", ".tiff", ".psd", ".psb" };
 
 std::string lowerExtension(const std::string& path) {
     const std::string extension8 = Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(path).extension());
@@ -232,6 +232,12 @@ void RightPanel::startImageProcessing(const std::string& path) {
             return;
         }
 
+        if (Kui::PsdImport::isPsd(pathCopy)) {
+            auto document = std::make_shared<Kui::PsdImport::Result>();
+            Kui::PsdImport::read(pathCopy, *document);
+            this->layeredDocument = std::move(document);
+        }
+
         // Kütüphane bir sonraki açılışta görseli yeniden çözmesin.
         Kui::ThumbnailCache::store(pathCopy, 256, 144, resizedPixels, originalWidth, originalHeight);
 
@@ -283,6 +289,11 @@ void RightPanel::finishPendingImage() {
     newData.projectWidth = loadedOrigW;
     newData.projectHeight = loadedOrigH;
     newData.orientation = loadedOrigW >= loadedOrigH ? 1 : 0;
+    if (layeredDocument && layeredDocument->page) {
+        newData.imagePath.clear();      // içerik katmanlardadır; özgün dosyaya bağlı kalınmaz
+        newData.resolution = layeredDocument->resolution;
+        newData.bgColor[0] = newData.bgColor[1] = newData.bgColor[2] = 1.0f;
+    }
 
     isImageReadyForGPU = false;
     isProcessingImage = false;

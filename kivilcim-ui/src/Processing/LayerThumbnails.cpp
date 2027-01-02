@@ -18,7 +18,8 @@ namespace {
 constexpr double STROKE_INTERVAL = 0.2;   // vuruş sürerken yenileme aralığı (saniye)
 
 bool hasThumbnail(const Kdata::Layer& layer) {
-    return !layer.isBackground && (layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT);
+    return !layer.isBackground && (layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT ||
+                                    layer.type == Kdata::LayerType::SMART);
 }
 
 } // namespace

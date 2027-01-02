@@ -22,6 +22,7 @@ bool LiquifyPipeline::canLiquify(const Kdata::LayerData& layers) {
     const Kdata::Layer& layer = layers.layers[layers.activeLayerIndex];
     if (layer.isLocked && !layer.isBackground) return false;
     return layer.isBackground || layer.type == Kdata::LayerType::PIXEL || layer.type == Kdata::LayerType::TEXT ||
+           layer.type == Kdata::LayerType::SMART ||
            (layer.type == Kdata::LayerType::SHAPE && layer.shape.type != Kdata::ShapeType::GRADIENT);
 }
 

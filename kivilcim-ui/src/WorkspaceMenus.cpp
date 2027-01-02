@@ -1,19 +1,22 @@
 #include "WorkspaceMenus.h"
 
 #include "Data/ToolRegistry.h"
+#include "Layers/LayerStylePanel.h"
 #include "Layers/MaskMenu.h"
+#include "Processing/LightEffects.h"
 #include "Layers/MenuCommands.h"
 #include "Layers/PageStrip.h"
 #include "Platform/Locale.h"
 #include "Plugin/ContentRegistry.h"
 #include "Plugins/PluginUi.h"
 #include "PreferencesPanel.h"
-#include "Dialogs/FocusStackDialog.h"
+#include "Dialogs/MergeDialog.h"
 #include "Dialogs/SubjectDialog.h"
 #include "Presentation/PageMotionPlayer.h"
 #include "Presentation/PresentationFeature.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
+#include "Processing/SmartObjects.h"
 #include "Theme/SircaTheme.h"
 #include "imgui.h"
 
@@ -41,11 +44,11 @@ const std::vector<FilterGroup>& filterGroups() {
     static const std::vector<FilterGroup> groups = {
         {"Işık", {Ids::BRIGHTNESS_CONTRAST, Ids::EXPOSURE_GAMMA, Ids::SHADOWS_HIGHLIGHTS, Ids::LEVELS, Ids::CURVES}},
         {"Renk", {Ids::COLOR_BALANCE, Ids::HUE_SATURATION, Ids::HUE_CURVES, Ids::COLOR_RANGES,
-                  "kivilcim.renk/renk_degistir", Ids::LUT}},
+                  "kivilcim.renk/renk_degistir", Ids::SELECTIVE_COLOR, Ids::SPLIT_TONING, Ids::LUT}},
         {"Netlik ve gürültü", {Ids::BLUR_SHARPEN, Ids::DENOISE}},
         {"Derinlik", {Ids::DEPTH_BLUR, Ids::FOG}},
         {"Lens ve geometri", {Ids::PERSPECTIVE, Ids::DISTORTION, Ids::LENS_PROFILE}},
-        {"Film ve efekt", {"kivilcim.film/film_greni", "kivilcim.film/vinyet", "kivilcim.efekt/kabartma"}},
+        {"Film ve efekt", {"kivilcim.film/film_greni", "kivilcim.film/vinyet", Ids::FOCUS_ACCENT, "kivilcim.efekt/kabartma"}},
     };
     return groups;
 }
@@ -134,12 +137,16 @@ bool file(Kdata::WorkspaceStateData& state) {
         Menu::end();
     }
     if (Menu::begin(tr("Birleştir"))) {
-        if (FocusStackDialog::available()) {
-            if (Menu::item(tr("Odak birleştirme..."))) state.editors.activeEditor = Kdata::ExclusiveEditor::FOCUS_STACK;
+        if (MergeDialog::available()) {
+            if (Menu::item(tr("Odak birleştirme..."))) MergeDialog::open(state, Kdata::MergeKind::FOCUS);
             Menu::tooltip(tr("Farklı yerlere odaklanmış karelerden her yeri net tek görüntü üretir."));
+            if (Menu::item(tr("HDR birleştirme..."))) MergeDialog::open(state, Kdata::MergeKind::HDR);
+            Menu::tooltip(tr("Farklı pozlanmış karelerden hem gölgesi hem ışığı görünen tek görüntü üretir."));
+            if (Menu::item(tr("Panorama..."))) MergeDialog::open(state, Kdata::MergeKind::PANORAMA);
+            Menu::tooltip(tr("Yan yana ya da alt alta çekilmiş kareleri tek geniş görüntüde birleştirir."));
         } else {
-            if (Menu::item(tr("Birleştirme araçlarını ekle..."))) FocusStackDialog::openPluginPage(state);
-            Menu::tooltip(tr("Odak birleştirme, Birleştirme eklentisiyle gelir. Eklentiler sayfasını açar."));
+            if (Menu::item(tr("Birleştirme araçlarını ekle..."))) MergeDialog::openPluginPage(state);
+            Menu::tooltip(tr("Odak birleştirme, HDR ve panorama Birleştirme eklentisiyle gelir. Eklentiler sayfasını açar."));
         }
         Menu::end();
     }
@@ -167,6 +174,13 @@ void edit(Kdata::WorkspaceStateData& state) {
         Menu::separator();
         actionItem(state, tr("Seçimi yeni katmana kopyala"), "Ctrl+J", Action::COPY_TO_LAYER);
         actionItem(state, tr("Seçimi yeni katmana taşı"), "Ctrl+Shift+J", Action::CUT_TO_LAYER);
+        Menu::separator();
+        // Seçim yoksa önce konu aranır.
+        if (Menu::item(tr("Seçimi ters çevir"), "Ctrl+Shift+I", false, selected)) state.editors.lightEffects.request = Kdata::LightEffectRequest::INVERT_SELECTION;
+        if (Menu::item(tr("Odak vurgusu"))) state.editors.lightEffects.request = Kdata::LightEffectRequest::FOCUS;
+        Menu::tooltip(tr("Seçimin dışını karartan bir ayar katmanı ekler; karartma, renk ve maske sonradan değişir. Seçim yoksa konu bulunur."));
+        if (Menu::item(tr("Kenar ışığı"))) state.editors.lightEffects.request = Kdata::LightEffectRequest::RIM;
+        Menu::tooltip(tr("Seçimin kenarına renkli ışık düşürür; renk, yön ve güç sonradan değişir. Seçim yoksa konu bulunur."));
         Menu::separator();
         actionItem(state, tr("Seçili pikselleri sil"), "Delete", Action::ACTION_DELETE, selected);
         actionItem(state, tr("Seçimi içerikle doldur"), "Shift+Delete", Action::CONTENT_FILL, selected);
@@ -220,6 +234,25 @@ void view(Kdata::WorkspaceStateData& state) {
         }
         if (Menu::item(tr("Tüm sayfalar"), nullptr, pages.gridView)) pages.gridView = !pages.gridView;
     }
+    if (Menu::begin(tr("Baskı önizlemesi"))) {
+        Kdata::PrintProofState& proof = state.editors.printProof;
+        Menu::item(tr("Baskıda nasıl görünür"), nullptr, &proof.enabled);
+        Menu::tooltip(tr("Görüntüyü CMYK baskıda çıkacağı renklerle gösterir. Yalnızca ekranı etkiler, görüntüyü değiştirmez."));
+        if (Menu::item(tr("Basılamayan renkleri göster"), nullptr, proof.enabled && proof.warnGamut)) {
+            proof.warnGamut = !(proof.enabled && proof.warnGamut);
+            proof.enabled = true;
+        }
+        Menu::tooltip(tr("Mürekkeple elde edilemeyen, baskıda belirgin değişecek renkler gri boyanır."));
+        if (Menu::item(tr("Kâğıt rengini göster"), nullptr, proof.enabled && proof.paperColor)) {
+            proof.paperColor = !(proof.enabled && proof.paperColor);
+            proof.enabled = true;
+        }
+        Menu::tooltip(tr("Kâğıdın tam beyaz, mürekkebin tam siyah olmadığını da gösterir; görüntü daha soluk görünür."));
+        Menu::separator();
+        if (Menu::item(tr("CMYK profili seç..."))) proof.chooseProfile = true;
+        Menu::tooltip(proof.profileName.empty() ? tr("Matbaanızın verdiği ICC profilini seçin (.icc, .icm).") : proof.profileName.c_str());
+        Menu::end();
+    }
     // Gizlenen çubuk buradan yeniden açılır.
     if (Menu::begin(tr("Araç Çubukları"))) {
         Kdata::ToolbarVisibility& toolbars = state.editors.toolbars;
@@ -247,6 +280,8 @@ void layer(Kdata::WorkspaceStateData& state) {
 
     if (Menu::begin(tr("Yeni"))) {
         actionItem(state, tr("Boş katman"), nullptr, Action::LAYER_ADD);
+        actionItem(state, tr("Ayar katmanı"), nullptr, Action::LAYER_ADD_ADJUSTMENT);
+        Menu::tooltip(tr("Buna eklenen ayarlar altındaki bütün katmanlara uygulanır; maskesi ve opaklığı vardır."));
         Menu::separator();
         if (Menu::item(tr("Fiziksel derinlik katmanı"))) {
             state.editors.isoDepthCtx.editingLayerId = -1;
@@ -270,6 +305,30 @@ void layer(Kdata::WorkspaceStateData& state) {
     }
     actionItem(state, tr("Katmanı çoğalt"), nullptr, Action::LAYER_DUPLICATE, LayerStack::canDuplicate(layers));
     actionItem(state, tr("Katmanı sil"), "Delete", Action::LAYER_DELETE, removable);
+    Menu::separator();
+    if (Menu::begin(tr("Akıllı nesne"))) {
+        actionItem(state, tr("Akıllı nesneye dönüştür"), nullptr, Action::LAYER_TO_SMART, SmartObjects::canConvert(layers));
+        Menu::tooltip(tr("Katman şimdiki çözünürlüğünde saklanır; küçültüp büyütmek bozmaz."));
+        actionItem(state, tr("İçeriğini değiştir..."), nullptr, Action::LAYER_REPLACE_CONTENT, SmartObjects::canReplace(layers));
+        Menu::tooltip(tr("Yeri, maskesi ve ayarları kalır, yalnızca görsel değişir."));
+        Menu::end();
+    }
+    if (Menu::begin(tr("Katman stilleri"))) {
+        const bool stylable = active != nullptr && !active->isLocked && Kdata::canStyle(*active);
+        if (Menu::item(tr("Stilleri düzenle..."), nullptr, false, stylable)) LayerStylePanel::open(state);
+        Menu::tooltip(tr("Gölge, kontur, ışıma, kabartma ve neon; her an değiştirilebilir."));
+        Menu::separator();
+        if (Menu::item(tr("Gölge ekle"), nullptr, false, stylable)) LayerStylePanel::open(state, Kutil::StyleKind::SHADOW);
+        if (Menu::item(tr("Kontur ekle"), nullptr, false, stylable)) LayerStylePanel::open(state, Kutil::StyleKind::STROKE);
+        if (Menu::item(tr("Neon ekle"), nullptr, false, stylable)) LayerStylePanel::open(state, Kutil::StyleKind::NEON);
+        Menu::separator();
+        if (Menu::item(tr("Stilleri kopyala"), nullptr, false, stylable && active->styles.active())) LayerStylePanel::copy(*active);
+        if (Menu::item(tr("Stilleri yapıştır"), nullptr, false, stylable && LayerStylePanel::canPaste())) LayerStylePanel::paste(state);
+        if (Menu::item(tr("Stilleri kaldır"), nullptr, false, stylable && active->styles.active())) LayerStylePanel::clear(state);
+        Menu::end();
+    }
+    actionItem(state, tr("Pikselleştir"), nullptr, Action::LAYER_RASTERIZE, SmartObjects::canRasterize(layers));
+    Menu::tooltip(tr("Yazıyı, şekli ya da akıllı nesneyi boyanabilen piksel katmanına çevirir; yazısı ve ayarları artık düzenlenemez."));
     Menu::separator();
     if (Menu::begin(tr("Sırala"))) {
         actionItem(state, tr("Yukarı taşı"), nullptr, Action::LAYER_UP, LayerStack::canMove(layers, +1));

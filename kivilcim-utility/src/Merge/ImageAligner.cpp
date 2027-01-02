@@ -11,7 +11,6 @@ constexpr int COARSEST_SIDE = 48;
 constexpr int SEARCH = 8;               // kaba arama: en küçük katta ± piksel
 constexpr int ITERATIONS = 12;
 constexpr int PARAMETERS = 6;           // a, b, x, y, parlaklık çarpanı ve ekleme
-constexpr float RELIABLE = 0.6f;
 
 struct Level {
     int width = 0;
@@ -59,7 +58,7 @@ bool solve(double m[PARAMETERS][PARAMETERS + 1]) {
     return true;
 }
 
-float correlation(const Level& a, const Level& b, const Similarity& t) {
+float correlation(const Level& a, const Level& b, const Similarity& t, float overlap) {
     const float side = static_cast<float>(std::max(a.width, a.height));
     const float cx = a.width * 0.5f - 0.5f, cy = a.height * 0.5f - 0.5f;
     double n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
@@ -73,7 +72,7 @@ float correlation(const Level& a, const Level& b, const Similarity& t) {
             n += 1; sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v;
         }
     }
-    if (n < 0.3 * a.width * a.height) return 0.0f;
+    if (n < overlap * a.width * a.height) return 0.0f;
     const double va = saa - sa * sa / n, vb = sbb - sb * sb / n;
     return va > 1e-9 && vb > 1e-9 ? static_cast<float>((sab - sa * sb / n) / std::sqrt(va * vb)) : 0.0f;
 }
@@ -84,7 +83,65 @@ Similarity Similarity::then(const Similarity& next) const {
     return {next.a * a - next.b * b, next.b * a + next.a * b, next.a * x - next.b * y + next.x, next.b * x + next.a * y + next.y};
 }
 
-ImageAligner::Result ImageAligner::align(const std::vector<float>& reference, const std::vector<float>& moved, int width, int height) {
+// Küçük gri kopya (alan ortalaması).
+std::vector<float> ImageAligner::grayCopy(const std::vector<float>& rgb, int width, int height, int targetWidth, int targetHeight) {
+    std::vector<float> gray(static_cast<std::size_t>(targetWidth) * targetHeight);
+    for (int y = 0; y < targetHeight; ++y) {
+        const int top = static_cast<int>(static_cast<long long>(y) * height / targetHeight);
+        const int bottom = std::max(top + 1, static_cast<int>(static_cast<long long>(y + 1) * height / targetHeight));
+        for (int x = 0; x < targetWidth; ++x) {
+            const int left = static_cast<int>(static_cast<long long>(x) * width / targetWidth);
+            const int right = std::max(left + 1, static_cast<int>(static_cast<long long>(x + 1) * width / targetWidth));
+            float sum = 0.0f;
+            for (int j = top; j < bottom; ++j) {
+                const float* row = rgb.data() + (static_cast<std::size_t>(j) * width + left) * 3;
+                for (int i = left; i < right; ++i, row += 3) sum += 0.299f * row[0] + 0.587f * row[1] + 0.114f * row[2];
+            }
+            gray[static_cast<std::size_t>(y) * targetWidth + x] = sum / static_cast<float>((bottom - top) * (right - left));
+        }
+    }
+    return gray;
+}
+
+std::vector<float> ImageAligner::localContrast(const std::vector<float>& gray, int width, int height) {
+    // Kayan toplamla kutu ortalaması (iki geçiş); kenarda yalnızca görüntünün içi sayılır.
+    const int radius = std::max(2, std::max(width, height) / 40);
+    const auto box = [&](const std::vector<float>& source) {
+        std::vector<float> rows(source.size()), result(source.size());
+        for (int y = 0; y < height; ++y) {
+            const std::size_t row = static_cast<std::size_t>(y) * width;
+            double sum = 0.0;
+            for (int x = 0; x < std::min(radius, width); ++x) sum += source[row + x];
+            for (int x = 0; x < width; ++x) {
+                if (x + radius < width) sum += source[row + x + radius];
+                if (x - radius - 1 >= 0) sum -= source[row + x - radius - 1];
+                rows[row + x] = static_cast<float>(sum / (std::min(x + radius, width - 1) - std::max(x - radius, 0) + 1));
+            }
+        }
+        for (int x = 0; x < width; ++x) {
+            double sum = 0.0;
+            for (int y = 0; y < std::min(radius, height); ++y) sum += rows[static_cast<std::size_t>(y) * width + x];
+            for (int y = 0; y < height; ++y) {
+                if (y + radius < height) sum += rows[static_cast<std::size_t>(y + radius) * width + x];
+                if (y - radius - 1 >= 0) sum -= rows[static_cast<std::size_t>(y - radius - 1) * width + x];
+                result[static_cast<std::size_t>(y) * width + x] = static_cast<float>(sum / (std::min(y + radius, height - 1) - std::max(y - radius, 0) + 1));
+            }
+        }
+        return result;
+    };
+    const std::vector<float> mean = box(gray);
+    std::vector<float> squares(gray.size());
+    for (std::size_t i = 0; i < gray.size(); ++i) squares[i] = gray[i] * gray[i];
+    squares = box(squares);
+    constexpr float NOISE = 0.012f;         // düz ve patlamış yerler gürültüyle dolmasın
+    for (std::size_t i = 0; i < gray.size(); ++i) {
+        const float deviation = std::sqrt(std::max(squares[i] - mean[i] * mean[i], 0.0f) + NOISE * NOISE);
+        squares[i] = std::clamp(0.5f + 0.15f * (gray[i] - mean[i]) / deviation, 0.0f, 1.0f);
+    }
+    return squares;
+}
+
+ImageAligner::Result ImageAligner::align(const std::vector<float>& reference, const std::vector<float>& moved, int width, int height, const Options& options) {
     Result result;
     const std::size_t count = static_cast<std::size_t>(std::max(width, 0)) * std::max(height, 0);
     if (width < 8 || height < 8 || reference.size() != count || moved.size() != count) return result;
@@ -99,7 +156,9 @@ ImageAligner::Result ImageAligner::align(const std::vector<float>& reference, co
 
     // Kaba arama: yalnızca kayma.
     Similarity t;
-    {
+    if (options.start != nullptr) {
+        t = *options.start;
+    } else {
         const Level& a = fixed.back();
         const float side = static_cast<float>(std::max(a.width, a.height));
         float best = -2.0f;
@@ -107,7 +166,7 @@ ImageAligner::Result ImageAligner::align(const std::vector<float>& reference, co
             for (int dx = -SEARCH; dx <= SEARCH; ++dx) {
                 const Similarity candidate{1.0f, 0.0f, dx / side, dy / side};
                 // Yakın kayma yeğlenir: düz görüntüde uzağa atlamasın.
-                const float score = correlation(a, other.back(), candidate) - 0.002f * static_cast<float>(std::abs(dx) + std::abs(dy));
+                const float score = correlation(a, other.back(), candidate, options.overlap) - 0.002f * static_cast<float>(std::abs(dx) + std::abs(dy));
                 if (score > best) {
                     best = score;
                     t = candidate;
@@ -149,7 +208,7 @@ ImageAligner::Result ImageAligner::align(const std::vector<float>& reference, co
                     used += 1.0;
                 }
             }
-            if (used < 0.2 * a.width * a.height) return result;     // kareler neredeyse örtüşmüyor
+            if (used < options.overlap * 0.67 * a.width * a.height) return result;     // kareler neredeyse örtüşmüyor
             for (int r = 1; r < PARAMETERS; ++r) {
                 for (int c = 0; c < r; ++c) m[r][c] = m[c][r];
             }
@@ -171,8 +230,8 @@ ImageAligner::Result ImageAligner::align(const std::vector<float>& reference, co
     const std::size_t check = std::min<std::size_t>(2, fixed.size() - 1);    // küçük kat: bulanıklık farkı benzerliği düşürmesin
     result.transform = t;
     result.gain = static_cast<float>(gain);
-    result.similarity = correlation(fixed[check], other[check], t);
-    result.reliable = result.similarity >= RELIABLE;
+    result.similarity = correlation(fixed[check], other[check], t, options.overlap);
+    result.reliable = result.similarity >= options.reliable;
     return result;
 }
 

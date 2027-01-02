@@ -408,6 +408,11 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                      "shape layer \"" + layer.name + "\" is not in scripts yet; skipped");
                 break;
 
+            case Kdata::LayerType::SMART:
+                note("\"" + layer.name + "\" akıllı nesnesi betikte yok; önce Katman › Pikselleştir ile çevirin",
+                     "smart object \"" + layer.name + "\" is not in scripts; use Layer › Rasterize first");
+                break;
+
             case Kdata::LayerType::TEXT: {
                 const Kdata::TextContent& text = layer.text;
                 if (text.text.empty()) break;
@@ -457,6 +462,11 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
             case Kdata::LayerType::MATERIAL:
                 note("\"" + layer.name + "\" materyal katmanı betikte henüz yok; atlandı",
                      "\"" + layer.name + "\" material layer is not in scripts yet; skipped");
+                break;
+
+            case Kdata::LayerType::ADJUSTMENT:
+                note("\"" + layer.name + "\" ayar katmanı betikte henüz yok; atlandı",
+                     "\"" + layer.name + "\" adjustment layer is not in scripts yet; skipped");
                 break;
 
             case Kdata::LayerType::LIGHT: {
@@ -542,6 +552,10 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
                          "save the project first to use pixel layer \"" + layer.name + "\"; skipped");
                     break;
                 }
+                if (layer.styles.active()) {
+                    note("\"" + layer.name + "\" katmanının stilleri (gölge, kontur gibi) betikte yok; katman stilsiz yazıldı",
+                         "styles of layer \"" + layer.name + "\" (shadow, outline etc.) are not in scripts; the layer was written without them");
+                }
                 if (LayerAdjustments::hasVisible(layer.adjustments)) {
                     note("\"" + layer.name + "\" katmanının kendi ayarları betikte uygulanmaz",
                          "adjustments of layer \"" + layer.name + "\" are not applied in scripts");
@@ -597,7 +611,7 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
     // Tek resim: projenin görseli
     const std::string save = name(CommandId::SAVE, language) + "(";
     std::string saveArguments = "\"" + std::string(formatName(exportSettings.format, exportSettings.bitDepth, exportSettings.lossless)) + "\"";
-    const bool withProfile = exportSettings.outputProfile > 0 && Kio::ImageExporter::supportsIcc(exportSettings.format);
+    const bool withProfile = exportSettings.outputProfile > 0 && exportSettings.outputProfile != Kdata::ExportContext::CMYK && Kio::ImageExporter::supportsIcc(exportSettings.format);
     if (exportSettings.format == Kdata::ExportFormat::JPEG || exportSettings.format == Kdata::ExportFormat::PDF ||
         (exportSettings.format == Kdata::ExportFormat::WEBP && !exportSettings.lossless) || withProfile) {
         saveArguments += ", " + std::to_string(exportSettings.quality);

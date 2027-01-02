@@ -14,6 +14,7 @@ namespace Kio {
         int height = 0;
         int channels = 0;                 // 1 (gri), 2 (gri + alfa), 3 (RGB), 4 (RGBA)
         int bitsPerSample = 8;
+        bool isCmyk = false;              // channels 4: mürekkep (0 yok, en büyük değer tam); yalnızca TIFF yazımı
         std::vector<std::uint8_t> samples8;
         std::vector<std::uint16_t> samples16;
         std::vector<unsigned char> iccProfile;   // gömülü ICC profili (yoksa boş)
@@ -24,7 +25,7 @@ namespace Kio {
     // TIFF okuma: tek görüntü (ilk IFD), şeritli (strip) ya da döşemeli (tile), sıkıştırmasız /
     // PackBits / LZW / Deflate, tahmin edici 1-2, 8 ya da 16 bit, gri / gri+alfa / RGB / RGBA (chunky),
     // ICC (etiket 34675). Desteklenmeyenler (CMYK, float, palet, planar, JPEG sıkıştırma) hata verir.
-    // TIFF yazma: tek şerit, Deflate + tahmin edici 2, 8 ya da 16 bit, RGB ya da RGBA, çözünürlük ve ICC.
+    // TIFF yazma: tek şerit, Deflate + tahmin edici 2, 8 ya da 16 bit, RGB, RGBA ya da CMYK, çözünürlük ve ICC.
     // PNG yazma (16 bit): stb_image_write yalnızca 8 bit yazdığından; filtre 0/1 satır başına seçilir.
     class ImageCodecs {
     public:

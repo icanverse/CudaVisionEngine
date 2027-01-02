@@ -11,6 +11,7 @@
 #include "Processing/LayerStack.h"
 #include "Processing/MaskOperations.h"
 #include "Layers/GradientEditor.h"
+#include "Layers/LayerStylePanel.h"
 #include "Layers/MaskMenu.h"
 #include "Theme/SircaTheme.h"
 #include "imgui.h"
@@ -341,7 +342,8 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
     const bool isMaterial = layer.type == Kdata::LayerType::MATERIAL;
     const bool isGroup = layer.type == Kdata::LayerType::GROUP;
     const bool isClipped = Kdata::LayerTree::clipBase(state->layers, layerIndex) >= 0;
-    const bool hasSubtitle = isDepth || isLight || isMaterial;
+    const bool isAdjustmentLayer = layer.type == Kdata::LayerType::ADJUSTMENT;
+    const bool hasSubtitle = isDepth || isLight || isMaterial || isAdjustmentLayer;
 
     // Grup üyeleri düzeyi kadar, kırpılmış katman bir adım daha içeriden başlar.
     const ImVec2 lineStart = ImGui::GetCursorScreenPos();
@@ -401,6 +403,7 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             droppedLayerId = layer.id;
             dropTarget = {layer.parentId, Kdata::LayerTree::Place::ABOVE};
         }
+        if (Kdata::canStyle(layer) && ImGui::MenuItem(tr("Katman stilleri..."), nullptr, false, !layer.isLocked)) Kui::LayerStylePanel::open(*state);
         if (ImGui::MenuItem(tr("Alttaki katmana kırp"), "Ctrl+Alt+G", layer.isClipped, canClip(layer))) layer.isClipped = !layer.isClipped;
         if (!isDepth) {
             ImGui::Separator();
@@ -482,6 +485,10 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
         ToolboxUI::drawIcon(drawList, Icon::Material,
                             ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f),
                             ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f), IM_COL32(255, 255, 255, 240));
+    } else if (isAdjustmentLayer) {
+        drawList->AddRectFilled(thumbMin, thumbMax, Kui::SircaTheme::u32(palette.thumbnailBg), 4.0f);
+        ToolboxUI::drawIcon(drawList, Icon::Adjustment, ImVec2(thumbMin.x + 5.0f, thumbMin.y + 5.0f), ImVec2(thumbMax.x - 5.0f, thumbMax.y - 5.0f),
+                            Kui::SircaTheme::u32(palette.accent));
     } else if (layer.type == Kdata::LayerType::SHAPE && layer.shape.type == Kdata::ShapeType::GRADIENT) {
         Kui::GradientEditor::strip(drawList, thumbMin, thumbMax, layer.shape.gradient);
     } else if (layer.type == Kdata::LayerType::SHAPE) {
@@ -520,6 +527,12 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             drawList->AddImage((ImTextureID)(intptr_t)layer.thumbnailTextureID,
                                ImVec2(thumbMin.x + inset.x, thumbMin.y + inset.y), ImVec2(thumbMax.x - inset.x, thumbMax.y - inset.y),
                                ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+        }
+        if (layer.type == Kdata::LayerType::SMART) {   // akıllı nesne işareti: sağ altta küçük belge
+            const ImVec2 corner(thumbMax.x - 13.0f, thumbMax.y - 13.0f);
+            drawList->AddRectFilled(corner, thumbMax, Kui::SircaTheme::u32(palette.accent), 4.0f);
+            ToolboxUI::drawIcon(drawList, Icon::File, ImVec2(corner.x + 2.0f, corner.y + 2.0f), ImVec2(thumbMax.x - 2.0f, thumbMax.y - 2.0f),
+                                IM_COL32(255, 255, 255, 255));
         }
     }
     drawList->AddRect(thumbMin, thumbMax, Kui::SircaTheme::u32(palette.border), 4.0f);
@@ -563,6 +576,11 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
             const std::string subtitle = std::to_string(layer.lighting.lights.size()) + tr(" ışık · çift tık: düzenle");
             drawList->AddText(ImVec2(nameLeft, textY + 18.0f), Kui::SircaTheme::u32(palette.textFaint), subtitle.c_str());
+            Kui::SircaTheme::popFont();
+        } else if (isAdjustmentLayer) {
+            Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+            drawList->AddText(ImVec2(nameLeft, textY + 18.0f), Kui::SircaTheme::u32(palette.textFaint),
+                              layer.adjustments.empty() ? tr("Boş · sağdaki şeritten ayar ekleyin") : tr("Altındaki her şeye uygulanır"));
             Kui::SircaTheme::popFont();
         } else if (isMaterial) {
             Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);

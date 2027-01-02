@@ -41,6 +41,7 @@ Phrase phrase(const std::string& feature, int direction) {
     if (feature == "sivilastir") return {tr("Sıvılaştır"), tr("Sıvılaştırma fırçasını açtım, değiştirmek istediğin yerin üstünden sürükle.")};
     if (feature == "arka_plan_sil") return {tr("Arka planı sil"), tr("Arka planı siliyorum: konu yeni katmana alınacak, özgün katman gizlenecek.")};
     if (feature == "konu_sec") return {tr("Konuyu seç"), tr("Konuyu buluyorum, bitince seçili olacak.")};
+    if (feature == "sayfa_gecisi") return {tr("Sayfa geçişi üret"), tr("Geçişi hazırladım, düğüm editöründe oynuyor. Beğenirsen Geçiş olarak kaydet'e bas.")};
     if (feature == "yazdir") return {tr("Yazdır"), tr("Yazdırma penceresini açtım.")};
     if (feature == "ufuk") return {tr("Ufku düzelt"), tr("ufku düzelttim")};
     if (feature == "perspektif") return {tr("Perspektifi düzelt"), tr("Perspektif ayarını açtım, değeri Özellikler'den seçebilirsin.")};

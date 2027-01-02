@@ -8,6 +8,7 @@
 #include "Import/ImageReader.h"
 #include "Mask/SelectionMask.h"
 #include "Render/ImageAnalysis.h"
+#include "Style/LayerStyleRenderer.h"
 #include "Transform/LayerResampler.h"
 #include "Transform/WarpSampler.h"
 
@@ -125,6 +126,8 @@ namespace Kui {
         // Ekran (monitör) profili: sRGB değilse önizleme GPU'da bu profile çevrilir; dışa aktarma etkilenmez.
         // nullptr ya da sRGB eşdeğeri dönüşümü kapatır.
         void setDisplayProfile(const Krender::ColorProfile* profile);
+        // Baskı önizlemesi (Krender::PrintProof::table; boş: kapalı). warnAbove > 0: renk farkı bunu aşan yer gri. Yalnızca ekran.
+        void setPrintProof(const std::vector<float>& table, float warnAbove);
 
         // Birleştirilmiş görüntüyü CPU'ya kopyalar (float RGBA 0-1, proxy boyutu, satır 0 alt kenar).
         bool readComposite(std::vector<float>& rgba) const;
@@ -190,6 +193,7 @@ namespace Kui {
             unsigned long long maskRevision;
             Kdata::Transform transform;
             std::uint64_t liquify;
+            std::uint64_t styles;
             bool operator==(const LayerSignature&) const = default;
         };
 
@@ -216,6 +220,7 @@ namespace Kui {
             int width = 0;                  // yalnızca içeriğin bölgesi (Kutil::LayerDetail)
             int height = 0;
             Kutil::LayerTransform placement;
+            std::uint64_t smart = 0;        // akıllı nesnenin özgün görseli (Kdata::SmartSource::serial)
         };
 
         struct AdjustedLayer {
@@ -269,6 +274,12 @@ namespace Kui {
         void drawLayer(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, float* backdrop,
                        const DrawStyle& style);
         void drawGroup(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, const DrawStyle& style);
+        // Katman stilleri varsa katmanı ara tampona çizip stillerle bindirir, yoksa drawLayer.
+        void drawStyled(const Kdata::LayerData& layers, const LayerStack& layerStack, int index, float* target, float* backdrop,
+                        const DrawStyle& style);
+        // Ara tampondaki katmanı (stilsiz) stilleriyle hedefe bindirir; unit değişir.
+        void compositeStyled(const Kdata::Layer& layer, float* unit, float* target, const DrawStyle& style);
+        void compositeStyled(const Kdata::Layer& layer, const Kutil::LayerStyles& styles, float* unit, float* target, const DrawStyle& style);
         // Maskenin bu hattın boyutundaki, dönüştürülmüş hali; maske yoksa ya da kapalıysa nullptr.
         const unsigned char* pixelMask(const Kdata::PixelMask& mask, const LayerStack& layerStack, const Kutil::TransformChain& chain = {});
         [[nodiscard]] Kutil::TransformChain chainOf(const Kdata::LayerData& layers, int index) const;
@@ -300,6 +311,8 @@ namespace Kui {
         Kivilcim::Core::Cuda::CudaBuffer<float> displayBuffer;          // ekran profiline çevrilmiş kopya
         Kivilcim::Core::Cuda::CudaBuffer<float> displayDecode;          // ekran dönüşümü tabloları (boşsa dönüşüm yok)
         Kivilcim::Core::Cuda::CudaBuffer<float> displayMatrix;
+        Kivilcim::Core::Cuda::CudaBuffer<float> proofTable;
+        float proofWarn = 0.0f;
         Kivilcim::Core::Cuda::CudaBuffer<float> displayEncode;
         Kivilcim::Core::Cuda::CudaBuffer<float> backgroundRgb;          // ayarlanmış arka plan
         std::unordered_map<int, AdjustedLayer> adjustedLayers;          // ayarlı piksel katmanları
@@ -335,6 +348,7 @@ namespace Kui {
         std::uint64_t backgroundSignature = 0;
         bool hasRendered = false;
         std::vector<LayerSignature> lastLayers;
+        std::unique_ptr<Kutil::LayerStyleRenderer> styleRenderer;     // yalnızca stilli katman varken
         unsigned long long lastContentRevision = ~0ULL;
 
         int proxyWidth = 0;

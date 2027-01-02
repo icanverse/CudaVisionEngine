@@ -33,6 +33,7 @@ namespace Kdata {
         std::vector<std::string> recentProjectsPaths;
         std::string cache_path = "";            // boş: AppPaths::dataDirectory
         std::string default_export_path = "";   // boş: Resimler
+        std::string printProfilePath;           // CMYK baskı profili (ICC); boş: Windows'un SWOP profili
 
         // Motor içi konfigürasyonlar
         bool enableAutoSave = true;

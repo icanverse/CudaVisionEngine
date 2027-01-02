@@ -349,7 +349,7 @@ int understandWishes(const std::string& modelPath, const std::string& textOrFile
         return 2;
     }
     catalog.loadPlugins();
-    model.learn(catalog.pluginExamples());
+    model.learn(catalog.newExamples());
     const double loading = milliseconds(loadStart);
     const Kassist::WishParser parser(catalog, model);
     std::vector<std::string> lines;
@@ -386,7 +386,7 @@ int applyWishes(const std::string& modelPath, const std::string& imagePath, cons
         return 2;
     }
     catalog.loadPlugins();
-    model.learn(catalog.pluginExamples());
+    model.learn(catalog.newExamples());
     EngineFactory engine(image.width, image.height, 3);
     engine.uploadFrameFloat(image.pixels.data());
     const auto measure = [&] { return Krender::ImageAnalysis::compute(engine.getDeviceData(), image.width, image.height, 3); };

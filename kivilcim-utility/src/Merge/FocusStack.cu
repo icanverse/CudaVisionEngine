@@ -1,6 +1,6 @@
 #include "Merge/FocusStack.h"
 
-#include <cuda_runtime.h>
+#include "Merge/FrameMap.cuh"
 
 #include <algorithm>
 #include <cmath>
@@ -11,57 +11,11 @@ namespace Kutil {
 namespace {
 
 constexpr int BLOCK = 16;
-constexpr int SMALLEST_LEVEL = 24;
 constexpr int VOTE_RADIUS = 4;
 constexpr float CONFIDENT = 0.35f;      // bu güvenin altındaki yer çevresinden dolar
 
-struct Map {        // hedef pikseli → kaynak pikseli
-    float a, b, x, y;
-    int width, height;
-};
-
-__device__ inline float2 sourceOf(const Map& map, float px, float py) {
-    const float side = static_cast<float>(max(map.width, map.height));
-    const float cx = map.width * 0.5f - 0.5f, cy = map.height * 0.5f - 0.5f;
-    const float u = (px - cx) / side, v = (py - cy) / side;
-    return make_float2((map.a * u - map.b * v + map.x) * side + cx, (map.b * u + map.a * v + map.y) * side + cy);
-}
-
-__device__ inline bool inside(const Map& map, const float2& p) {
-    return p.x >= 0.0f && p.y >= 0.0f && p.x <= map.width - 1.0f && p.y <= map.height - 1.0f;
-}
-
-__device__ inline void cubicWeights(float t, float (&w)[4]) {
-    const float t2 = t * t, t3 = t2 * t;
-    w[0] = 0.5f * (-t + 2.0f * t2 - t3);
-    w[1] = 0.5f * (2.0f - 5.0f * t2 + 3.0f * t3);
-    w[2] = 0.5f * (t + 4.0f * t2 - 3.0f * t3);
-    w[3] = 0.5f * (t3 - t2);
-}
-
-__global__ void warpKernel(const float* source, float* target, Map map, float gain) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= map.width || y >= map.height) return;
-    const float2 p = sourceOf(map, static_cast<float>(x), static_cast<float>(y));
-    const int ix = static_cast<int>(floorf(p.x)), iy = static_cast<int>(floorf(p.y));
-    float wx[4], wy[4], sum[3] = {0.0f, 0.0f, 0.0f};
-    cubicWeights(p.x - ix, wx);
-    cubicWeights(p.y - iy, wy);
-    for (int j = 0; j < 4; ++j) {
-        const int sy = min(max(iy + j - 1, 0), map.height - 1);
-        for (int i = 0; i < 4; ++i) {
-            const int sx = min(max(ix + i - 1, 0), map.width - 1);
-            const float* v = source + (static_cast<size_t>(sy) * map.width + sx) * 3;
-            const float w = wx[i] * wy[j];
-            for (int c = 0; c < 3; ++c) sum[c] += v[c] * w;
-        }
-    }
-    float* out = target + (static_cast<size_t>(y) * map.width + x) * 3;
-    for (int c = 0; c < 3; ++c) out[c] = fmaxf(sum[c] * gain, 0.0f);
-}
-
 // Yarı boyutta netlik: parlaklığın ikinci türevi. Kaynağın dışında -1 (o kare orada yok).
-__global__ void sharpnessKernel(const float* rgb, float* out, int width, int height, Map map) {
+__global__ void sharpnessKernel(const float* rgb, float* out, int width, int height, FrameMap map) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
     const auto luma = [&](int mx, int my) {
@@ -94,7 +48,7 @@ __global__ void blurKernel(const float* source, float* target, int width, int he
     target[static_cast<size_t>(y) * width + x] = sum / total;
 }
 
-__global__ void chooseKernel(const float* sharpness, float* best, float* worst, unsigned char* chosen, int width, int height, Map map, int index) {
+__global__ void chooseKernel(const float* sharpness, float* best, float* worst, unsigned char* chosen, int width, int height, FrameMap map, int index) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
     if (!inside(map, sourceOf(map, x * 2.0f + 0.5f, y * 2.0f + 0.5f))) return;
@@ -161,58 +115,6 @@ __global__ void maskKernel(const unsigned char* labels, int mapWidth, int mapHei
     mask[static_cast<size_t>(y) * width + x] = sum;
 }
 
-__global__ void downKernel(const float* source, int width, int height, int channels, float* target, int targetWidth, int targetHeight) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= targetWidth || y >= targetHeight) return;
-    const float w[5] = {0.0625f, 0.25f, 0.375f, 0.25f, 0.0625f};
-    for (int c = 0; c < channels; ++c) {
-        float sum = 0.0f;
-        for (int j = 0; j < 5; ++j) {
-            const int sy = min(max(y * 2 + j - 2, 0), height - 1);
-            for (int i = 0; i < 5; ++i) {
-                const int sx = min(max(x * 2 + i - 2, 0), width - 1);
-                sum += source[(static_cast<size_t>(sy) * width + sx) * channels + c] * w[i] * w[j];
-            }
-        }
-        target[(static_cast<size_t>(y) * targetWidth + x) * channels + c] = sum;
-    }
-}
-
-__global__ void upKernel(const float* source, int width, int height, float* target, int targetWidth, int targetHeight) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= targetWidth || y >= targetHeight) return;
-    const int ix = x >> 1, iy = y >> 1;
-    const float ex[3] = {0.125f, 0.75f, 0.125f}, ox[3] = {0.0f, 0.5f, 0.5f};
-    const float* wx = (x & 1) ? ox : ex;
-    const float* wy = (y & 1) ? ox : ex;
-    for (int c = 0; c < 3; ++c) {
-        float sum = 0.0f;
-        for (int j = 0; j < 3; ++j) {
-            const int sy = min(max(iy + j - 1, 0), height - 1);
-            for (int i = 0; i < 3; ++i) {
-                const int sx = min(max(ix + i - 1, 0), width - 1);
-                sum += source[(static_cast<size_t>(sy) * width + sx) * 3 + c] * wx[i] * wy[j];
-            }
-        }
-        target[(static_cast<size_t>(y) * targetWidth + x) * 3 + c] = sum;
-    }
-}
-
-// sum += (image - below) * mask; below yoksa (en küçük kat) görüntünün kendisi.
-__global__ void accumulateKernel(const float* image, const float* below, const float* mask, float* sum, int width, int height) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= width || y >= height) return;
-    const size_t i = static_cast<size_t>(y) * width + x;
-    for (int c = 0; c < 3; ++c) sum[i * 3 + c] += (image[i * 3 + c] - (below != nullptr ? below[i * 3 + c] : 0.0f)) * mask[i];
-}
-
-__global__ void addKernel(float* target, const float* other, int width, int height) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= width || y >= height) return;
-    const size_t i = (static_cast<size_t>(y) * width + x) * 3;
-    for (int c = 0; c < 3; ++c) target[i + c] += other[i + c];
-}
-
 dim3 gridOf(int width, int height) {
     return dim3((width + BLOCK - 1) / BLOCK, (height + BLOCK - 1) / BLOCK);
 }
@@ -225,38 +127,16 @@ void check() {
 
 const dim3 TILE(BLOCK, BLOCK);
 
-// Küçük gri kopya (alan ortalaması).
-std::vector<float> grayCopy(const std::vector<float>& rgb, int width, int height, int targetWidth, int targetHeight) {
-    std::vector<float> gray(static_cast<std::size_t>(targetWidth) * targetHeight);
-    for (int y = 0; y < targetHeight; ++y) {
-        const int top = static_cast<int>(static_cast<long long>(y) * height / targetHeight);
-        const int bottom = std::max(top + 1, static_cast<int>(static_cast<long long>(y + 1) * height / targetHeight));
-        for (int x = 0; x < targetWidth; ++x) {
-            const int left = static_cast<int>(static_cast<long long>(x) * width / targetWidth);
-            const int right = std::max(left + 1, static_cast<int>(static_cast<long long>(x + 1) * width / targetWidth));
-            float sum = 0.0f;
-            for (int j = top; j < bottom; ++j) {
-                const float* row = rgb.data() + (static_cast<std::size_t>(j) * width + left) * 3;
-                for (int i = left; i < right; ++i, row += 3) sum += 0.299f * row[0] + 0.587f * row[1] + 0.114f * row[2];
-            }
-            gray[static_cast<std::size_t>(y) * targetWidth + x] = sum / static_cast<float>((bottom - top) * (right - left));
-        }
-    }
-    return gray;
-}
-
 } // namespace
 
-std::size_t FocusStack::memoryNeeded(int width, int height) {
-    // kaynak 3 + hizalı/piramit 3 + toplam 3 (piramitler 4/3) + maske 4/3 + ara 3 + haritalar 5/4
-    return static_cast<std::size_t>(static_cast<double>(width) * height * sizeof(float) * (3.0 + 4.0 + 4.0 + 1.34 + 3.0 + 1.25));
+std::size_t FocusStack::memoryNeeded(int width, int height, std::size_t) const {
+    // kaynak 3, hizalı 3, haritalar 5/4
+    return static_cast<std::size_t>(static_cast<double>(width) * height * sizeof(float) * (3.0 + 3.0 + 1.25)) + PyramidBlender::memoryNeeded(width, height, false);
 }
 
 void FocusStack::load(const std::vector<float>& rgb, const Frame& frame) {
     source.copyFromHost(rgb.data(), rgb.size());
-    const Map map{frame.transform.a, frame.transform.b, frame.transform.x, frame.transform.y, width, height};
-    warpKernel<<<gridOf(width, height), TILE>>>(source.data(), aligned.data(), map, frame.gain);
-    check();
+    PyramidBlender::warp(source, aligned, width, height, frame.transform, frame.gain);
 }
 
 bool FocusStack::measure(const std::vector<float>& rgb, int frameWidth, int frameHeight) {
@@ -287,7 +167,7 @@ bool FocusStack::measure(const std::vector<float>& rgb, int frameWidth, int fram
     const int index = static_cast<int>(frames.size());
     if (aligning) {
         // Komşu kareye hizalanır: netlik farkı en azdır. Zincir ilk kareye bağlanır.
-        std::vector<float> gray = grayCopy(rgb, width, height, grayWidth, grayHeight);
+        std::vector<float> gray = ImageAligner::grayCopy(rgb, width, height, grayWidth, grayHeight);
         if (lastUsed >= 0) {
             const ImageAligner::Result result = ImageAligner::align(lastGray, gray, grayWidth, grayHeight);
             frame.similarity = result.similarity;
@@ -305,7 +185,7 @@ bool FocusStack::measure(const std::vector<float>& rgb, int frameWidth, int fram
     lastUsed = index;
 
     load(rgb, frame);
-    const Map map{frame.transform.a, frame.transform.b, frame.transform.x, frame.transform.y, width, height};
+    const FrameMap map{frame.transform.a, frame.transform.b, frame.transform.x, frame.transform.y, width, height};
     const float sigma = std::max(2.0f, static_cast<float>(std::max(mapWidth, mapHeight)) / 700.0f);
     const int radius = static_cast<int>(std::ceil(sigma * 2.5f));
     const dim3 grid = gridOf(mapWidth, mapHeight);
@@ -399,62 +279,30 @@ void FocusStack::prepare() {
     for (Buffer* buffer : {&sharpness, &scratch, &best, &worst}) buffer->reset();
     chosen.copyFromHost(labels.data(), cells);
 
-    // En ince katın görüntüsü aligned'dır.
-    pyramid.clear();
-    for (int w = width, h = height;; w = (w + 1) / 2, h = (h + 1) / 2) {
-        Layer layer;
-        layer.width = w;
-        layer.height = h;
-        const std::size_t count = static_cast<std::size_t>(w) * h;
-        if (!pyramid.empty()) layer.image.resizeDiscard(count * 3);
-        layer.mask.resizeDiscard(count);
-        layer.sum.resizeDiscard(count * 3);
-        layer.sum.zero();
-        pyramid.push_back(std::move(layer));
-        if (std::min(w, h) <= SMALLEST_LEVEL) break;
-    }
-    upsampled.resizeDiscard(static_cast<std::size_t>(width) * height * 3);
+    blender.begin(width, height, false);
     blended = 0;
 }
 
 void FocusStack::blend(const std::vector<float>& rgb) {
-    if (pyramid.empty() || blended >= static_cast<int>(frames.size())) throw std::runtime_error("fazla kare");
+    if (!blender.started() || blended >= static_cast<int>(frames.size())) throw std::runtime_error("fazla kare");
     const int index = blended++;
     const Frame& frame = frames[index];
     if (!frame.used || frame.share <= 0.0f) return;
     if (rgb.size() != static_cast<std::size_t>(width) * height * 3) throw std::runtime_error("kare değişmiş");
     load(rgb, frame);
-    maskKernel<<<gridOf(width, height), TILE>>>(chosen.data(), mapWidth, mapHeight, index, pyramid[0].mask.data(), width, height);
-    for (std::size_t l = 0; l < pyramid.size(); ++l) {
-        Layer& layer = pyramid[l];
-        const float* image = l == 0 ? aligned.data() : layer.image.data();
-        const dim3 grid = gridOf(layer.width, layer.height);
-        const float* below = nullptr;
-        if (l + 1 < pyramid.size()) {
-            Layer& next = pyramid[l + 1];
-            const dim3 nextGrid = gridOf(next.width, next.height);
-            downKernel<<<nextGrid, TILE>>>(image, layer.width, layer.height, 3, next.image.data(), next.width, next.height);
-            downKernel<<<nextGrid, TILE>>>(layer.mask.data(), layer.width, layer.height, 1, next.mask.data(), next.width, next.height);
-            upKernel<<<grid, TILE>>>(next.image.data(), next.width, next.height, upsampled.data(), layer.width, layer.height);
-            below = upsampled.data();
-        }
-        accumulateKernel<<<grid, TILE>>>(image, below, layer.mask.data(), layer.sum.data(), layer.width, layer.height);
-    }
+    maskKernel<<<gridOf(width, height), TILE>>>(chosen.data(), mapWidth, mapHeight, index, blender.mask().data(), width, height);
     check();
+    blender.add(aligned);
 }
 
-void FocusStack::finish(std::vector<float>& rgba) {
-    if (pyramid.empty() || blended != static_cast<int>(frames.size())) throw std::runtime_error("eksik kare");
-    for (std::size_t l = pyramid.size() - 1; l > 0; --l) {
-        Layer& target = pyramid[l - 1];
-        const dim3 grid = gridOf(target.width, target.height);
-        upKernel<<<grid, TILE>>>(pyramid[l].sum.data(), pyramid[l].width, pyramid[l].height, upsampled.data(), target.width, target.height);
-        addKernel<<<grid, TILE>>>(target.sum.data(), upsampled.data(), target.width, target.height);
-    }
-    check();
+void FocusStack::finish(MergedImage& result) {
+    if (!blender.started() || blended != static_cast<int>(frames.size())) throw std::runtime_error("eksik kare");
     const std::size_t pixels = static_cast<std::size_t>(width) * height;
     std::vector<float> rgb(pixels * 3);
-    pyramid[0].sum.copyToHost(rgb.data(), rgb.size());
+    blender.finish().copyToHost(rgb.data(), rgb.size());
+    result.width = width;
+    result.height = height;
+    std::vector<float>& rgba = result.rgba;
     rgba.resize(pixels * 4);
     for (std::size_t i = 0; i < pixels; ++i) {
         for (int c = 0; c < 3; ++c) rgba[i * 4 + c] = std::clamp(rgb[i * 3 + c], 0.0f, 1.0f);

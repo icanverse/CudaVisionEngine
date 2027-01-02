@@ -144,7 +144,9 @@ MainUI::MainUI(GLFWwindow* window) : windowHandle(window), logoTextureId(0), log
         } else {
             pendingProjectImages.insert(pendingProjectImages.end(), extras.begin(), extras.end());
         }
+        pendingLayers = rightPanel.takeLayeredDocument();
         openProject(projectId);
+        pendingLayers.reset();
     });
 
     // Kart, "Ac" butonu veya Enter ile acma istegi
@@ -308,7 +310,15 @@ void MainUI::openProject(int projectId) {
         const auto found = pages.valid(pages.activeIndex) ? pageMemory.find(pages.pages[pages.activeIndex].id) : pageMemory.end();
         if (found != pageMemory.end()) recovered = found->second.get();
     }
+    if (pendingLayers && pendingLayers->page) {
+        recovered = pendingLayers->page.get();
+        appState.pages.structureModified = true;    // henüz diske yazılmadı
+    }
     loadActivePage(recovered);
+    if (pendingLayers && !pendingLayers->notes.empty()) {
+        showDocumentMessage(pendingLayers->notes, false);
+        appState.documents.messageUntil = ImGui::GetTime() + 20.0;
+    }
     if (projectState == Kui::DocumentState::DAMAGED || recoveredState == Kui::DocumentState::DAMAGED) reportDamagedDocument();
 
     // Birlikte açılan / bırakılan diğer görseller sayfa olarak eklenir.
@@ -503,6 +513,32 @@ void MainUI::beginWorkspaceClose() {
 void MainUI::applyDisplayProfile(const Krender::ColorProfile* profile) {
     adjustmentPipeline.setDisplayProfile(profile);
     detailPreview.setDisplayProfile(profile);
+}
+
+// Baskı önizlemesi: profil seçimi (pencere) ve değişen tablonun hatlara verilmesi.
+void MainUI::updatePrintProof() {
+    Kdata::PrintProofState& proof = appState.editors.printProof;
+    if (proof.chooseProfile) {
+        proof.chooseProfile = false;
+        const std::string current = userPrefs.printProfilePath.empty() ? Kui::PrintProofing::systemProfile() : userPrefs.printProfilePath;
+        const std::string folder = current.empty() ? std::string() : Kui::FileDialogs::toUtf8(Kui::FileDialogs::fromUtf8(current).parent_path());
+        const std::string path = Kui::FileDialogs::openFile(folder, tr("CMYK profili seç"), tr("Renk profilleri"), std::vector<std::string>{".icc", ".icm"});
+        if (!path.empty()) {
+            std::string problem;
+            const bool chosen = printProofing.choose(path, proof, problem);
+            if (chosen) {
+                userPrefs.printProfilePath = path;
+                savePreferences();
+                proof.enabled = true;
+            }
+            appState.documents.message = chosen ? tr("Baskı profili: ") + proof.profileName : tr("Profil kullanılamadı: ") + std::string(tr(problem.c_str()));
+            appState.documents.messageError = !chosen;
+            appState.documents.messageUntil = ImGui::GetTime() + 6.0;
+        }
+    }
+    if (!printProofing.update(userPrefs.printProfilePath, proof)) return;
+    adjustmentPipeline.setPrintProof(printProofing.getTable(), printProofing.getWarnAbove());
+    detailPreview.setPrintProof(printProofing.getTable(), printProofing.getWarnAbove());
 }
 
 void MainUI::updateDisplayProfile() {
@@ -777,11 +813,19 @@ bool MainUI::writeExport(std::string& message) {
 
     // Renk: çalışma uzayından (sRGB) çıktı profiline çevrilir, profil dosyaya gömülür. ICC taşımayan
     // biçimler sRGB yazılır.
-    const auto outputProfile = Kio::ImageExporter::supportsIcc(context.format)
+    const bool cmyk = context.format == Kio::ExportFormat::TIFF && context.outputProfile == Kdata::ExportContext::CMYK;
+    const Krender::PrintProfile* printProfile = cmyk ? printProofing.load(userPrefs.printProfilePath, appState.editors.printProof) : nullptr;
+    if (cmyk && printProfile == nullptr) {
+        message = tr("CMYK için baskı profili gerekli: Görünüm › Baskı önizlemesi › CMYK profili seç.");
+        return false;
+    }
+    Kio::ImageExporter::InkConverter toInk;
+    if (cmyk) toInk = [transform = Krender::InkTransform(*printProfile)](const float* rgb, float* ink, std::size_t count) { transform.apply(rgb, ink, count); };
+    const auto outputProfile = Kio::ImageExporter::supportsIcc(context.format) && context.outputProfile != Kdata::ExportContext::CMYK
         ? static_cast<Krender::ColorManagement::OutputProfile>(std::clamp(context.outputProfile, 0, 2))
         : Krender::ColorManagement::OutputProfile::SRGB;
     const Krender::ColorProfile outputColor = Krender::ColorManagement::output(outputProfile);
-    const std::vector<unsigned char>& outputIcc = outputColor.iccBytes();
+    const std::vector<unsigned char>& outputIcc = cmyk ? printProfile->iccBytes() : outputColor.iccBytes();
 
     // Etkin sayfanın çıktı boyutu; diğer sayfalar aynı ölçekle kendi boyutlarından.
     int activeWidth = 0, activeHeight = 0;
@@ -868,7 +912,7 @@ bool MainUI::writeExport(std::string& message) {
         if (!Kio::ImageExporter::exportImage(composite, compositeWidth, compositeHeight, rect, context.format, width, height,
                                              context.quality, context.keepTransparency,
                                              std::max(1, appState.project.resolution), path, message, context.bitDepth,
-                                             outputIcc, context.lossless)) {
+                                             outputIcc, context.lossless, toInk)) {
             return false;
         }
         ++written;
@@ -1029,7 +1073,7 @@ void MainUI::processWorkspaceInput() {
         appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::SAVE_AS_DIALOG ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::IMPORT_DIALOG ||
-        appState.editors.activeEditor == Kdata::ExclusiveEditor::FOCUS_STACK ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::MERGE ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::PRINT ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::SUBJECT ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
@@ -1069,6 +1113,8 @@ void MainUI::processWorkspaceInput() {
         appState.tools.activeCanvasTool = Kdata::CanvasTool::TRANSFORM;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
         appState.selection.shapes.assign(1, Kutil::makeFullShape());
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I)) {
+        appState.editors.lightEffects.request = Kdata::LightEffectRequest::INVERT_SELECTION;
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
         appState.selection.clear();
     } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
@@ -1268,6 +1314,7 @@ void MainUI::renderPanels() {
         }
         Kui::LayerMemory::update(appState.layers, layerStack, workspaceHistory);
         workspaceHistory.handleAction(appState, layerStack);
+        if (const std::string problem = smartObjects.handleAction(appState, layerStack); !problem.empty()) showDocumentMessage(problem, true);
         layerStack.handleAction(appState, adjustmentPipeline);
         clipboardPipeline.handleAction(appState, layerStack, adjustmentPipeline, selectionPipeline);
         if (appState.saveRequested) {
@@ -1277,6 +1324,7 @@ void MainUI::renderPanels() {
         // Metin ve şekil katmanlarının piksel hali (yalnızca içerik değişince yeniden üretilir).
         textPipeline.update(appState, layerStack, appState.project.projectWidth);
         shapePipeline.update(appState, layerStack, appState.project.projectWidth);
+        smartObjects.update(appState, layerStack);
         lightingPipeline.update(appState, layerStack);
         createMaterialLayer();
         materialPipeline.update(appState, layerStack);
@@ -1284,6 +1332,7 @@ void MainUI::renderPanels() {
             transformPipeline.update(appState, layerStack);
         }
         updateDisplayProfile();
+        updatePrintProof();
         // Özellikler açıkken histogram ve düzenlenen ayarın girişi hazırlanır.
         const bool inspectorVisible = appState.editors.toolbars.properties && !appState.editors.script.open && !presentationShow.active();
         const bool watching = inspectorVisible && Kui::LayerAdjustments::findActive(appState.layers) != nullptr;
@@ -1313,6 +1362,7 @@ void MainUI::renderPanels() {
                 material ? materialPipeline.status(layers.layers[layers.activeLayerIndex].id) : std::string();
         }
         selectionPipeline.update(appState, io.DeltaTime);
+        lightEffects.update(appState, layerStack, adjustmentPipeline, selectionPipeline);
 
         // YENİ MİMARİ: Workspace artık tamamen aptal. Sadece state pointer'ını alıp ekrana basacak.
         appState.editors.script.language = userPrefs.scriptLanguage;   // betik dili Ayarlar'dan
@@ -1346,7 +1396,7 @@ void MainUI::renderPanels() {
             return renderPageComposite(index, rgba, width, height, crop, fullResolution);
         });
         subjectDialog.render(appState, layerStack, adjustmentPipeline, workspaceUI.getViewportId());
-        if (const std::string merged = focusStackDialog.render(appState, workspaceUI.getViewportId()); !merged.empty()) {
+        if (const std::string merged = mergeDialog.render(appState, workspaceUI.getViewportId()); !merged.empty()) {
             pendingProjectImages.push_back(merged);     // sonuç yeni belge olarak açılır
         }
         if (exportDialog.render(appState, workspaceUI.getViewportId(), adjustmentPipeline.getTextureId(),
@@ -1362,7 +1412,7 @@ void MainUI::renderPanels() {
                                       appState.editors.activeEditor == Kdata::ExclusiveEditor::LIGHTING ||
                                       appState.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH ||
                                       appState.editors.activeEditor == Kdata::ExclusiveEditor::MATERIAL_GALLERY ||
-                                      appState.colorTools.galleryOpen);
+                                      appState.colorTools.galleryOpen || Kui::LightEffects::holdsHistory(appState));
         // Art arda yazılan harfler tek geri alma adımıdır (metin aracı bekletir).
         workspaceHistory.captureIfChanged(appState, layerStack, ImGui::IsAnyItemActive() ||
                                           appState.textEdit.historyHoldFrame == ImGui::GetFrameCount() ||

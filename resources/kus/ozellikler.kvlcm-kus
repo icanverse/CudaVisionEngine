@@ -11,6 +11,8 @@ SOZCUK KESIN_YAKINMA "too" "çıkmış" "olmuş" "kaçmış" "oldu" "çıktı"
 SOZCUK ISTEK "daha" "olsun" "yap" "yapar*" "istiyorum" "ver" "make" "more" "give" "should" "want" "gibi" "like" "feel" "dursun" "please" "istiyor*"
 SOZCUK ARTIR "arttır*" "artır*" "yükselt*" "güçlendir*" "ekle" "boost*" "increase*" "raise" "more" "stronger" "needs" "turn up" "can ver*" "hayat ver*" "add" "crank up" "çoğalt*"
 SOZCUK AZALT "azalt*" "düşür*" "kıs" "kısar*" "kısalım" "sakinleştir*" "reduce*" "lower*" "decrease*" "tone down" "tone it down" "less" "weaker" "geri çek*" "kaldır*" "gider*" "indir*" "calm*" "turn down" "remove" "al"
+SOZCUK YAVAS "yavaş*" "ağır ağır" "uzun*" "slow*"
+SOZCUK HIZLI "hızlı*" "çabuk*" "çarçabuk" "fast*" "quick*"
 SOZCUK TERS "daha az" "less"
 RENK kirmizi "kırmızı*" "red" "reds" "redder"
 RENK turuncu "turuncu*" "orange*"
@@ -440,6 +442,90 @@ OZELLIK konu_sec "Konuyu seç" "Select the subject"
   ORNEK "kadını seç" "adamı seç" "köpeği seç" "ürünü seç"
   ORNEK "select the subject" "select the person" "select the main object" "select the dog"
   ORNEK "make a selection of the person" "kişinin etrafını seç" "arabayı seç" "select the product"
+SON
+
+OZELLIK sayfa_gecisi "Sayfa geçişi" "Page transition"
+  EYLEM gecis
+  OGREN
+  TERIM "sayfa* geçiş*" "sayfa geçiş*" "slayt* geçiş*" "geçiş efekt*" "geçiş hazırla*" "geçiş üret*" "geçiş oluştur*" "sayfa* yan*" "slayt* yan*" "sayfa* dön*" "slayt* dön*" "sayfa* dalga*" "sayfa* kırıl*" "sayfa* parçalan*" "sonraki sayfa*" "page transition*" "slide transition*" "transition effect*" "next page" "next slide" "between the pages" "between slides"
+  SECENEK yanma "yanarak" "yanma*" "yansın" "yanıp" "yanan" "alev*" "ateş*" "kül*" "burn*" "fire" "flame*"
+  SECENEK murekkep "mürekkep*" "leke*" "boya*" "ink" "paint*"
+  SECENEK sivi_dalga "dalga*" "su gibi" "suyun*" "sıvı*" "wave*" "liquid" "water" "ripple*"
+  SECENEK hucre_kirilmasi "kırıl*" "cam*" "parçalan*" "çatla*" "shatter*" "crack*" "break*" "glass"
+  SECENEK girdap "girdap*" "dönerek" "dönsün" "spiral*" "burgu*" "swirl*" "vortex" "spin*" "twist*" "whirl*"
+  SECENEK piksel_yagmuru "piksel*" "blok*" "mozaik*" "pixel*" "block*" "mosaic*"
+  SECENEK tarama_izgarasi "tarama*" "tarayarak" "ızgara*" "lazer*" "scan*" "grid" "laser*"
+  SECENEK dalis "dalış*" "dalarak" "yakınlaş*" "içine gir*" "içinden geç*" "zoom*" "dive*" "diving"
+  SECENEK yumusak_silme "silinerek" "yumuşak*" "sade*" "wipe*" "soft*" "simple" "smooth*"
+  ORNEK "sayfa yanarak açılsın" "sayfalar arasına geçiş ekle" "sonraki sayfaya dalga gibi geçsin" "slaytlar dönerek değişsin"
+  ORNEK "sayfa geçişi yap" "geçiş efekti üret" "sayfa cam gibi kırılsın" "yeni sayfa pikseller hâlinde gelsin"
+  ORNEK "sayfalar arasında yumuşak geçiş olsun" "slayt geçişi hazırla" "önceki sayfa mürekkep gibi dağılsın" "sayfa değişirken girdap olsun"
+  ORNEK "iki sayfa arasında lazer taraması" "bana bir sayfa geçişi üret" "sayfa içine girerek değişsin" "slaytlar arasına animasyon koy"
+  ORNEK "make a page transition" "the page should burn away" "transition between the slides" "next slide should shatter in"
+  ORNEK "add a transition effect" "pages change with a wave" "swirl into the next page" "dissolve the page into pixels"
+  ORNEK "create a slide transition" "zoom into the next slide" "wipe to the next page" "animate between pages"
+  ORNEK "geçiş üret" "bir geçiş lazım" "make me a transition" "güzel bir geçiş efekti"
+SON
+
+OZELLIK isik_efekti "Işık efektleri" "Light effects"
+  EYLEM arac isik_efektleri
+  OGREN
+  TERIM "ışık efekt*" "light effect*" "renkli ışık" "iki renkli ışı*" "colored light*" "coloured light*" "neon çizgi*" "neon hat*" "neon line*" "kenar ışı*" "rim light*" "edge light*"
+  ORNEK "ışık efekti ekle" "portreye kırmızı ışık efekti ver" "iki renkli ışık vur" "hazır ışık efektleri" "renkli ışık koy"
+  ORNEK "kişinin etrafına neon çizgi çek" "karanlık sahne efekti yap" "kenarına ışık vursun" "kenar ışığı ekle"
+  ORNEK "add a light effect" "red light on the portrait" "two colored lights" "draw a neon line around the person" "give it a rim light"
+SON
+
+OZELLIK odak_vurgusu "Odak vurgusu" "Focus accent"
+  EYLEM arac odak_vurgusu
+  OGREN
+  TERIM "odak vurgu*" "focus accent" "konuyu vurgula*" "kişiyi vurgula*" "çevresini karart*" "etrafını karart*" "dışını karart*" "dim the surround*" "darken the surround*" "highlight the subject" "highlight the person"
+  ORNEK "konuyu vurgula" "kişi öne çıksın" "çevresini karart" "etrafını karartıp kişiyi öne çıkar" "seçimin dışını karart"
+  ORNEK "make the subject stand out" "darken the surroundings" "dim everything except the person" "highlight the subject"
+SON
+
+OZELLIK katman_stili "Katman stilleri" "Layer styles"
+  EYLEM arac katman_stili
+  OGREN
+  TERIM "katman stil*" "layer style*" "gölge ekle*" "gölge ver*" "gölgesi olsun" "gölge düşür" "drop shadow*" "kontur*" "çerçeve çizgi*" "outline*" "stroke" "dış ışıma*" "outer glow"
+  SECENEK golge "gölge*" "shadow*"
+  SECENEK kontur "kontur*" "çizgi*" "outline*" "stroke"
+  SECENEK neon "neon*"
+  SECENEK isima "ışıma*" "parıl*" "glow*"
+  ORNEK "yazıya gölge ekle" "katmana kontur ver" "yazının etrafına çizgi çek" "dış ışıma ekle" "katman stillerini aç" "logoya gölge ver"
+  ORNEK "add a drop shadow" "give the text an outline" "stroke around the layer" "add an outer glow" "open layer styles"
+SON
+
+OZELLIK hdr "HDR birleştirme" "HDR merge"
+  EYLEM arac hdr
+  OGREN
+  TERIM "hdr*" "pozlama* birleştir*" "farklı pozlama*" "exposure* merge" "merge exposure*" "bracketed"
+  ORNEK "hdr yap" "farklı pozlamaları birleştir" "üç pozlamayı tek fotoğraf yap" "hdr birleştir"
+  ORNEK "make an hdr" "merge the exposures" "merge bracketed shots" "combine different exposures"
+SON
+
+OZELLIK panorama "Panorama" "Panorama"
+  EYLEM arac panorama
+  OGREN
+  TERIM "panorama*" "panoramik" "yan yana çek*" "panoramic" "stitch*"
+  ORNEK "panorama yap" "yan yana çektiğim kareleri birleştir" "fotoğrafları yan yana ekleyip geniş görüntü yap" "panorama oluştur"
+  ORNEK "make a panorama" "stitch the photos together" "stitch these shots" "join the photos into a wide one"
+SON
+
+OZELLIK odak_birlestirme "Odak birleştirme" "Focus stacking"
+  EYLEM arac odak_birlestirme
+  OGREN
+  TERIM "odak birleştir*" "odakları birleştir*" "focus stack*" "stack the focus"
+  ORNEK "odak birleştirme yap" "farklı odaktaki kareleri birleştir" "her yeri net olsun diye kareleri birleştir"
+  ORNEK "focus stack" "focus stacking" "combine shots with different focus"
+SON
+
+OZELLIK baski_onizleme "Baskı önizlemesi" "Print preview"
+  EYLEM arac baski_onizleme
+  OGREN
+  TERIM "cmyk*" "baskı önizle*" "baskıda nasıl*" "soft proof*" "print preview" "basılamayan*" "out of gamut"
+  ORNEK "baskıda nasıl görünür" "cmyk önizleme" "matbaada renkler nasıl çıkar" "basılamayan renkleri göster"
+  ORNEK "how will it look in print" "soft proof" "cmyk preview" "show colors that cannot be printed"
 SON
 
 OZELLIK yazdir "Yazdır" "Print"

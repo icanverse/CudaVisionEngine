@@ -61,6 +61,11 @@ const auto& perLanguage(Build build) {
             {Krender::AdjustmentIds::COLOR_RANGES, Icon::Swatches},
             {Krender::AdjustmentIds::LUT, Icon::Lut_3D},
             {Krender::AdjustmentIds::DEPTH_BLUR, Icon::Depth_Map},
+            {Krender::AdjustmentIds::FOG, Icon::Opacity},
+            {"kivilcim.renk/renk_degistir", Icon::Paint_Bucket},
+            {Krender::AdjustmentIds::SPLIT_TONING, Icon::Gradient},
+            {Krender::AdjustmentIds::SELECTIVE_COLOR, Icon::Color_Isolate},
+            {Krender::AdjustmentIds::FOCUS_ACCENT, Icon::Burn},
         };
         static std::vector<AdjustmentUI_Info> adjustmentTools;
         static std::size_t builtFrom = 0;

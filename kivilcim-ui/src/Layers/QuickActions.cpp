@@ -1,6 +1,7 @@
 #include "Layers/QuickActions.h"
 
 #include "Dialogs/SubjectDialog.h"
+#include "Layers/LayerStylePanel.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Platform/Locale.h"
 #include "Processing/LayerAdjustments.h"
@@ -96,6 +97,9 @@ void QuickActions::render(Kdata::WorkspaceStateData& state) {
             tool(Icon::Text, tr("Yazıyı düzenle"), tr("Yazıya tıklayıp değiştirin; yazı tipi ve renk bu panelde açılır."), Kdata::CanvasTool::TEXT);
         } else if (layer.type == Kdata::LayerType::SHAPE) {
             tool(Icon::Square, tr("Şekli düzenle"), tr("Şeklin noktalarını, rengini ve çizgisini değiştirin."), Kdata::CanvasTool::SHAPES);
+        } else if (layer.type == Kdata::LayerType::SMART) {
+            fire(Icon::Import, tr("İçeriğini değiştir"), tr("Yeri, maskesi ve ayarları kalır, yalnızca görsel değişir."), Kdata::InstantAction::LAYER_REPLACE_CONTENT, !layer.isLocked);
+            fire(Icon::Brush, tr("Pikselleştir"), tr("Üstüne boyanabilen piksel katmanına çevirir."), Kdata::InstantAction::LAYER_RASTERIZE, !layer.isLocked);
         } else if (layer.type == Kdata::LayerType::LIGHT) {
             const int id = layer.id;
             tiles.push_back({Icon::Light, tr("Işıkları düzenle"), tr("Işık düzenleyicisini açar."), !layer.isLocked, [&state, id] {
@@ -106,7 +110,11 @@ void QuickActions::render(Kdata::WorkspaceStateData& state) {
         } else if (layer.type == Kdata::LayerType::GROUP) {
             fire(Icon::Layer_Delete, tr("Grubu çöz"), tr("Grubu kaldırır, katmanlar kalır."), Kdata::InstantAction::LAYER_UNGROUP, !layer.isLocked);
         }
-        if (layer.type != Kdata::LayerType::LIGHT) {
+        if (Kdata::canStyle(layer)) {
+            tiles.push_back({Icon::Magic_Wand, tr("Stil ver"), tr("Gölge, kontur, ışıma, kabartma ve neon; her an değiştirilebilir."), !layer.isLocked,
+                             [&state] { LayerStylePanel::open(state); }});
+        }
+        if (layer.type != Kdata::LayerType::LIGHT && layer.type != Kdata::LayerType::ADJUSTMENT) {
             tool(Icon::Transform, tr("Dönüştür"), tr("Büyütür, küçültür, döndürür ve büker (Ctrl+T)."), Kdata::CanvasTool::TRANSFORM);
         }
         if (image) tool(Icon::Text, tr("Yazı ekle"), tr("Yazmak için görüntüye tıklayın."), Kdata::CanvasTool::TEXT);

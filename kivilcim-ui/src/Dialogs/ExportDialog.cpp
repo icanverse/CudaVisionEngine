@@ -207,9 +207,20 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
     }
     if (!pluginSelected && Kio::ImageExporter::supportsIcc(context.format)) {
         DialogFrame::fieldLabel(tr("Renk profili"));
-        static const char* const profiles[] = {"sRGB", "Display P3", "Adobe RGB"};
-        int profile = std::clamp(context.outputProfile, 0, 2);
-        if (DialogFrame::segmented("##ExportProfile", &profile, profiles, 3, fieldWidth)) context.outputProfile = profile;
+        static const char* const profiles[] = {"sRGB", "Display P3", "Adobe RGB", "CMYK"};
+        const bool printable = context.format == Kio::ExportFormat::TIFF;      // CMYK yalnızca TIFF'e yazılır
+        int profile = std::clamp(context.outputProfile, 0, 3);
+        if (profile == Kdata::ExportContext::CMYK && !printable) profile = 0;
+        if (DialogFrame::segmented("##ExportProfile", &profile, profiles, printable ? 4 : 3, fieldWidth)) context.outputProfile = profile;
+        if (profile == Kdata::ExportContext::CMYK) {
+            SircaTheme::pushFont(FontRole::SMALL);
+            ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fieldWidth);
+            ImGui::TextWrapped("%s", tr("Matbaa için. Profil: Görünüm › Baskı önizlemesi. Saydam yerler beyaz kâğıt olur."));
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+            SircaTheme::popFont();
+        }
     }
     // Sayfalar: birden çok sayfa varsa hepsi tek seferde aktarılabilir.
     const int pageCount = state.pages.count();
@@ -294,8 +305,9 @@ bool ExportDialog::render(Kdata::WorkspaceStateData& state, ImGuiID viewportId, 
             context.quality = static_cast<int>(std::lround(quality));
         }
     }
+    const bool inkOutput = context.format == Kio::ExportFormat::TIFF && context.outputProfile == Kdata::ExportContext::CMYK;
     if (Kio::ImageExporter::supportsTransparency(context.format)) {
-        SircaWidgets::toggle(tr("Şeffaflığı koru"), &context.keepTransparency);
+        if (!inkOutput) SircaWidgets::toggle(tr("Şeffaflığı koru"), &context.keepTransparency);
     } else if (!lossy) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
         ImGui::TextUnformatted(tr("BMP şeffaflık taşımaz; beyaz zemine düzleştirilir."));

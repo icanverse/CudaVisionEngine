@@ -1,0 +1,15 @@
+KVLCM_EKLENTI 1
+KIMLIK kivilcim.isik
+AD "Işık efektleri" "Light effects"
+ACIKLAMA "Tek tıkla kurulan, sonradan düzenlenebilen ışık efektleri" "One-click light effects that stay editable"
+SURUM 1.0.0
+MOTOR_API 1
+KADEME icerik
+YAYINCI "Kıvılcım"
+LISANS MPL-2.0
+
+ICERIK isik_efekti vurgu icerik/vurgu.kvlcm-isik "Kırmızı vurgu" "Red accent"
+ICERIK isik_efekti iki_renk icerik/iki_renk.kvlcm-isik "Kırmızı ve camgöbeği" "Red and cyan"
+ICERIK isik_efekti tek_renk icerik/tek_renk.kvlcm-isik "Yalnız kırmızı" "Only red"
+ICERIK isik_efekti karanlik icerik/karanlik.kvlcm-isik "Karanlık sahne" "Dark scene"
+ICERIK isik_efekti neon icerik/neon.kvlcm-isik "Neon hat" "Neon line"
