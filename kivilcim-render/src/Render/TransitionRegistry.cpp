@@ -3,9 +3,14 @@
 #include "ContributionParsing.h"
 #include "KernelProgram.h"
 
+#include <cuda_runtime.h>
+
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <future>
 #include <mutex>
+#include <optional>
 
 namespace Krender {
 
@@ -36,6 +41,7 @@ struct KvTransitionHost {
 struct RegistryState {
     std::mutex mutex;
     std::vector<std::unique_ptr<TransitionDefinition>> definitions;
+    std::vector<std::unique_ptr<TransitionDefinition>> retired;   // yenilenenler: eski işaretçiler geçerli kalır
 };
 
 RegistryState& state() {
@@ -43,7 +49,7 @@ RegistryState& state() {
     return instance;
 }
 
-bool renderFrame(KernelProgram& program, const TransitionFrame& frame, int parameterCount) {
+bool renderFrame(KernelProgram& program, const TransitionFrame& frame, int parameterCount, const float* tables = nullptr) {
     if (frame.from == 0 || frame.to == 0 || frame.out == 0 || frame.width <= 0 || frame.height <= 0) return false;
     KvTransitionHost transition{};
     transition.from = frame.from;
@@ -61,13 +67,14 @@ bool renderFrame(KernelProgram& program, const TransitionFrame& frame, int param
     KvParamsHost params{};
     std::copy(frame.values.numbers.begin(), frame.values.numbers.end(), params.values);
     params.count = parameterCount;
+    params.tables = tables;
     std::fill(std::begin(params.offsets), std::end(params.offsets), -1);
     void* arguments[] = {&transition, &params};
     return program.launch(frame.width, frame.height, arguments);
 }
 
-bool applyTransitionContribution(const Kplugin::PluginInfo& plugin, const Kplugin::Contribution& contribution,
-                                 std::string& error) {
+bool parseTransitionContribution(const Kplugin::PluginInfo& plugin, const Kplugin::Contribution& contribution,
+                                 TransitionDefinition& definition, std::string& error) {
     const std::vector<std::string>& args = contribution.arguments;
     if (args.size() < 2 || args.size() > 3) {
         error = "biçim: GECIS <kimlik> \"Ad\" [\"Name\"]";
@@ -82,7 +89,6 @@ bool applyTransitionContribution(const Kplugin::PluginInfo& plugin, const Kplugi
         return false;
     }
 
-    TransitionDefinition definition;
     definition.id = plugin.manifest.id + "/" + args[0];
     definition.nameTr = args[1];
     if (args.size() > 2) definition.nameEn = args[2];
@@ -156,7 +162,13 @@ bool applyTransitionContribution(const Kplugin::PluginInfo& plugin, const Kplugi
         return renderFrame(*program, frame, parameterCount);
     };
     definition.prepare = [program] { return program->prepare(); };
+    return true;
+}
 
+bool applyTransitionContribution(const Kplugin::PluginInfo& plugin, const Kplugin::Contribution& contribution,
+                                 std::string& error) {
+    TransitionDefinition definition;
+    if (!parseTransitionContribution(plugin, contribution, definition, error)) return false;
     const std::string id = definition.id;
     if (!TransitionRegistry::add(std::move(definition))) {
         error = "aynı kimlikle bir geçiş zaten kayıtlı: " + id;
@@ -170,6 +182,109 @@ void revertTransitionContribution(const Kplugin::PluginInfo& plugin, const Kplug
 }
 
 } // namespace
+
+struct LiveTransition::Impl {
+    struct Compiled {
+        std::string key;
+        std::vector<char> binary;
+        std::string log;
+        bool ok = false;
+    };
+    std::future<Compiled> job;
+    std::string wanted;            // en son istenen kaynak
+    std::string wantedEntry;
+    std::string loaded;            // çizilen programın kaynağı
+    std::shared_ptr<KernelProgram> program;
+    std::string error;
+    float* table = nullptr;
+    std::size_t capacity = 0;
+    std::vector<float> uploaded;
+
+    ~Impl() {
+        if (job.valid()) job.wait();
+        if (table != nullptr) cudaFree(table);
+    }
+    void start() {
+        int device = 0;
+        cudaGetDevice(&device);
+        job = std::async(std::launch::async, [source = wanted, device] {
+            Compiled result{source, {}, {}, false};
+            result.ok = KernelProgram::compileSource(source, "gecis.cu", device, result.binary, result.log);
+            return result;
+        });
+    }
+};
+
+LiveTransition::LiveTransition() : impl(std::make_unique<Impl>()) {}
+LiveTransition::~LiveTransition() = default;
+
+void LiveTransition::request(const std::string& source, const std::string& entry) {
+    if (source == impl->wanted) return;
+    impl->wanted = source;
+    impl->wantedEntry = entry;
+    impl->error.clear();
+    if (!impl->job.valid()) impl->start();          // süren derleme bitince en son istek derlenir
+}
+
+bool LiveTransition::update() {
+    if (!impl->job.valid() || impl->job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    Impl::Compiled result = impl->job.get();
+    if (result.key != impl->wanted) {
+        impl->start();
+        return false;
+    }
+    if (!result.ok) {
+        impl->error = result.log.empty() ? "derlenemedi" : result.log;
+        return false;
+    }
+    auto program = std::make_shared<KernelProgram>("canlı geçiş", std::move(result.binary), impl->wantedEntry);
+    if (!program->prepare()) {
+        impl->error = program->errorText();
+        return false;
+    }
+    impl->program = std::move(program);
+    impl->loaded = std::move(result.key);
+    return true;
+}
+
+bool LiveTransition::compiling() const { return impl->job.valid(); }
+bool LiveTransition::ready() const { return impl->program != nullptr; }
+bool LiveTransition::isCurrent() const { return impl->program != nullptr && impl->loaded == impl->wanted; }
+const std::string& LiveTransition::errorText() const { return impl->error; }
+
+bool LiveTransition::setParameters(const std::vector<float>& values) {
+    if (values == impl->uploaded && impl->table != nullptr) return true;
+    const std::size_t count = std::max<std::size_t>(values.size(), 1);
+    if (impl->capacity < count) {
+        if (impl->table != nullptr) cudaFree(impl->table);
+        impl->table = nullptr;
+        impl->capacity = 0;
+        if (cudaMalloc(&impl->table, count * sizeof(float)) != cudaSuccess) {
+            cudaGetLastError();
+            impl->table = nullptr;
+            return false;
+        }
+        impl->capacity = count;
+    }
+    if (!values.empty() && cudaMemcpy(impl->table, values.data(), values.size() * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) {
+        cudaGetLastError();
+        return false;
+    }
+    impl->uploaded = values;
+    return true;
+}
+
+TransitionDefinition LiveTransition::definition(int probe) const {
+    TransitionDefinition definition;
+    definition.id = "canli/gecis";
+    definition.render = [this, probe](TransitionFrame frame) {
+        if (impl->program == nullptr || impl->table == nullptr) return false;
+        frame.values.numbers[0] = static_cast<float>(probe);
+        return renderFrame(*impl->program, frame, 1, impl->table);
+    };
+    definition.prepare = [this] { return impl->program != nullptr; };
+    return definition;
+}
 
 const char* directionKeyword(TransitionDirection direction) {
     return DIRECTION_WORDS[static_cast<std::size_t>(direction)];
@@ -219,6 +334,35 @@ void TransitionRegistry::remove(const std::string& id) {
     RegistryState& registry = state();
     std::lock_guard lock(registry.mutex);
     std::erase_if(registry.definitions, [&](const auto& d) { return d->id == id; });
+}
+
+bool TransitionRegistry::reload(const std::string& pluginId, std::string& error) {
+    std::optional<Kplugin::PluginInfo> plugin = Kplugin::PluginRegistry::find(pluginId);
+    if (!plugin || plugin->folder.empty()) {
+        error = "eklenti bulunamadı: " + pluginId;
+        return false;
+    }
+    if (!Kplugin::PluginRegistry::validatePackage(plugin->folder, plugin->manifest, error)) return false;
+    std::vector<std::unique_ptr<TransitionDefinition>> fresh;
+    for (const Kplugin::Contribution& contribution : plugin->manifest.contributions) {
+        if (contribution.point != "GECIS") continue;
+        auto definition = std::make_unique<TransitionDefinition>();
+        if (!parseTransitionContribution(*plugin, contribution, *definition, error)) return false;
+        fresh.push_back(std::move(definition));
+    }
+    RegistryState& registry = state();
+    std::lock_guard lock(registry.mutex);
+    for (std::unique_ptr<TransitionDefinition>& definition : fresh) {
+        const auto old = std::find_if(registry.definitions.begin(), registry.definitions.end(),
+                                      [&](const auto& d) { return d->id == definition->id; });
+        if (old == registry.definitions.end()) {
+            registry.definitions.push_back(std::move(definition));
+        } else {
+            registry.retired.push_back(std::move(*old));
+            *old = std::move(definition);
+        }
+    }
+    return true;
 }
 
 const TransitionDefinition* TransitionRegistry::find(const std::string& id) {

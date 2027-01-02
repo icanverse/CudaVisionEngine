@@ -1,0 +1,42 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Girdap
+CONTEXT gecis
+DURATION 1.3
+
+NODE 1 ilerleme 0 0
+NODE 2 konum 0 200
+NODE 3 cikar 250 200
+NODE 4 uzunluk 500 200
+NODE 5 yumusakAdim 750 200
+NODE 6 aralik 250 0
+NODE 7 sayiCarp 1000 0
+NODE 8 uvDonustur 1250 0
+NODE 9 eskiSayfa 1500 0
+NODE 10 yeniSayfa 1500 200
+NODE 11 yumusakAdim 1500 400
+NODE 12 karistir 1750 0
+NODE 13 cikis 2000 0
+VALUE 3 b 0.89 0.5 0
+VALUE 5 alt 0.85
+VALUE 5 ust 0
+VALUE 6 son 260
+VALUE 11 alt 0.3
+VALUE 11 ust 0.7
+
+LINK 1 tepe 6 x
+LINK 2 konum 3 a
+LINK 3 sonuc 4 v
+LINK 4 deger 5 x
+LINK 6 deger 7 a
+LINK 5 deger 7 b
+LINK 7 deger 8 dondur
+LINK 8 uv 9 uv
+LINK 8 uv 10 uv
+LINK 1 ilerleme 11 x
+LINK 9 renk 12 a
+LINK 10 renk 12 b
+LINK 11 deger 12 t
+LINK 12 sonuc 13 renk
+
+EXPOSE 6 son -720 720 Dönüş açısı

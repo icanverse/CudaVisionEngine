@@ -47,6 +47,8 @@
 #include "Render/AdjustmentPreset.h"
 #include "Render/AdjustmentRegistry.h"
 #include "Render/TransitionRegistry.h"
+#include "Codegen/TransitionCodegen.h"
+#include "Io/MaterialFile.h"
 #include "Export/ImageExporter.h"
 #include "Import/ImageReader.h"
 
@@ -432,6 +434,38 @@ int applyWishes(const std::string& modelPath, const std::string& imagePath, cons
     return 2;
 }
 
+// Geçiş grafiğini kurulabilir eklenti klasörüne çevirir.
+int exportTransition(const std::string& graphPath, const std::string& folderUtf8, const std::string& pluginId) {
+    if (!Kplugin::isValidPluginId(pluginId)) {
+        std::cerr << "Geçersiz eklenti kimliği: " << pluginId << "\n";
+        return 2;
+    }
+    Knode::NodeGraph graph;
+    std::vector<std::string> errors;
+    const bool loaded = Knode::MaterialFile::load(graphPath, graph, errors);
+    for (const std::string& error : errors) std::cerr << graphPath << ": " << error << "\n";
+    if (!loaded || graph.context != Knode::GraphContext::TRANSITION) {
+        std::cerr << "Geçiş grafiği değil (CONTEXT gecis): " << graphPath << "\n";
+        return 2;
+    }
+    using Codegen = Knode::TransitionCodegen;
+    const Codegen::Package package = Codegen::package(graph, pluginId, {});
+    const std::filesystem::path folder(std::u8string(folderUtf8.begin(), folderUtf8.end()));
+    const std::pair<const char*, const std::string*> files[] = {
+        {Kplugin::MANIFEST_FILE, &package.manifest}, {Codegen::KERNEL_FILE, &package.kernel}, {Codegen::GRAPH_FILE, &package.graph}};
+    for (const auto& [name, text] : files) {
+        std::error_code code;
+        std::filesystem::create_directories((folder / name).parent_path(), code);
+        std::ofstream file(folder / name, std::ios::binary | std::ios::trunc);
+        file.write(text->data(), static_cast<std::streamsize>(text->size()));
+        if (!file) {
+            std::cerr << "Yazılamadı: " << name << "\n";
+            return 2;
+        }
+    }
+    return 0;
+}
+
 int tryTransitions(const std::string& fromPath, const std::string& toPath, const std::string& folderUtf8, const std::string& only) {
     Krender::loadPlugins();
     std::string error;
@@ -612,6 +646,13 @@ int main(int argc, char** argv) {
             }
             return applyWishes(arguments[i + 1], arguments[i + 2], arguments[i + 3], i + 4 < arguments.size() ? arguments[i + 4] : "");
         }
+        else if (argument == "--gecis-uret") {
+            if (i + 3 >= arguments.size()) {
+                std::cerr << "--gecis-uret bir geçiş grafiği, bir çıktı klasörü ve bir eklenti kimliği bekler.\n";
+                return 2;
+            }
+            return exportTransition(arguments[i + 1], arguments[i + 2], arguments[i + 3]);
+        }
         else if (argument == "--gecis-dene") {
             if (i + 3 >= arguments.size()) {
                 std::cerr << "--gecis-dene iki görsel ve bir çıktı klasörü bekler.\n";
@@ -649,7 +690,8 @@ int main(int argc, char** argv) {
                      "          KivilcimHeadless --katalog-uret <eklentiler klasoru> <cikti klasoru>\n"
                      "          KivilcimHeadless --katalog-oku [adres|dosya]\n"
                      "          KivilcimHeadless --katalog-kur <kimlik> [adres|dosya]\n"
-                     "          KivilcimHeadless --gecis-dene <eski gorsel> <yeni gorsel> <cikti klasoru> [gecis kimligi]\n";
+                     "          KivilcimHeadless --gecis-dene <eski gorsel> <yeni gorsel> <cikti klasoru> [gecis kimligi]\n"
+                     "          KivilcimHeadless --gecis-uret <grafik> <cikti klasoru> <eklenti kimligi>\n";
         return 2;
     }
 

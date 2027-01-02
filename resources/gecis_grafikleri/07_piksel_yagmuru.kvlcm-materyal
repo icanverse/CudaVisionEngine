@@ -1,0 +1,35 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Piksel yağmuru
+CONTEXT gecis
+DURATION 1.2
+
+NODE 1 yon 0 400
+NODE 2 uvBlok 0 600
+NODE 3 karma 250 600
+NODE 4 aralik 500 600
+NODE 5 aralik 500 400
+NODE 6 sayiTopla 750 400
+NODE 7 eskiSayfa 0 0
+NODE 8 yeniSayfa 0 200
+NODE 9 gecisMaskesi 1000 400
+NODE 10 karistir 1250 0
+NODE 11 cikis 1500 0
+VALUE 2 sayi 48
+VALUE 4 son 0.45
+VALUE 5 son 0.55
+VALUE 9 yumusaklik 0.05
+
+LINK 2 uv 3 konum
+LINK 3 deger 4 x
+LINK 1 eksen 5 x
+LINK 4 deger 6 a
+LINK 5 deger 6 b
+LINK 6 deger 9 desen
+LINK 7 renk 10 a
+LINK 8 renk 10 b
+LINK 9 maske 10 t
+LINK 10 sonuc 11 renk
+
+EXPOSE 2 sayi 8 160 Blok sayısı
+EXPOSE 9 yumusaklik 0.01 0.4 Yumuşaklık

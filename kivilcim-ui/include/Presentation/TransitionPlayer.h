@@ -27,10 +27,15 @@ namespace Kui {
         // crop: gösterilen bölge (y aşağı). Hata: false.
         bool capture(Slot slot, unsigned int texture, float pageWidth, float pageHeight, const Kdata::CropData* crop = nullptr);
         bool captureBlack(Slot slot);
+        // RGBA 8 bit, satır 0 alt kenar.
+        bool captureImage(Slot slot, const unsigned char* rgba, int width, int height);
 
         // width x height kareyi çizer; doku kimliği (satır 0 alt kenar), hata: 0.
         unsigned int render(const Krender::TransitionDefinition& definition, const Kdata::PageTransition& settings,
                             float progress, int width, int height);
+        // Aynı kare belleğe (küçük düğüm önizlemeleri; sayfa kırpması uygulanmaz). RGBA 8 bit, satır 0 alt kenar.
+        bool renderPixels(const Krender::TransitionDefinition& definition, const Kdata::PageTransition& settings,
+                          float progress, int width, int height, std::vector<unsigned char>& rgba);
         void release();
 
     private:

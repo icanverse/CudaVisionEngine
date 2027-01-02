@@ -1,0 +1,42 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Yanma
+CONTEXT gecis
+DURATION 1.6
+
+NODE 1 eskiSayfa 0 0
+NODE 2 yeniSayfa 0 200
+NODE 3 konum 0 400
+NODE 4 yumusakGurultu 250 400
+NODE 5 yumusakAdim 500 400
+NODE 6 gecisMaskesi 750 400
+NODE 7 us 1000 400
+NODE 8 renk 750 600
+NODE 9 carp 1000 600
+NODE 10 carp 1250 400
+NODE 11 karistir 1250 0
+NODE 12 cikis 1500 0
+VALUE 4 olcek 5
+VALUE 4 ayrinti 5
+VALUE 5 alt 0.22
+VALUE 5 ust 0.78
+VALUE 6 yumusaklik 0.14
+VALUE 7 us 1.6
+VALUE 8 renk 1 0.38 0.06
+VALUE 9 b 1.7 1.7 1.7
+
+LINK 3 konum 4 konum
+LINK 4 deger 5 x
+LINK 5 deger 6 desen
+LINK 6 kenar 7 taban
+LINK 8 renk 9 a
+LINK 9 sonuc 10 a
+LINK 7 deger 10 b
+LINK 10 sonuc 12 isima
+LINK 1 renk 11 a
+LINK 2 renk 11 b
+LINK 6 maske 11 t
+LINK 11 sonuc 12 renk
+
+EXPOSE 4 olcek 2 16 Desen sıklığı
+EXPOSE 6 yumusaklik 0.02 0.5 Kor genişliği

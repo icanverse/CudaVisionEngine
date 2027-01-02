@@ -34,6 +34,8 @@ namespace Krender {
     class KernelProgram {
     public:
         KernelProgram(std::string pluginId, std::string adjustmentId, std::filesystem::path source, std::string entry);
+        // Önceden derlenmiş ikili (canlı önizleme). Hatalar eklentiyi işaretlemez, errorText'te kalır.
+        KernelProgram(std::string name, std::vector<char> binary, std::string entry);
         ~KernelProgram();
 
         KernelProgram(const KernelProgram&) = delete;
@@ -46,11 +48,17 @@ namespace Krender {
 
         void run(EngineFactory& engine, const AdjustmentValues& values, const std::vector<ParameterDefinition>& parameters);
 
+        [[nodiscard]] const std::string& errorText() const { return error; }
+        // Kaynağı seçili aygıt için derler; başka iş parçacığından çağrılabilir.
+        static bool compileSource(const std::string& source, const std::string& name, int device, std::vector<char>& binary, std::string& log);
+
         // Eklentilere verilen başlığın metni (belgeleme ve test için).
         static const char* headerSource();
 
     private:
         bool ensureLoaded();
+        bool loadBinary(const std::vector<char>& binary);
+        void fail(const std::string& message);
         bool launchLocked(int width, int height, void** arguments);
         bool updateTables(const AdjustmentValues& values, const std::vector<ParameterDefinition>& parameters);
 
@@ -58,6 +66,8 @@ namespace Krender {
         std::string adjustmentId;
         std::filesystem::path source;
         std::string entry;
+        std::vector<char> compiled;  // kaynak yerine hazır ikili
+        std::string error;
 
         std::mutex mutex;
         bool attempted = false;

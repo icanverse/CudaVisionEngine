@@ -100,6 +100,11 @@ namespace Kdata {
         int createdLayerId = -1;
         std::string createLayerError;      // boş değilse katman eklenemedi
 
+        // Düğüm editörü hangi işle açılsın (editör okuyunca NONE olur).
+        enum class Request { NONE, MATERIAL, TRANSITION };
+        Request request = Request::NONE;
+        std::string transitionPluginId;    // TRANSITION: bu kullanıcı geçişi düzenlenir (boş: yeni geçiş)
+
         // Galeri açılınca bu katmanın materyali değiştirilir (-1: yeni katman).
         int galleryLayerId = -1;
 

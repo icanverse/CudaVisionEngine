@@ -243,6 +243,44 @@ KN_DEVICE float3 kn_exponentialFog(float3 c, float depth, float density, float3 
     return kn_lerp(c, fog, kn_clamp01(1.0f - expf(-powf(d, fmaxf(exponent, 1.0f)))));
 }
 
+// ------------------------------------------------------------------ sayfa geçişi
+
+// Geçiş çekirdeği bunları kütüphaneden önce tanımlar (TransitionCodegen). Materyalde anlamsızdır, zararsız değer verir.
+#ifndef KN_TRANSITION
+#define KN_PAGE_FROM(uv) ((void)(uv), s.inputColor)
+#define KN_PAGE_TO(uv) ((void)(uv), s.inputColor)
+#define KN_PROGRESS 0.5f
+#define KN_DIRECTION kn_f3(1.0f, 0.0f, 0.0f)
+#define KN_ASPECT 1.0f
+#endif
+
+// Uçlarda hem değeri hem eğimi 0: bükülme yumuşak başlar ve biter.
+KN_DEVICE float kn_peak(float p) {
+    if (p <= 0.0f || p >= 1.0f) return 0.0f;
+    const float wave = sinf(3.14159265f * p);
+    return wave * wave;
+}
+KN_DEVICE float kn_along(float3 d, float2 uv) { return (uv.x - 0.5f) * d.x + (uv.y - 0.5f) * d.y + 0.5f; }
+KN_DEVICE float kn_across(float3 d, float2 uv) { return (uv.y - 0.5f) * d.x - (uv.x - 0.5f) * d.y + 0.5f; }
+KN_DEVICE float kn_revealMask(float pattern, float softness, float progress) {
+    softness = fmaxf(softness, 0.001f);
+    const float edge = kn_clamp01(pattern);
+    return kn_smoothstep(edge, edge + softness, progress * (1.0f + softness));
+}
+KN_DEVICE float3 kn_transformUv(float3 uv, float3 shift, float zoom, float degrees, float aspect) {
+    const float angle = degrees * 0.01745329252f;
+    const float c = cosf(angle), k = sinf(angle);
+    const float scale = 1.0f / (fabsf(zoom) > 1e-4f ? zoom : 1e-4f);
+    const float x = (uv.x - 0.5f) * aspect * scale, y = (uv.y - 0.5f) * scale;
+    return make_float3((x * c - y * k) / aspect + 0.5f - shift.x, x * k + y * c + 0.5f - shift.y, 0.0f);
+}
+KN_DEVICE float3 kn_blockUv(float3 uv, float count, float aspect) {
+    const float columns = fmaxf(floorf(count), 1.0f);
+    const float rows = fmaxf(floorf(columns / aspect + 0.5f), 1.0f);
+    return make_float3((fminf(floorf(uv.x * columns), columns - 1.0f) + 0.5f) / columns,
+                       (fminf(floorf(uv.y * rows), rows - 1.0f) + 0.5f) / rows, 0.0f);
+}
+
 // ------------------------------------------------------------------ sonuç
 
 KN_DEVICE KnodeResult kn_output(float3 color, float3 emission, float opacity) {

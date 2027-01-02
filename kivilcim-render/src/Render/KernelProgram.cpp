@@ -251,12 +251,10 @@ bool compile(const std::string& source, const std::string& name, const std::stri
 }
 
 // Cihazın mimarisine CUBIN; NVRTC o mimariyi tanımıyorsa en yeni desteklenen mimariye PTX.
-bool compileForDevice(const std::string& source, const std::string& name, std::vector<char>& binary, std::string& log) {
-    int device = 0;
+bool compileForDevice(const std::string& source, const std::string& name, int device, std::vector<char>& binary, std::string& log) {
     int major = 0;
     int minor = 0;
-    if (cudaGetDevice(&device) != cudaSuccess ||
-        cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device) != cudaSuccess ||
+    if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device) != cudaSuccess ||
         cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, device) != cudaSuccess) {
         cudaGetLastError();
         log = "CUDA aygıtı okunamadı";
@@ -305,6 +303,18 @@ const char* KernelProgram::headerSource() {
 KernelProgram::KernelProgram(std::string pluginId, std::string adjustmentId, std::filesystem::path source, std::string entry)
     : pluginId(std::move(pluginId)), adjustmentId(std::move(adjustmentId)), source(std::move(source)), entry(std::move(entry)) {}
 
+KernelProgram::KernelProgram(std::string name, std::vector<char> binary, std::string entry)
+    : adjustmentId(std::move(name)), entry(std::move(entry)), compiled(std::move(binary)) {}
+
+bool KernelProgram::compileSource(const std::string& source, const std::string& name, int device, std::vector<char>& binary, std::string& log) {
+    return compileForDevice(source, name, device, binary, log);
+}
+
+void KernelProgram::fail(const std::string& message) {
+    error = message;
+    if (!pluginId.empty()) Kplugin::PluginRegistry::markFailed(pluginId, message);
+}
+
 KernelProgram::~KernelProgram() {
     // Program kapanırken CUDA bağlamı gitmiş olabilir; hatalar yok sayılır.
     Kcore::GpuMemory::release(scratch, scratchCount * sizeof(float), scratchOnHost);
@@ -315,10 +325,15 @@ KernelProgram::~KernelProgram() {
 bool KernelProgram::ensureLoaded() {
     if (attempted) return ready;
     attempted = true;
+    if (!compiled.empty()) {
+        const bool loaded = loadBinary(compiled);
+        compiled = {};
+        return loaded;
+    }
 
     std::ifstream file(source, std::ios::binary);
     if (!file) {
-        Kplugin::PluginRegistry::markFailed(pluginId, "çekirdek kaynağı okunamadı: " + utf8(source.filename()));
+        fail("çekirdek kaynağı okunamadı: " + utf8(source.filename()));
         return false;
     }
     std::ostringstream text;
@@ -327,34 +342,41 @@ bool KernelProgram::ensureLoaded() {
     const auto start = std::chrono::steady_clock::now();
     std::vector<char> binary;
     std::string log;
-    if (!compileForDevice(text.str(), utf8(source.filename()), binary, log)) {
+    int device = 0;
+    cudaGetDevice(&device);
+    if (!compileForDevice(text.str(), utf8(source.filename()), device, binary, log)) {
         std::cerr << "[Eklenti] " << adjustmentId << " derlenemedi:\n" << log << "\n";
-        Kplugin::PluginRegistry::markFailed(pluginId, "çekirdek derlenemedi: " + firstLines(log, 3));
+        fail("çekirdek derlenemedi: " + firstLines(log, 3));
         return false;
     }
 
+    if (!loadBinary(binary)) return false;
+    const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    std::cout << "[Eklenti] " << adjustmentId << " derlendi (" << static_cast<int>(milliseconds) << " ms)\n";
+    return true;
+}
+
+bool KernelProgram::loadBinary(const std::vector<char>& binary) {
     // Çalışma zamanı API'si birincil bağlamı bu iş parçacığında etkinleştirir; sürücü API'si onu kullanır.
     cudaFree(nullptr);
     CUresult result = cuInit(0);
     CUmodule loadedModule = nullptr;
     if (result == CUDA_SUCCESS) result = cuModuleLoadData(&loadedModule, binary.data());
     if (result != CUDA_SUCCESS) {
-        Kplugin::PluginRegistry::markFailed(pluginId, "çekirdek yüklenemedi: " + driverError(result));
+        fail("çekirdek yüklenemedi: " + driverError(result));
         return false;
     }
     CUfunction loadedFunction = nullptr;
     result = cuModuleGetFunction(&loadedFunction, loadedModule, entry.c_str());
     if (result != CUDA_SUCCESS) {
         cuModuleUnload(loadedModule);
-        Kplugin::PluginRegistry::markFailed(pluginId, "GIRIS çekirdeği bulunamadı: " + entry +
+        fail("GIRIS çekirdeği bulunamadı: " + entry +
                                                       " (extern \"C\" __global__ olmalı)");
         return false;
     }
     module = loadedModule;
     function = loadedFunction;
     ready = true;
-    const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    std::cout << "[Eklenti] " << adjustmentId << " derlendi (" << static_cast<int>(milliseconds) << " ms)\n";
     return true;
 }
 
@@ -485,7 +507,7 @@ bool KernelProgram::launchLocked(int width, int height, void** arguments) {
                                            (height + BLOCK - 1) / BLOCK, 1, BLOCK, BLOCK, 1, 0, nullptr, arguments, nullptr);
     if (result != CUDA_SUCCESS) {
         ready = false;
-        Kplugin::PluginRegistry::markFailed(pluginId, "çekirdek çalıştırılamadı: " + driverError(result));
+        fail("çekirdek çalıştırılamadı: " + driverError(result));
         return false;
     }
     return true;

@@ -84,8 +84,36 @@ namespace Krender {
     public:
         static bool add(TransitionDefinition definition);
         static void remove(const std::string& id);
+        // Güncellenen eklentinin geçişlerini klasöründen yeniden okur (yeniden başlatmadan). Eski tanım işaretçileri geçerli kalır.
+        static bool reload(const std::string& pluginId, std::string& error);
         [[nodiscard]] static const TransitionDefinition* find(const std::string& id);
         [[nodiscard]] static std::vector<const TransitionDefinition*> all();
+    };
+
+    // Editörde düzenlenen geçiş: kayıtlı değildir, kaynağı arka planda derlenir. Derleme sürerken ya da hata varken
+    // son çalışan hali çizilir. Çekirdek bütün değerleri KvParams::tables'tan, probu values[0]'dan okur
+    // (Knode::TransitionCodegen::preview). request dışındakiler CUDA bağlamı olan iş parçacığından çağrılır.
+    class LiveTransition {
+    public:
+        LiveTransition();
+        ~LiveTransition();
+        LiveTransition(const LiveTransition&) = delete;
+        LiveTransition& operator=(const LiveTransition&) = delete;
+
+        void request(const std::string& source, const std::string& entry);
+        bool update();                                       // her karede; yeni program yüklendiyse true
+        bool setParameters(const std::vector<float>& values);
+
+        [[nodiscard]] bool compiling() const;
+        [[nodiscard]] bool ready() const;
+        [[nodiscard]] bool isCurrent() const;                // istenen kaynak mı çiziliyor
+        [[nodiscard]] const std::string& errorText() const;
+        // TransitionRenderer ile çizmek için; bu nesne yaşadıkça geçerlidir. probe: MaterialCodegen::probeId ya da -1.
+        [[nodiscard]] TransitionDefinition definition(int probe = -1) const;
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> impl;
     };
 
     // İki sayfa görüntüsünü GPU'da tutar ve geçiş karelerini çizer.

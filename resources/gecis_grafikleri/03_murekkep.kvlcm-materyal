@@ -1,0 +1,47 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Mürekkep
+CONTEXT gecis
+DURATION 1.5
+
+NODE 1 eskiSayfa 0 0
+NODE 2 yeniSayfa 0 200
+NODE 3 konum 0 400
+NODE 4 yumusakGurultu 250 400
+NODE 5 yumusakAdim 500 400
+NODE 6 konum 0 600
+NODE 7 cikar 250 600
+NODE 8 uzunluk 500 600
+NODE 9 aralik 750 600
+NODE 10 aralik 750 400
+NODE 11 sayiTopla 1000 400
+NODE 12 gecisMaskesi 1250 400
+NODE 13 karistir 1500 0
+NODE 14 cikis 1750 0
+VALUE 4 olcek 4
+VALUE 4 ayrinti 6
+VALUE 5 alt 0.22
+VALUE 5 ust 0.78
+VALUE 7 b 0.89 0.5 0
+VALUE 9 son 0.62
+VALUE 10 bas -0.12
+VALUE 10 son 0.34
+VALUE 12 yumusaklik 0.06
+
+LINK 3 konum 4 konum
+LINK 4 deger 5 x
+LINK 6 konum 7 a
+LINK 7 sonuc 8 v
+LINK 8 deger 9 x
+LINK 5 deger 10 x
+LINK 9 deger 11 a
+LINK 10 deger 11 b
+LINK 11 deger 12 desen
+LINK 1 renk 13 a
+LINK 2 renk 13 b
+LINK 12 maske 13 t
+LINK 13 sonuc 14 renk
+
+EXPOSE 4 olcek 1 12 Leke sıklığı
+EXPOSE 10 son 0 1 Dağınıklık
+EXPOSE 12 yumusaklik 0.01 0.4 Kenar yumuşaklığı

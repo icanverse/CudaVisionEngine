@@ -1,0 +1,21 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Yumuşak silme
+CONTEXT gecis
+DURATION 0.9
+
+NODE 1 eskiSayfa 0 0
+NODE 2 yeniSayfa 0 200
+NODE 3 yon 0 400
+NODE 4 gecisMaskesi 250 400
+NODE 5 karistir 500 0
+NODE 6 cikis 750 0
+VALUE 4 yumusaklik 0.25
+
+LINK 3 eksen 4 desen
+LINK 1 renk 5 a
+LINK 2 renk 5 b
+LINK 4 maske 5 t
+LINK 5 sonuc 6 renk
+
+EXPOSE 4 yumusaklik 0.01 0.8 Kenar yumuşaklığı

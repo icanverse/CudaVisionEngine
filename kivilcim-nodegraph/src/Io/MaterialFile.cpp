@@ -27,6 +27,7 @@ const char* MaterialFile::contextId(GraphContext context) {
     switch (context) {
         case GraphContext::IMAGE:     return "gorsel";
         case GraphContext::BACKGROUND: return "arayuz";
+        case GraphContext::TRANSITION: return "gecis";
         default:                      return "yuzey";
     }
 }
@@ -35,7 +36,9 @@ std::string MaterialFile::write(const NodeGraph& graph) {
     std::string out = "# Kıvılcım materyal grafiği\n";
     out += "MATERIAL " + std::to_string(VERSION) + "\n";
     out += "NAME " + graph.name + "\n";
-    out += std::string("CONTEXT ") + contextId(graph.context) + "\n\n";
+    out += std::string("CONTEXT ") + contextId(graph.context) + "\n";
+    if (graph.context == GraphContext::TRANSITION) out += "DURATION " + number(graph.duration) + "\n";
+    out += "\n";
 
     for (const Node& node : graph.nodes()) {
         out += "NODE " + std::to_string(node.id) + " " + node.type + " " + number(node.x) + " " + number(node.y) + "\n";
@@ -116,8 +119,13 @@ bool MaterialFile::read(const std::string& text, NodeGraph& graph, std::vector<s
             words >> id;
             if (id == "gorsel") result.context = GraphContext::IMAGE;
             else if (id == "arayuz") result.context = GraphContext::BACKGROUND;
+            else if (id == "gecis") result.context = GraphContext::TRANSITION;
             else if (id == "yuzey") result.context = GraphContext::SURFACE;
             else warn("bilinmeyen bağlam '" + id + "'");
+        } else if (key == "DURATION") {
+            float seconds = 0.0f;
+            if (words >> seconds && seconds >= 0.1f && seconds <= 10.0f) result.duration = seconds;
+            else warn("süre 0.1 ile 10 saniye arasında olmalı");
         } else if (key == "NODE") {
             PendingNode node{lineNumber, 0, {}, 0.0f, 0.0f};
             if (!(words >> node.id >> node.type >> node.x >> node.y)) { warn("NODE eksik"); continue; }

@@ -1,0 +1,36 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Dalış
+CONTEXT gecis
+DURATION 1.0
+
+NODE 1 ilerleme 0 0
+NODE 2 aralik 250 0
+NODE 3 aralik 250 200
+NODE 4 uvDonustur 500 0
+NODE 5 uvDonustur 500 200
+NODE 6 eskiSayfa 750 0
+NODE 7 yeniSayfa 750 200
+NODE 8 yumusakAdim 750 400
+NODE 9 karistir 1000 0
+NODE 10 cikis 1250 0
+VALUE 2 bas 1
+VALUE 2 son 2.6
+VALUE 3 bas 0.55
+VALUE 3 son 1
+VALUE 8 alt 0.25
+VALUE 8 ust 0.75
+
+LINK 1 yumusak 2 x
+LINK 1 yumusak 3 x
+LINK 2 deger 4 yakinlastir
+LINK 3 deger 5 yakinlastir
+LINK 4 uv 6 uv
+LINK 5 uv 7 uv
+LINK 1 ilerleme 8 x
+LINK 6 renk 9 a
+LINK 7 renk 9 b
+LINK 8 deger 9 t
+LINK 9 sonuc 10 renk
+
+EXPOSE 2 son 1.1 6 Yakınlaşma

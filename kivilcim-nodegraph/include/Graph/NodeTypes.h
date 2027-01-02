@@ -29,14 +29,16 @@ namespace Knode {
 
     // Grafiğin çalıştığı yer. Bütün düğümler her bağlamda derlenir; bağlamda
     // anlamı olmayan girdi düğümü varsayılan değer verir (editör uyarır).
-    enum class GraphContext { SURFACE = 0, IMAGE = 1, BACKGROUND = 2 };
+    // TRANSITION: sayfa geçişi; çıkışın opaklığı düz solmanın üstüne biner.
+    enum class GraphContext { SURFACE = 0, IMAGE = 1, BACKGROUND = 2, TRANSITION = 3 };
 
     // Bit maskesi: hangi bağlamlarda anlamlı
     enum ContextMask : unsigned {
         IN_SURFACE = 1u << 0,
         IN_IMAGE = 1u << 1,
         IN_BACKGROUND = 1u << 2,
-        IN_ALL = IN_SURFACE | IN_IMAGE | IN_BACKGROUND
+        IN_TRANSITION = 1u << 3,
+        IN_ALL = IN_SURFACE | IN_IMAGE | IN_BACKGROUND | IN_TRANSITION
     };
 
     [[nodiscard]] inline unsigned contextBit(GraphContext context) { return 1u << static_cast<unsigned>(context); }

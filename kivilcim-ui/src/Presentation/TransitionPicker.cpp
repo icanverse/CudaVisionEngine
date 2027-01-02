@@ -6,6 +6,7 @@
 #include "Plugin/PluginRegistry.h"
 #include "Theme/SircaTheme.h"
 #include "Theme/SircaWidgets.h"
+#include "Tools/NodeGraphEditor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -191,6 +192,23 @@ void TransitionPicker::render(Kdata::WorkspaceStateData& state, int pageIndex) {
         ImGui::Dummy(ImVec2(0.0f, std::max(settingsHeight - used - ImGui::GetStyle().ItemSpacing.y, 0.0f)));
     }
     if (!(transition == before)) pages.structureModified = true;
+
+    // Kendi geçişi: düğüm editöründe yeni ya da (orada yapılmışsa) seçili olan.
+    const auto openEditor = [&](const std::string& pluginId) {
+        state.editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
+        state.editors.nodeGraphCtx.request = Kdata::NodeGraphContext::Request::TRANSITION;
+        state.editors.nodeGraphCtx.transitionPluginId = pluginId;
+        ImGui::CloseCurrentPopup();
+    };
+    const bool editable = selected != nullptr && selected->pluginId.starts_with(NodeGraphEditor::USER_TRANSITION_PREFIX);
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    const float editWidth = ImGui::GetContentRegionAvail().x;
+    const float half = editable ? (editWidth - ImGui::GetStyle().ItemSpacing.x) * 0.5f : editWidth;
+    if (DialogFrame::secondaryButton(tr("Kendi geçişini oluştur"), ImVec2(half, 0.0f))) openEditor({});
+    if (editable) {
+        ImGui::SameLine();
+        if (DialogFrame::secondaryButton(tr("Düğümlerde düzenle"), ImVec2(half, 0.0f))) openEditor(selected->pluginId);
+    }
 
     if (pages.count() > 2) {
         ImGui::Dummy(ImVec2(0.0f, 2.0f));
