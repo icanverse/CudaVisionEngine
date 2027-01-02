@@ -2,6 +2,7 @@
 #include "Platform/Locale.h"
 
 #include "Dialogs/DialogFrame.h"
+#include "Dialogs/SubjectDialog.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Render/ColorRanges.h"
 #include "Import/PhotoInfo.h"
@@ -810,6 +811,7 @@ void AdjustmentEditors::parameters(Kdata::WorkspaceStateData& state, Kdata::Laye
                 break;
         }
     }
+    if (definition.usesDepth()) SubjectDialog::depthOffer(state);
 }
 
 } // namespace Kui

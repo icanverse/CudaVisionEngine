@@ -159,12 +159,39 @@ bool DepthLayerDocument::analyze() {
             return false;
         }
         estimated->map.download(estimated->host);
-        replaceBase(estimated);
+        useAutomaticBase(estimated);
     } catch (const std::exception& error) {
         std::cerr << "[Kdepth] Analiz basarisiz: " << error.what() << "\n";
         return false;
     }
+    lastAnalysisMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
+    return true;
+}
 
+bool DepthLayerDocument::analyzeWith(std::vector<float> depth) {
+    if (workingRgb.empty() || depth.size() != static_cast<std::size_t>(workingWidth) * workingHeight) return false;
+    try {
+        auto given = std::make_shared<DepthBase>();
+        given->map.resize(workingWidth, workingHeight);
+        given->map.upload(depth);
+        given->host = std::move(depth);
+        useAutomaticBase(given);
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "[Kdepth] Derinlik yerlestirilemedi: " << error.what() << "\n";
+        return false;
+    }
+}
+
+bool DepthLayerDocument::readWorkingRgb(std::vector<float>& outRgb) const {
+    if (workingRgb.empty()) return false;
+    outRgb.resize(static_cast<std::size_t>(workingWidth) * workingHeight * CHANNELS);
+    workingRgb.copyToHost(outRgb.data(), outRgb.size());
+    return true;
+}
+
+void DepthLayerDocument::useAutomaticBase(std::shared_ptr<DepthBase> newBase) {
+    replaceBase(std::move(newBase));
     mode = DepthMode::AUTOMATIC;
     synthesisSettings.anchorBorders = false;   // otomatik tabanda kenarlar zaten tahminden gelir
     regions.clear();
@@ -174,8 +201,6 @@ bool DepthLayerDocument::analyze() {
     // Hatlar tabanın kendi seviye eğrileridir: onlardan sentez tabanı yeniden üretir.
     // Sonuç zaten taban olduğu için ayrıca sentez yapılmaz (açılışta tam bir çözüm kazanılır).
     extractContours();
-    lastAnalysisMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
-    return true;
 }
 
 void DepthLayerDocument::startManual(float baseDepth) {

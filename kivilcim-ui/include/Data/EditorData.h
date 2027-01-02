@@ -22,12 +22,12 @@ namespace Kdata {
         IMPORT_DIALOG,          // İçe Aktarma Modalı
         FOCUS_STACK,            // Odak birleştirme penceresi
         PRINT,                  // Dosya › Yazdır
-        SUBJECT,                // Konuyu seç / Arka planı sil (EditorData::subjectAction)
+        SUBJECT,                // Konuyu seç / Arka planı sil / Derinliği çıkar (EditorData::subjectAction)
         PREFERENCES             // Motor/Proje Ayarları
     };
 
-    // Yapay zekâ ile konu bulma: ne yapılacağı.
-    enum class SubjectAction { SELECT, REMOVE_BACKGROUND };
+    // Yapay zekâ işi (SubjectDialog): ne yapılacağı. SCENE_DEPTH: derinlik çıkarıp fiziksel katman olarak ekler.
+    enum class SubjectAction { SELECT, REMOVE_BACKGROUND, SCENE_DEPTH };
 
     // ==========================================
     // EDİTÖR BAĞLAMLARI (Gelecekte şişecek kısımlar)
@@ -137,8 +137,11 @@ namespace Kdata {
     struct EditorData {
         ExclusiveEditor activeEditor = ExclusiveEditor::NONE;
         SubjectAction subjectAction = SubjectAction::SELECT;
-        bool modelDownloadRequested = false;    // onay verildi: köşe kartı (ModelDownloadCard) indirsin
+        bool modelDownloadRequested = false;    // onay verildi: köşe kartı (ModelDownloadCard) subjectAction'ın modelini indirsin
         bool modelDownloading = false;
+        SubjectAction modelDownloadAction = SubjectAction::SELECT;      // inen modelin işi
+        float modelDownloadProgress = 0.0f;     // 0-1
+        bool depthWanted = false;               // derinlik kullanan ilk ayar / hareket eklendi: model kuruluysa derinlik çıkarılsın
         bool commandSearchRequested = false;    // Ctrl+K kutusunu aç
         ToolbarVisibility toolbars;
         ScriptPanelData script;

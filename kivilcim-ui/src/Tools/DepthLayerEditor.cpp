@@ -1,6 +1,7 @@
 #include "Tools/DepthLayerEditor.h"
 #include "Platform/Locale.h"
 #include "Dialogs/DialogFrame.h"
+#include "Inference/ModelStore.h"
 #include "Theme/SircaWidgets.h"
 
 #include "Depth/DepthLayerDocument.h"
@@ -132,6 +133,8 @@ bool DepthLayerEditor::open(Kdata::WorkspaceStateData& state, const AdjustmentPi
 void DepthLayerEditor::close() {
     isOpen = false;
     openFailed = false;
+    depthJob.cancel();
+    analyzedWithModel = modelFailed = false;
     document = nullptr;
     pendingDocument.reset();
     previewTexture.reset();
@@ -235,10 +238,25 @@ void DepthLayerEditor::requestAnalysis() {
 }
 
 void DepthLayerEditor::runPendingAnalysis() {
-    if (pendingAnalysisFrames <= 0 || document == nullptr) return;
+    if (document == nullptr) return;
+    if (depthJob.update()) {
+        analyzedWithModel = depthJob.succeeded() && document->analyzeWith(depthJob.takeDepth());
+        modelFailed = !analyzedWithModel;
+        finishAnalysis(analyzedWithModel || document->analyze());
+        return;
+    }
+    if (pendingAnalysisFrames <= 0) return;
     if (--pendingAnalysisFrames > 0) return;   // önce "analiz ediliyor" bir kare görünsün
 
-    const bool analyzed = document->analyze();
+    analyzedWithModel = modelFailed = false;
+    if (std::vector<float> rgb; DepthJob::available() && document->readWorkingRgb(rgb)) {
+        depthJob.start(std::move(rgb), document->getWidth(), document->getHeight());
+        return;
+    }
+    finishAnalysis(document->analyze());
+}
+
+void DepthLayerEditor::finishAnalysis(bool analyzed) {
     if (!analyzed && pendingDocument != nullptr && analysisSetsInitialState) openFailed = true;
     selectedContour = selectedRegion = selectedPoint = -1;
     refreshPreview();
@@ -308,7 +326,7 @@ void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const Adjustment
 
     if (visible) {
         // Editör kısayolları (pencere odaktayken; metin yazılmıyorsa)
-        if (document != nullptr && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        if (document != nullptr && !isAnalyzing() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             !ImGui::GetIO().WantTextInput) {
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) undo();
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
@@ -329,8 +347,10 @@ void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const Adjustment
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             runPendingAnalysis();
             updateLevelEdit();
+            ImGui::BeginDisabled(isAnalyzing());       // sonuç gelirken düzenleme yapılmaz; Vazgeç açık kalır
             renderCanvas(pipeline);
-            if (pendingAnalysisFrames > 0) {
+            ImGui::EndDisabled();
+            if (isAnalyzing()) {
                 // Analiz sürerken tuval kararır ve durum yazılır.
                 const ImVec2 min = ImGui::GetWindowPos();
                 const ImVec2 max(min.x + ImGui::GetWindowSize().x, min.y + ImGui::GetWindowSize().y);
@@ -353,7 +373,9 @@ void DepthLayerEditor::render(Kdata::WorkspaceStateData& state, const Adjustment
             // Eylem düğmeleri altta sabit durur; üstündeki ayarlar kayar.
             const float footerHeight = ImGui::GetFrameHeight() + 22.0f;
             ImGui::BeginChild("DepthSettings", ImVec2(0.0f, -footerHeight));
+            ImGui::BeginDisabled(isAnalyzing());
             renderSidePanel(state, layerStack);
+            ImGui::EndDisabled();
             ImGui::EndChild();
             renderFooter(state, layerStack);
             ImGui::EndChild();
@@ -970,6 +992,8 @@ void DepthLayerEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerSt
     }
     ImGui::SetItemTooltip(tr("Her yer uzak başlar; yakın alanları siz çizersiniz."));
 
+    renderModelRow(state);
+
     if (ImGui::Button(tr("Uzak / yakın ters çevir"))) {
         pushUndo();
         document->invert();
@@ -1193,6 +1217,35 @@ void DepthLayerEditor::renderBrushOptions() {
     ImGui::SetItemTooltip(tr("Yalnız imlecin ortasındaki renge benzeyen yerleri boyar; nesnenin dışına taşmaz. 0: her yeri boyar."));
 }
 
+// Yapay zekâ modeli: yoksa indirme önerisi (düğme onaydır), varsa ve kullanılmadıysa yeniden çıkarma.
+void DepthLayerEditor::renderModelRow(Kdata::WorkspaceStateData& state) {
+    if (!Kinfer::ModelSession::available() || document->mode != Kdepth::DepthMode::AUTOMATIC) return;
+    if (DepthJob::available()) {
+        if (analyzedWithModel) return;
+        if (modelFailed) hint(tr("Yapay zekâ çalıştırılamadı; klasik yöntem kullanıldı."));
+        if (ImGui::Button(tr("Yapay zekâ ile yeniden çıkar"))) requestAnalysis();
+        ImGui::SetItemTooltip(tr("Baştan tahmin eder; elle yapılan düzenlemeler silinir (Ctrl+Z ile döner)."));
+        return;
+    }
+    Kdata::EditorData& editors = state.editors;
+    if (editors.modelDownloading && editors.modelDownloadAction == Kdata::SubjectAction::SCENE_DEPTH) {
+        ImGui::ProgressBar(editors.modelDownloadProgress, ImVec2(-FLT_MIN, 6.0f), "");
+        hint(tr("Model indiriliyor…"));
+        return;
+    }
+    const Kinfer::ModelInfo& model = Kinfer::ModelStore::depth();
+    char text[256];
+    std::snprintf(text, sizeof(text), tr("Yapay zekâ modeliyle derinlik çok daha doğru çıkar: %s, %.0f MB, %s lisansı. Her şey bu bilgisayarda çalışır."), model.title,
+                  static_cast<double>(model.bytes) / 1e6, model.license);
+    hint(text);
+    ImGui::BeginDisabled(editors.modelDownloading);
+    if (ImGui::Button(tr("Modeli indir"))) {
+        editors.subjectAction = Kdata::SubjectAction::SCENE_DEPTH;
+        editors.modelDownloadRequested = true;
+    }
+    ImGui::EndDisabled();
+}
+
 void DepthLayerEditor::renderFooter(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
     const bool isNew = pendingDocument != nullptr;
     ImGui::Separator();
@@ -1201,7 +1254,10 @@ void DepthLayerEditor::renderFooter(Kdata::WorkspaceStateData& state, LayerStack
     if (Kui::DialogFrame::secondaryButton(tr("Vazgeç"), ImVec2(buttonWidth, 0.0f))) discardRequested = true;
     ImGui::SetItemTooltip(isNew ? tr("Katman oluşturulmadan kapatılır") : tr("Bu oturumdaki düzenlemeler geri alınır"));
     ImGui::SameLine();
-    if (!Kui::DialogFrame::accentButton(isNew ? tr("Katmanlara ekle") : tr("Tamam"), ImVec2(buttonWidth, 0.0f))) return;
+    ImGui::BeginDisabled(isAnalyzing());
+    const bool accepted = Kui::DialogFrame::accentButton(isNew ? tr("Katmanlara ekle") : tr("Tamam"), ImVec2(buttonWidth, 0.0f));
+    ImGui::EndDisabled();
+    if (!accepted) return;
 
     endBrushStroke();
     if (isNew) {

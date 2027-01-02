@@ -57,12 +57,16 @@ namespace Kdepth {
         // Proxy görüntüyü (VRAM'de RGB8, satır 0 alt kenar) çalışma çözünürlüğüne kopyalar.
         bool initialize(const unsigned char* d_sourceRgb8, int sourceWidth, int sourceHeight);
 
-        // Tahmin yöntemini değiştirir (ileride yapay zekâ modeli).
+        // Klasik tahmin yöntemini değiştirir.
         void setEstimator(std::unique_ptr<DepthEstimator> newEstimator);
         [[nodiscard]] const char* getEstimatorName() const;
 
         // Otomatik mod: tahmini çalıştırır, hatları çıkarır, sonucu üretir. Alanlar silinir.
         bool analyze();
+        // Aynısı, dışarıda hesaplanan derinlikle (yapay zekâ modeli): getWidth() x getHeight(), satır 0 alt kenar, 1 yakın.
+        bool analyzeWith(std::vector<float> depth);
+        // Çalışma çözünürlüğündeki görüntü: RGB, 0-1, satır 0 alt kenar.
+        bool readWorkingRgb(std::vector<float>& outRgb) const;
 
         // Elle mod: taban sabit derinliğe çekilir, hat ve alanlar silinir.
         void startManual(float baseDepth = 0.0f);
@@ -138,6 +142,7 @@ namespace Kdepth {
 
     private:
         void replaceBase(std::shared_ptr<DepthBase> newBase);
+        void useAutomaticBase(std::shared_ptr<DepthBase> newBase);     // otomatik moda geçer, alan ve fırçayı siler, hatları çıkarır
 
         std::unique_ptr<DepthEstimator> estimator;
         DepthSynthesizer synthesizer;

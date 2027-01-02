@@ -252,6 +252,8 @@ void layer(Kdata::WorkspaceStateData& state) {
             state.editors.isoDepthCtx.editingLayerId = -1;
             state.editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
         }
+        if (Menu::item(tr("Derinliği yapay zekâ ile çıkar"))) SubjectDialog::request(state, Kdata::SubjectAction::SCENE_DEPTH);
+        Menu::tooltip(tr("Neyin yakın, neyin uzak olduğunu bulup fiziksel katman olarak ekler; bulanıklık, sis, ışık ve hareketli fotoğraf onu kullanır."));
         // Sanal ışık fiziksel katmanın derinliğini kullanır (editör yoksa bilgi verir).
         if (Menu::item(tr("Sanal ışık"))) {
             state.editors.lightingCtx.editingLayerId = -1;

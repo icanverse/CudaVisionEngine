@@ -113,7 +113,14 @@ bool ModelSession::load(const std::filesystem::path& file, bool onProcessor, std
             Ort::ThrowOnError(dml->SessionOptionsAppendExecutionProvider_DML(options, adapter));
         }
         impl->session.reset();
-        impl->session = std::make_unique<Ort::Session>(environment(), file.c_str(), options);
+        try {
+            impl->session = std::make_unique<Ort::Session>(environment(), file.c_str(), options);
+        } catch (const Ort::Exception&) {
+            if (!onProcessor) throw;
+            // ONNX Runtime 1.24'ün katman birleştirmesi 16 bitlik Depth Anything'i işlemcide bozuyor; birleştirmesiz açılır.
+            options.SetGraphOptimizationLevel(ORT_ENABLE_BASIC);
+            impl->session = std::make_unique<Ort::Session>(environment(), file.c_str(), options);
+        }
         impl->processor = onProcessor;
         return true;
     } catch (const std::exception& exception) {

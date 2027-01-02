@@ -62,6 +62,18 @@ const ModelInfo& ModelStore::subject() {
     return model;
 }
 
+const ModelInfo& ModelStore::depth() {
+    // Kaynak: huggingface.co/onnx-community/depth-anything-v2-small (4472b73), onnx/model_fp16.onnx, değiştirilmeden.
+    static constexpr ModelInfo model{
+        "depth_anything_v2_small_fp16.onnx",
+        "https://github.com/icanverse/K-v-lc-m-Plugins/releases/download/models-1/depth_anything_v2_small_fp16.onnx",
+        "2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04",
+        49642442ull,
+        "Depth Anything V2 Small",
+        "Apache-2.0"};
+    return model;
+}
+
 fs::path ModelStore::path(const ModelInfo& model) {
     const fs::path base = folder();
     return base.empty() ? base : base / model.file;

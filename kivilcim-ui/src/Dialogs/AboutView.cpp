@@ -53,6 +53,7 @@ constexpr Component COMPONENTS[] = {
     {"ONNX Runtime", "MIT", "onnxruntime.txt"},
     {"DirectML", "Microsoft", "directml.txt"},
     {"BiRefNet_lite", "MIT", "birefnet.txt"},
+    {"Depth Anything V2 Small", "Apache-2.0", "depth_anything.txt"},
     {"NVIDIA CUDA, NVRTC", "NVIDIA CUDA EULA", "nvidia.txt"},
 };
 constexpr int OWN_LICENSE = static_cast<int>(std::size(COMPONENTS));

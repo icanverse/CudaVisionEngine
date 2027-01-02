@@ -76,6 +76,7 @@ def main():
           "BiRefNet_lite (downloaded on request, unmodified)\n"
           "Source: https://huggingface.co/onnx-community/BiRefNet_lite-ONNX (ONNX export of https://github.com/ZhengPeng7/BiRefNet)\n\n"
           "MIT License\n\nCopyright (c) 2024 ZhengPeng\n\n" + MIT)
+    # depth_anything.txt elle eklendi (Apache-2.0 metni depoda başka yerde yok); burada yeniden üretilmez.
     write("nvidia.txt",
           "NVIDIA CUDA Runtime and NVRTC\n\n"
           "This application includes the CUDA runtime library and distributes the NVRTC libraries\n"

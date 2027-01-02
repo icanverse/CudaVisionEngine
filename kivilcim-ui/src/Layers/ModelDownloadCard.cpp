@@ -37,10 +37,11 @@ void ModelDownloadCard::start() {
     progress.cancel = false;
     error.clear();
     phase = Phase::DOWNLOADING;
-    future = std::async(std::launch::async, [this]() -> std::string {
+    const Kinfer::ModelInfo& model = SubjectDialog::modelFor(action);
+    future = std::async(std::launch::async, [this, &model]() -> std::string {
         std::string message;
         try {
-            if (Kinfer::ModelStore::install(Kinfer::ModelStore::subject(), progress, message)) return {};
+            if (Kinfer::ModelStore::install(model, progress, message)) return {};
         } catch (const std::exception& exception) {
             message = exception.what();
         }
@@ -51,13 +52,20 @@ void ModelDownloadCard::start() {
 void ModelDownloadCard::update(Kdata::WorkspaceStateData& state) {
     if (state.editors.modelDownloadRequested) {
         state.editors.modelDownloadRequested = false;
-        if (phase != Phase::DOWNLOADING) start();
+        if (phase != Phase::DOWNLOADING) {
+            action = state.editors.subjectAction;
+            start();
+        }
     }
     if (phase == Phase::DOWNLOADING && future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         error = future.get();
         phase = error.empty() ? Phase::READY : Phase::FAILED;
     }
     state.editors.modelDownloading = phase == Phase::DOWNLOADING;
+    state.editors.modelDownloadAction = action;
+    state.editors.modelDownloadProgress = static_cast<float>(std::min(1.0, static_cast<double>(progress.received.load()) / static_cast<double>(SubjectDialog::modelFor(action).bytes)));
+    // Fiziksel katman penceresi açıksa işi oradaki düğme başlatır.
+    if (phase == Phase::READY && action == Kdata::SubjectAction::SCENE_DEPTH && state.editors.activeEditor == Kdata::ExclusiveEditor::ISO_DEPTH) phase = Phase::HIDDEN;
 }
 
 void ModelDownloadCard::render(Kdata::WorkspaceStateData& state, const ImVec2& areaMin, const ImVec2& areaMax) {
@@ -80,7 +88,7 @@ void ModelDownloadCard::render(Kdata::WorkspaceStateData& state, const ImVec2& a
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     DialogFrame::drawBackdrop(ImGui::GetWindowDrawList(), min, max, ROUNDING);
 
-    const Kinfer::ModelInfo& model = Kinfer::ModelStore::subject();
+    const Kinfer::ModelInfo& model = SubjectDialog::modelFor(action);
     ImGui::TextUnformatted(phase == Phase::DOWNLOADING ? tr("Model indiriliyor…") : phase == Phase::READY ? tr("Model hazır") : tr("Model indirilemedi."));
 
     SircaTheme::pushFont(FontRole::SMALL);
@@ -91,16 +99,18 @@ void ModelDownloadCard::render(Kdata::WorkspaceStateData& state, const ImVec2& a
         ImGui::PopStyleColor();
         ImGui::ProgressBar(static_cast<float>(std::min(1.0, received / total)), ImVec2(-1.0f, 6.0f), "");
     } else if (phase == Phase::READY) {
-        const Kdata::SubjectAction action = state.editors.subjectAction;
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        ImGui::BeginDisabled(state.editors.activeEditor != Kdata::ExclusiveEditor::NONE);       // açık düzenleyici kapanmasın
         ImGui::PushStyleColor(ImGuiCol_Button, palette.accent);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accentHover);
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, palette.accentActive);
         ImGui::PushStyleColor(ImGuiCol_Text, palette.onAccent);
-        if (ImGui::Button(action == Kdata::SubjectAction::SELECT ? tr("Konuyu seç##ModelCard") : tr("Arka planı sil##ModelCard"))) {
+        if (ImGui::Button(action == Kdata::SubjectAction::SCENE_DEPTH ? tr("Derinliği çıkar##ModelCard")
+                          : action == Kdata::SubjectAction::SELECT    ? tr("Konuyu seç##ModelCard") : tr("Arka planı sil##ModelCard"))) {
             SubjectDialog::request(state, action);
         }
         ImGui::PopStyleColor(4);
+        ImGui::EndDisabled();
         if (state.editors.activeEditor == Kdata::ExclusiveEditor::SUBJECT) phase = Phase::HIDDEN;   // buradan ya da menüden başladı
     } else {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);

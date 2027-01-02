@@ -26,6 +26,7 @@ namespace Kui {
         Kplugin::DownloadProgress progress;
         std::future<std::string> future;        // hata metni; boşsa başarılı
         std::string error;
+        Kdata::SubjectAction action = Kdata::SubjectAction::SELECT;      // inen modelin işi
 
         void start();
         void update(Kdata::WorkspaceStateData& state);

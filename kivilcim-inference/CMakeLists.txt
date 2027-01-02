@@ -4,7 +4,7 @@ project(kivilcim-inference LANGUAGES CXX)
 
 # =========================================================================
 # kivilcim-inference  (Kinfer)
-#   Yapay zekâ modellerini (ONNX) yerelde çalıştırır: konu maskesi ve kenar inceltme.
+#   Yapay zekâ modellerini (ONNX) yerelde çalıştırır: konu maskesi, kenar inceltme ve derinlik.
 #   Çalıştırıcı ONNX Runtime + DirectML'dir, böylece ekran kartı markasına bağlı değildir. DLL'ler programla
 #   gelir ve ilk kullanımda yüklenir; modeller gelmez, kullanıcı onaylayınca iner (ModelStore).
 #   Arayüz ve CUDA içermez. Bağımlılık yönü: core <- plugin (indirme, özet) <- inference <- ui

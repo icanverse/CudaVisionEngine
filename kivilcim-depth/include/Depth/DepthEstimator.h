@@ -6,8 +6,8 @@
 namespace Kdepth {
 
     // Tek görüntüden derinlik tahmini arayüzü. Klasik yöntem (HeuristicDepthEstimator)
-    // bugün kullanılır; ileride bir yapay zekâ modeli (Depth Anything, MiDaS...)
-    // aynı arayüzü uygulayıp DepthLayerDocument::setEstimator ile takılır.
+    // kullanılır. Yapay zekâ modeli arka planda çalıştığı için bu arayüzden geçmez:
+    // sonucu DepthLayerDocument::analyzeWith ile verilir.
     class DepthEstimator {
     public:
         virtual ~DepthEstimator() = default;

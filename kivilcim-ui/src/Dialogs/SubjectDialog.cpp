@@ -5,10 +5,12 @@
 #include "Cuda/GpuMemory.h"
 #include "Dialogs/DialogFrame.h"
 #include "Inference/ModelStore.h"
+#include "Inference/SceneDepth.h"
 #include "Mask/SelectionShape.h"
 #include "OperationWrapper.cuh"
 #include "Platform/Locale.h"
 #include "Processing/AdjustmentPipeline.h"
+#include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
 #include "Theme/SircaTheme.h"
 #include "Tools/SelectionTool.h"
@@ -53,6 +55,14 @@ void SubjectDialog::request(Kdata::WorkspaceStateData& state, Kdata::SubjectActi
         notify(state, tr("Arka planı silmek için görselin olduğu katmanı seçin."));
         return;
     }
+    if (action == Kdata::SubjectAction::SCENE_DEPTH) {
+        for (auto layer = state.layers.layers.rbegin(); layer != state.layers.layers.rend(); ++layer) {
+            if (layer->type != Kdata::LayerType::DEPTH) continue;
+            state.editors.isoDepthCtx.editingLayerId = layer->id;
+            state.editors.activeEditor = Kdata::ExclusiveEditor::ISO_DEPTH;
+            return;
+        }
+    }
     state.editors.subjectAction = action;
     state.editors.activeEditor = Kdata::ExclusiveEditor::SUBJECT;
 }
@@ -63,11 +73,64 @@ bool SubjectDialog::canRemoveBackground(const Kdata::LayerData& layers) {
     return layer.isBackground || (layer.type == Kdata::LayerType::PIXEL && !layer.isLocked);
 }
 
+const Kinfer::ModelInfo& SubjectDialog::modelFor(Kdata::SubjectAction action) {
+    return action == Kdata::SubjectAction::SCENE_DEPTH ? Kinfer::ModelStore::depth() : Kinfer::ModelStore::subject();
+}
+
+void SubjectDialog::depthOffer(Kdata::WorkspaceStateData& state) {
+    if (!Kinfer::ModelSession::available() || LayerAdjustments::hasDepthLayer(state.layers)) return;
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));
+    const bool downloading = state.editors.modelDownloading && state.editors.modelDownloadAction == Kdata::SubjectAction::SCENE_DEPTH;
+    ImGui::BeginDisabled(downloading);
+    if (ImGui::Button(downloading ? tr("Model indiriliyor…##DepthOffer") : tr("Derinliği yapay zekâ ile çıkar##DepthOffer"), ImVec2(-1.0f, 0.0f))) {
+        request(state, Kdata::SubjectAction::SCENE_DEPTH);
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", tr("Şimdi derinlik parlaklık ve konumdan tahmin ediliyor. Yapay zekâ neyin yakın olduğunu daha doğru bulur;\nsonuç fiziksel katman olarak eklenir ve düzeltilebilir."));
+}
+
+bool SubjectDialog::beginDepth(const AdjustmentPipeline& pipeline) {
+    if (!pipeline.isReady()) return false;
+    depthDocument = std::make_unique<Kdepth::DepthLayerDocument>();
+    std::vector<float> rgb;
+    if (!depthDocument->initialize(pipeline.getSourcePixels(), pipeline.getProxyWidth(), pipeline.getProxyHeight()) || !depthDocument->readWorkingRgb(rgb)) {
+        depthDocument.reset();
+        return false;
+    }
+    depthJob.start(std::move(rgb), depthDocument->getWidth(), depthDocument->getHeight());
+    return true;
+}
+
+bool SubjectDialog::applyDepth(Kdata::WorkspaceStateData& state, LayerStack& layerStack) {
+    std::vector<float> depth = depthJob.takeDepth();
+    if (!depthDocument || depth.empty()) return false;
+    const float focus = Kinfer::SceneDepth::centerFocus(depth, depthDocument->getWidth(), depthDocument->getHeight());
+    if (!depthDocument->analyzeWith(std::move(depth))) return false;
+    Kdata::LayerData& layers = state.layers;
+    const int activeId = layers.hasActiveLayer() ? layers.layers[layers.activeLayerIndex].id : -1;
+    if (layerStack.addDepthLayer(layers, std::move(depthDocument)) < 0) return false;
+    if (const int index = indexOf(layers, activeId); index >= 0) layers.activeLayerIndex = index;      // kullanıcı ayarında kalır
+    // Odağı elle seçilmemiş bulanıklık ortadaki nesneye odaklanır: varsayılan odak klasik tahmine göredir.
+    for (Kdata::Layer& layer : layers.layers) {
+        for (Kdata::LayerAdjustment& adjustment : layer.adjustments) {
+            if (adjustment.kind != Krender::AdjustmentIds::DEPTH_BLUR) continue;
+            const Krender::AdjustmentDefinition* definition = LayerAdjustments::definition(adjustment);
+            if (definition == nullptr) continue;
+            for (const Krender::ParameterDefinition& parameter : definition->parameters) {
+                if (parameter.key == "odak" && adjustment.value(parameter.key, parameter.neutral) == parameter.neutral) adjustment.setValue(parameter.key, focus);
+            }
+        }
+    }
+    layerStack.markContentChanged();
+    return true;
+}
+
 bool SubjectDialog::begin(Kdata::WorkspaceStateData& state, LayerStack& layerStack, AdjustmentPipeline& pipeline) {
     width = layerStack.getWidth();
     height = layerStack.getHeight();
     std::vector<unsigned char> rgba;
     try {
+        if (state.editors.subjectAction == Kdata::SubjectAction::SCENE_DEPTH) return beginDepth(pipeline);
         if (state.editors.subjectAction == Kdata::SubjectAction::SELECT) {
             LayerStack::PixelBuffer pixels;
             if (!pipeline.sampleAt(state.layers, layerStack, Kdata::SampleScope::ALL, pixels)) return false;
@@ -142,20 +205,32 @@ bool SubjectDialog::applyCutout(Kdata::WorkspaceStateData& state, LayerStack& la
 }
 
 void SubjectDialog::render(Kdata::WorkspaceStateData& state, LayerStack& layerStack, AdjustmentPipeline& pipeline, ImGuiID viewportId) {
-    const bool finished = job.update();
+    if (state.editors.depthWanted) {
+        state.editors.depthWanted = false;
+        if (state.editors.activeEditor == Kdata::ExclusiveEditor::NONE && !LayerAdjustments::hasDepthLayer(state.layers) && DepthJob::available()) {
+            request(state, Kdata::SubjectAction::SCENE_DEPTH);
+        }
+    }
+    const bool subjectFinished = job.update(), depthFinished = depthJob.update();
     if (state.editors.activeEditor != Kdata::ExclusiveEditor::SUBJECT) {
-        if (job.isRunning()) job.cancel();
+        job.cancel();
+        depthJob.cancel();
+        depthDocument.reset();
         opened = false;
         return;
     }
+    const bool deep = state.editors.subjectAction == Kdata::SubjectAction::SCENE_DEPTH;
+    const bool finished = deep ? depthFinished : subjectFinished;
     const auto close = [&] {
         job.cancel();
+        depthJob.cancel();
         state.editors.activeEditor = Kdata::ExclusiveEditor::NONE;
     };
-    const Kinfer::ModelInfo& model = Kinfer::ModelStore::subject();
+    const Kinfer::ModelInfo& model = modelFor(state.editors.subjectAction);
     if (!opened) {
-        if (state.editors.modelDownloading) {       // köşedeki kart zaten sürdürüyor
-            notify(state, tr("Model iniyor; bitince sol alttaki karttan başlatabilirsiniz."), false);
+        if (state.editors.modelDownloading && !Kinfer::ModelStore::installed(model)) {       // köşedeki kart sürdürüyor
+            const bool same = &modelFor(state.editors.modelDownloadAction) == &model;
+            notify(state, same ? tr("Model iniyor; bitince sol alttaki karttan başlatabilirsiniz.") : tr("Başka bir model iniyor; bitince yeniden deneyin."), false);
             close();
             return;
         }
@@ -170,27 +245,30 @@ void SubjectDialog::render(Kdata::WorkspaceStateData& state, LayerStack& layerSt
 
     const bool removing = state.editors.subjectAction == Kdata::SubjectAction::REMOVE_BACKGROUND;
     bool done = false;
-    if (finished && job.succeeded()) {
+    if (finished && (deep ? depthJob.succeeded() : job.succeeded())) {
         try {
-            if (!removing) applySelection(state);
+            if (deep) {
+                if (!applyDepth(state, layerStack)) notify(state, tr("Derinlik çıkarılamadı."));
+            } else if (!removing) applySelection(state);
             else if (!applyCutout(state, layerStack, pipeline)) notify(state, tr("Arka plan silinemedi."));
         } catch (const std::exception& error) {
             std::cerr << "[Konu] Sonuc uygulanamadi: " << error.what() << "\n";
-            notify(state, tr("Arka plan silinemedi."));
+            notify(state, deep ? tr("Derinlik çıkarılamadı.") : tr("Arka plan silinemedi."));
         }
-        if (job.usedProcessor()) notify(state, tr("Ekran kartı belleği yetmediği için işlemcide çalıştı; bu yüzden uzun sürdü."), false);
+        if (deep ? depthJob.usedProcessor() : job.usedProcessor()) notify(state, tr("Ekran kartı belleği yetmediği için işlemcide çalıştı; bu yüzden uzun sürdü."), false);
         done = true;
     }
 
     if (!DialogFrame::begin(POPUP_ID, viewportId, DIALOG_WIDTH)) return;
-    DialogFrame::header(Icon::Layer_Duplicate, removing ? tr("Arka planı sil") : tr("Konuyu seç"),
-                        removing ? tr("Konu yeni katmana alınır, özgün katman gizlenir.") : tr("Görüntünün ana konusu seçilir."));
+    DialogFrame::header(deep ? Icon::Depth_Map : Icon::Layer_Duplicate, deep ? tr("Derinliği çıkar") : removing ? tr("Arka planı sil") : tr("Konuyu seç"),
+                        deep ? tr("Yakın ve uzak yerler bulunur, fiziksel katman eklenir.") : removing ? tr("Konu yeni katmana alınır, özgün katman gizlenir.") : tr("Görüntünün ana konusu seçilir."));
     const ThemePalette& palette = SircaTheme::palette();
-    const bool running = job.isRunning();
+    const bool running = deep ? depthJob.isRunning() : job.isRunning();
     bool cancelled = false;
     if (running) {
         const SubjectJob::Step step = job.step();
-        ImGui::TextUnformatted(step == SubjectJob::Step::LOAD   ? tr("Model yükleniyor…")
+        if (deep) ImGui::TextUnformatted(depthJob.isLoading() ? tr("Model yükleniyor…") : tr("Derinlik çıkarılıyor…"));
+        else ImGui::TextUnformatted(step == SubjectJob::Step::LOAD   ? tr("Model yükleniyor…")
                                : step == SubjectJob::Step::FIND   ? tr("Konu aranıyor…") : tr("Kenarlar inceltiliyor…"));
         // Yükleme ve aramanın ilerlemesi ölçülemez: akan çubuk.
         ImGui::ProgressBar(-static_cast<float>(ImGui::GetTime()), ImVec2(-1.0f, 6.0f), "");
@@ -201,9 +279,10 @@ void SubjectDialog::render(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
     ImGui::TextWrapped("%s", tr("Her şey bu bilgisayarda çalışır; fotoğrafınız hiçbir yere gönderilmez."));
     ImGui::PopStyleColor();
-    if (!running && !done && !job.errorText().empty()) {
+    const std::string& failure = deep ? depthJob.errorText() : job.errorText();
+    if (!running && !done && !failure.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, palette.danger);
-        ImGui::TextWrapped("%s", job.errorText().c_str());
+        ImGui::TextWrapped("%s", failure.c_str());
         ImGui::PopStyleColor();
     }
     const bool installed = Kinfer::ModelStore::installed(model);

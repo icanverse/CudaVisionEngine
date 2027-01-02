@@ -37,6 +37,21 @@ namespace Kui {
             return nullptr;
         }
 
+        // Belgede derinlik katmanı ya da derinlik kullanan ayar var mı. İkisi de yoksa yeni eklenen için derinlik
+        // yapay zekâyla çıkarılabilir; varsa çıkarmak var olan görünümü değiştirir, kullanıcıya bırakılır.
+        static bool hasDepthLayer(const Kdata::LayerData& layers) {
+            return std::any_of(layers.layers.begin(), layers.layers.end(), [](const Kdata::Layer& layer) { return layer.type == Kdata::LayerType::DEPTH; });
+        }
+        static bool usesDepth(const Kdata::LayerData& layers) {
+            for (const Kdata::Layer& layer : layers.layers) {
+                for (const Kdata::LayerAdjustment& adjustment : layer.adjustments) {
+                    const Krender::AdjustmentDefinition* definition = LayerAdjustments::definition(adjustment);
+                    if (definition != nullptr && definition->usesDepth()) return true;
+                }
+            }
+            return false;
+        }
+
         // Seçim, aktif katmanın kendi uzayında (dönüştürülmüş katmanda ayar maskesi katmanla birlikte taşınır).
         static std::vector<Kutil::SelectionShape> selectionForLayer(const Kdata::WorkspaceStateData& state) {
             std::vector<Kutil::SelectionShape> shapes = state.selection.shapes;
@@ -85,6 +100,8 @@ namespace Kui {
             }
 
             if (!canAdjust(layers)) return false;
+            const bool depthBefore = usesDepth(layers) || hasDepthLayer(layers) ||
+                                     (state.pages.valid(state.pages.activeIndex) && state.pages.pages[state.pages.activeIndex].motion.kind != Kdata::PageMotionKind::NONE);
 
             Kdata::LayerAdjustment adjustment;
             adjustment.id = layers.nextAdjustmentId++;
@@ -95,6 +112,7 @@ namespace Kui {
             }
             layer.adjustments.push_back(adjustment);
             select(state, layers.activeLayerIndex, adjustment.id);
+            if (!depthBefore && usesDepth(layers)) state.editors.depthWanted = true;
             return true;
         }
 

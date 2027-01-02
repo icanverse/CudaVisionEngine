@@ -23,6 +23,7 @@ namespace Kinfer {
     class ModelStore {
     public:
         static const ModelInfo& subject();          // konu maskesi: BiRefNet_lite
+        static const ModelInfo& depth();            // derinlik: Depth Anything V2 Small
 
         [[nodiscard]] static std::filesystem::path path(const ModelInfo& model);
         [[nodiscard]] static bool installed(const ModelInfo& model);

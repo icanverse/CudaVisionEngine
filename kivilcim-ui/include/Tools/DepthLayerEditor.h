@@ -6,6 +6,7 @@
 #include "Depth/DepthLayerDocument.h"
 #include "Depth/DepthPaint.h"
 #include "Depth/DepthShapes.h"
+#include "Processing/DepthJob.h"
 #include "Roi/LiveWire.h"
 #include "imgui.h"
 
@@ -22,7 +23,7 @@ namespace Kui {
     // Fiziksel Katman oluşturucu penceresi (Araçlar > Oluştur > Fiziksel derinlik katmanı).
     //
     // Görüntü üstünde derinlik önizlemesi (mavi uzak → kırmızı yakın) ve eş derinlik
-    // hatlarını gösterir. Otomatik modda görüntü analiz edilir ve hatlar çıkarılır;
+    // hatlarını gösterir. Otomatik modda görüntü analiz edilir (yapay zekâ modeli kuruluysa onunla) ve hatlar çıkarılır;
     // kullanıcı fırçayla yaklaştırır / uzaklaştırır, kenara yapışan bir çizgiyle
     // alan çevirir ya da hatları tek tek düzenler. Elle modda boş haritadan başlanır. "Katmanlara ekle" ile sonuç
     // "Fiziksel Katman" adıyla katman listesine girer; tuvalde çizilmez.
@@ -136,6 +137,12 @@ namespace Kui {
         bool analysisSetsInitialState = false;       // yeni belge: analizden sonra "Vazgeç" noktası alınır
         void requestAnalysis();
         void runPendingAnalysis();
+        void finishAnalysis(bool analyzed);
+        [[nodiscard]] bool isAnalyzing() const { return pendingAnalysisFrames > 0 || depthJob.isRunning(); }
+        void renderModelRow(Kdata::WorkspaceStateData& state);
+        DepthJob depthJob;                           // model kuruluysa "Otomatik" onunla çıkarılır, olmazsa klasik yöntemle
+        bool analyzedWithModel = false;              // bu pencerede son analiz modelle yapıldı
+        bool modelFailed = false;
 
         // Görünüm
         float overlayOpacity = 0.55f;

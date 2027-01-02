@@ -4,6 +4,7 @@
 #include "Data/WorkspaceStateData.h"
 #include "Platform/Locale.h"
 #include "Processing/AdjustmentPipeline.h"
+#include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "Theme/SircaWidgets.h"
@@ -152,6 +153,8 @@ void PageMotionPlayer::menuItems(Kdata::WorkspaceStateData& state, int pageIndex
     ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
     for (const KindInfo& info : KINDS) {
         if (Menu::item(tr(info.name), nullptr, motion.kind == info.kind) && motion.kind != info.kind) {
+            // Açık sayfanın ilk hareketi: model kuruluysa derinlik yapay zekâyla çıkarılır.
+            if (motion.kind == Kdata::PageMotionKind::NONE && pageIndex == pages.activeIndex && !LayerAdjustments::usesDepth(state.layers)) state.editors.depthWanted = true;
             motion.kind = info.kind;
             changed = true;
         }

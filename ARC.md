@@ -33,7 +33,7 @@ Modüllerin ayrıntılı kullanım belgeleri için [README](README.md) ve
 | 2½ | `kivilcim-lighting` | Eklenti: Sanal ışıklandırma — derinlikten normal, dağınık + parlama, derinlikten düşen gölgeler (`Klight`). UI içermez. |
 | 2 | `kivilcim-graphics` | Sahne, ray tracer/renderer, shader, parçacık sistemi, CUDA–OpenGL texture köprüsü. |
 | 2½ | `kivilcim-nodegraph` | Düğüm grafiği (`Knode`): shader düğümlerini bağlayarak materyal üretir; grafik CUDA'ya çevrilip çalışırken NVRTC ile derlenir. Bağlamlar: önizleme, görsel katmanı, 3D yüzey. UI içermez. |
-| 2½ | `kivilcim-inference` | Yapay zekâ modellerini yerelde çalıştırır (`Kinfer`): ONNX Runtime + DirectML, model indirme ve denetimi, konu maskesi, kenar inceltme. Modeller iş sırasında yüklenir, sonra bırakılır. UI ve CUDA içermez. |
+| 2½ | `kivilcim-inference` | Yapay zekâ modellerini yerelde çalıştırır (`Kinfer`): ONNX Runtime + DirectML, model indirme ve denetimi, konu maskesi, kenar inceltme, derinlik. Modeller iş sırasında yüklenir, sonra bırakılır. UI ve CUDA içermez. |
 | 2 | `kivilcim-script` | Kıvılcım betik dili (`Kscript`): sözcük ayırıcı, ayrıştırıcı, denetleyici, öneri, yorumlayıcı. Saf C++; görüntü işlemleri soyut `ImageBackend` üzerinden. |
 | 2½ | `kivilcim-headless` | Başsız motor (`Kheadless`): betikleri arayüzsüz çalıştırır; CUDA arka ucu (`EngineFactory`) + `KivilcimHeadless` komut satırı. |
 | 3 | `kivilcim-ui` | ImGui tabanlı **Sırça** arayüzü ve ana uygulama (`CudaVisionEngine`). Opsiyoneldir. |
