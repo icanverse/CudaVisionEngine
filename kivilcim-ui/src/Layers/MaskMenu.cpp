@@ -2,6 +2,7 @@
 #include "Platform/Locale.h"
 
 #include "Layers/GradientEditor.h"
+#include "Layers/MenuCommands.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/MaskOperations.h"
@@ -30,7 +31,7 @@ void MaskMenu::items(Kdata::WorkspaceStateData& state) {
     const bool editable = !layers.layers[layers.activeLayerIndex].isLocked;
     const bool selected = state.selection.hasSelection();
     const auto request = [&](const char* label, Kdata::MaskRequest value, bool enabled) {
-        if (!ImGui::MenuItem(label, nullptr, false, enabled)) return;
+        if (!Menu::item(label, nullptr, false, enabled)) return;
         if (!mask->exists()) MaskOperations::beginEditing(state);   // eklenen maske hemen boyanabilir
         layers.maskRequest = value;
     };
@@ -45,11 +46,11 @@ void MaskMenu::items(Kdata::WorkspaceStateData& state) {
         request(selected ? tr("Maske ekle (seçileni gizle)") : tr("Maske ekle (hepsini gizle)"), Kdata::MaskRequest::ADD_HIDDEN, editable);
         return;
     }
-    if (ImGui::MenuItem(tr("Maskeyi fırçayla düzenle"), nullptr, MaskOperations::editing(layers), editable)) {
+    if (Menu::item(tr("Maskeyi fırçayla düzenle"), nullptr, MaskOperations::editing(layers), editable)) {
         if (layers.maskEditing) layers.maskEditing = false;
         else MaskOperations::beginEditing(state);
     }
-    if (ImGui::MenuItem(tr("Maske açık"), nullptr, mask->enabled)) mask->enabled = !mask->enabled;
+    if (Menu::item(tr("Maske açık"), nullptr, mask->enabled)) mask->enabled = !mask->enabled;
     request(tr("Maskeyi ters çevir"), Kdata::MaskRequest::INVERT, editable);
     request(tr("Maskeyi seçimden kur"), Kdata::MaskRequest::FROM_SELECTION, editable && selected);
     if (canApply(layers, onAdjustment)) request(tr("Maskeyi piksellere uygula"), Kdata::MaskRequest::APPLY, true);

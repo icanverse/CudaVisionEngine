@@ -41,6 +41,7 @@
 #include "Dialogs/SaveAsDialog.h"
 #include "Dialogs/ExportDialog.h"
 #include "Dialogs/FocusStackDialog.h"
+#include "Dialogs/SubjectDialog.h"
 #include "Dialogs/PrintDialog.h"
 #include "Dialogs/ImportDialog.h"
 #include "Dialogs/RecoveryDialog.h"
@@ -201,6 +202,7 @@ private:
     Kui::ExportDialog exportDialog;
     Kui::ImportDialog importDialog;
     Kui::FocusStackDialog focusStackDialog;
+    Kui::SubjectDialog subjectDialog;
     Kui::PrintDialog printDialog;
     Kui::PresentationSettingsDialog presentationSettingsDialog;
     Kui::PresentationShow presentationShow;   // tam ekran gösterim ve sunum sesleri

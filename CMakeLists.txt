@@ -167,6 +167,30 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libwebp)
 
+# 5. ONNX Runtime + DirectML (yapay zekâ modellerini yerelde çalıştırır). Microsoft; MIT ve DirectML dağıtım lisansı.
+# NuGet paketleri zip'tir, derlenmez. DirectML paketi bütün platformları içerdiği için 200 MB'tır; programa tek DLL girer.
+if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
+    option(KIVILCIM_YAPAY_ZEKA "Yapay zekâ çalıştırıcısını (ONNX Runtime + DirectML) ekle" ON)
+else()
+    set(KIVILCIM_YAPAY_ZEKA OFF)
+endif()
+if(KIVILCIM_YAPAY_ZEKA)
+    # Sürümü değiştirirken sürüm ve SHA256'yı birlikte güncelleyin.
+    FetchContent_Declare(
+            onnxruntime
+            URL "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg"
+            URL_HASH SHA256=57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681
+            DOWNLOAD_NAME onnxruntime.zip
+    )
+    FetchContent_Declare(
+            directml
+            URL "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg"
+            URL_HASH SHA256=4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
+            DOWNLOAD_NAME directml.zip
+    )
+    FetchContent_MakeAvailable(onnxruntime directml)   # CMakeLists'leri yok: yalnızca açılır
+endif()
+
 # =========================================================================
 # ÇALIŞMA ZAMANI VARLIKLARI
 # resources/ altındaki çalışma zamanı dosyalarını exe'nin yanına (resources/) kopyalar;
@@ -208,6 +232,7 @@ add_subdirectory(kivilcim-io)
 add_subdirectory(kivilcim-script)
 add_subdirectory(kivilcim-plugin)
 add_subdirectory(kivilcim-render)
+add_subdirectory(kivilcim-inference)
 add_subdirectory(kivilcim-assistant)
 add_subdirectory(kivilcim-headless)
 if(KIVILCIM_ARAYUZ)

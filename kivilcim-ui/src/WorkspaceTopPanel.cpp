@@ -168,6 +168,31 @@ void WorkspaceTopPanel::drawBottomFade(ImDrawList* drawList, float left, float r
     drawList->AddRectFilledMultiColor(ImVec2(left, split), ImVec2(right, top + FADE_HEIGHT), middle, middle, clear, clear);
 }
 
+// Menülerin yanındaki arama kutusu görünümlü düğme; komut aramasını açar (Ctrl+K).
+bool WorkspaceTopPanel::searchButton(Kdata::WorkspaceStateData& state, float y) {
+    const Kui::ThemePalette& palette = Kui::SircaTheme::palette();
+    constexpr float ICON = 14.0f;
+    const char* label = tr("Ara");
+    const char* shortcut = "Ctrl+K";
+    Kui::SircaTheme::pushFont(Kui::FontRole::SMALL);
+    const float labelWidth = ImGui::CalcTextSize(label).x, shortcutWidth = ImGui::CalcTextSize(shortcut).x;
+    ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 8.0f, y + 2.0f));
+    if (ImGui::InvisibleButton("##CommandSearchButton", ImVec2(labelWidth + shortcutWidth + ICON + 40.0f, MENU_HEIGHT - 4.0f))) state.editors.commandSearchRequested = true;
+    ImGui::SetItemTooltip("%s", tr("Programdaki her şeyi adıyla bulur (Ctrl+K)."));
+    const bool hovered = ImGui::IsItemHovered();
+    const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    if (hovered) drawList->AddRectFilled(min, max, Kui::SircaTheme::u32(palette.topBarHover), 8.0f);
+    drawList->AddRect(min, max, Kui::SircaTheme::u32(palette.border), 8.0f);
+    const float iconY = (min.y + max.y - ICON) * 0.5f, textY = (min.y + max.y - ImGui::GetTextLineHeight()) * 0.5f;
+    ToolboxUI::drawIcon(drawList, Icon::Search, ImVec2(min.x + 10.0f, iconY), ImVec2(min.x + 10.0f + ICON, iconY + ICON), Kui::SircaTheme::u32(palette.textMuted));
+    drawList->AddText(ImVec2(min.x + 18.0f + ICON, textY), Kui::SircaTheme::u32(palette.textMuted), label);
+    drawList->AddText(ImVec2(max.x - 10.0f - shortcutWidth, textY), Kui::SircaTheme::u32(palette.textFaint), shortcut);
+    Kui::SircaTheme::popFont();
+    const ImVec2 origin = ImGui::GetWindowPos();
+    return commandSearch.render(state, ImVec2(origin.x + ImGui::GetWindowWidth() * 0.5f, origin.y + WORKSPACE_PANEL_HEIGHT + 24.0f));
+}
+
 bool WorkspaceTopPanel::render(
     Kdata::WorkspaceStateData* state,
     GLFWwindow* window,
@@ -261,8 +286,9 @@ bool WorkspaceTopPanel::render(
     menu(tr("Filtreler"), "WorkspaceFiltersMenu", [&] { Kui::WorkspaceMenus::filters(*state); });
     menu(tr("Araçlar"), "WorkspaceToolsMenu", [&] { Kui::WorkspaceMenus::tools(*state); });
 
-    ImGui::SameLine(0.0f, 8.0f);
     Kui::SircaTheme::popFont();
+    closeWorkspace |= searchButton(*state, menuY);
+    ImGui::SameLine(0.0f, 8.0f);
 
     // ------------------------------------------------ belge sekmeleri (yalnızca dosya adı)
     {

@@ -14,6 +14,7 @@
 #include "Layers/GradientEditor.h"
 #include "Layers/LiquifyPanel.h"
 #include "Layers/MaskMenu.h"
+#include "Layers/QuickActions.h"
 #include "Persistence/FileDialogs.h"
 #include "Io/MaterialFile.h"
 #include "Theme/SircaTheme.h"
@@ -374,10 +375,8 @@ void QuickInspectorToolbox::renderCanvasTool(Kdata::WorkspaceStateData* state) {
     const UIRegistry::ToolUI_Info* info = UIRegistry::ToolRegistry::findCanvasTool(registryTool);
 
     if (info == nullptr) {
-        ImGui::Dummy(ImVec2(0.0f, 16.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-        ImGui::TextWrapped(tr("Soldaki panelden bir araç veya sağdaki panelden bir ayar seçin."));
-        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f));
+        Kui::QuickActions::render(*state);
         return;
     }
 

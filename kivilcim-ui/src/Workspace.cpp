@@ -215,6 +215,8 @@ void Workspace::render(Kdata::WorkspaceStateData* state, float displayWidth, flo
         }
         const ImVec2& areaMin = additionalToolboxes.freeAreaMin();
         const ImVec2& areaMax = additionalToolboxes.freeAreaMax();
+        modelDownloadCard.render(*state, ImVec2(contentPos.x + areaMin.x, contentPos.y + areaMin.y),
+                                 ImVec2(contentPos.x + areaMax.x, contentPos.y + areaMax.y));
         assistantPanel.render(*state, ImVec2(contentPos.x + areaMin.x, contentPos.y + areaMin.y),
                               ImVec2(contentPos.x + areaMax.x, contentPos.y + areaMax.y));
 

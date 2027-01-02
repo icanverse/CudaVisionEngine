@@ -1,4 +1,5 @@
 #include "Presentation/PageMotionPlayer.h"
+#include "Layers/MenuCommands.h"
 
 #include "Data/WorkspaceStateData.h"
 #include "Platform/Locale.h"
@@ -150,26 +151,28 @@ void PageMotionPlayer::menuItems(Kdata::WorkspaceStateData& state, int pageIndex
     bool changed = false;
     ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
     for (const KindInfo& info : KINDS) {
-        if (ImGui::MenuItem(tr(info.name), nullptr, motion.kind == info.kind) && motion.kind != info.kind) {
+        if (Menu::item(tr(info.name), nullptr, motion.kind == info.kind) && motion.kind != info.kind) {
             motion.kind = info.kind;
             changed = true;
         }
     }
     ImGui::PopItemFlag();
     if (motion.kind == Kdata::PageMotionKind::NONE) {
-        ImGui::Separator();
-        ImGui::TextDisabled("%s", tr("Fotoğraf, derinliğine göre kamera\noynuyormuş gibi canlanır."));
+        Menu::separator();
+        if (Menu::drawing()) ImGui::TextDisabled("%s", tr("Fotoğraf, derinliğine göre kamera\noynuyormuş gibi canlanır."));
     } else {
-        ImGui::Separator();
-        ImGui::Dummy(ImVec2(290.0f, 0.0f));     // kaydırıcılara yer açar
-        float strength = motion.strength * 100.0f;
-        if (SircaWidgets::propertySlider(tr("Güç"), "##MotionStrength", &strength, 5.0f, 100.0f, "%.0f%%")) {
-            motion.strength = strength / 100.0f;
-            changed = true;
+        if (Menu::drawing()) {
+            Menu::separator();
+            ImGui::Dummy(ImVec2(290.0f, 0.0f));     // kaydırıcılara yer açar
+            float strength = motion.strength * 100.0f;
+            if (SircaWidgets::propertySlider(tr("Güç"), "##MotionStrength", &strength, 5.0f, 100.0f, "%.0f%%")) {
+                motion.strength = strength / 100.0f;
+                changed = true;
+            }
+            changed = SircaWidgets::propertySlider(tr("Süre"), "##MotionDuration", &motion.duration, 2.0f, 60.0f, tr("%.0f sn")) || changed;
         }
-        changed = SircaWidgets::propertySlider(tr("Süre"), "##MotionDuration", &motion.duration, 2.0f, 60.0f, tr("%.0f sn")) || changed;
-        ImGui::Separator();
-        if (ImGui::MenuItem(tr("Bu sayfadan oynat"))) {
+        Menu::separator();
+        if (Menu::item(tr("Bu sayfadan oynat"))) {
             pages.showRequested = true;
             pages.showFromCurrent = false;
             pages.showFromIndex = pageIndex;

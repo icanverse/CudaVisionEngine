@@ -1,4 +1,5 @@
 #include "Plugins/PluginUi.h"
+#include "Layers/MenuCommands.h"
 
 #include "Platform/Locale.h"
 #include "Plugin/PluginRegistry.h"
@@ -344,9 +345,9 @@ void menuItems(Kplugin::MenuSlot slot, bool documentOpen) {
     for (const Kplugin::UiItem& item : visible(Kplugin::UiPoint::MENU)) {
         if (item.menu != slot) continue;
         const std::string label = item.displayName() + "##" + item.id;
-        if (ImGui::MenuItem(label.c_str(), nullptr, false, documentOpen)) call(item, item.procedure);
+        if (Menu::item(label.c_str(), nullptr, false, documentOpen)) call(item, item.procedure);
         if (const auto plugin = Kplugin::PluginRegistry::find(item.pluginId)) {
-            ImGui::SetItemTooltip(Kcore::tr("Eklenti: %s"), plugin->manifest.displayName().c_str());
+            Menu::tooltip(Kcore::tr("Eklenti: %s"), plugin->manifest.displayName().c_str());
         }
     }
 }

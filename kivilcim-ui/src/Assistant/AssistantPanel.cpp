@@ -1,5 +1,6 @@
 #include "Assistant/AssistantPanel.h"
 
+#include "Dialogs/SubjectDialog.h"
 #include "Assistant/AssistantTexts.h"
 #include "Layers/BirdOutline.h"
 #include "Platform/Locale.h"
@@ -213,6 +214,8 @@ void AssistantPanel::apply(Kdata::WorkspaceStateData& state) {
         state.editors.activeEditor = Kdata::ExclusiveEditor::LIGHTING;
     } else if (plan.tool == "yazdir") {
         state.editors.activeEditor = Kdata::ExclusiveEditor::PRINT;
+    } else if (plan.tool == "arka_plan_sil" || plan.tool == "konu_sec") {
+        SubjectDialog::request(state, plan.tool == "konu_sec" ? Kdata::SubjectAction::SELECT : Kdata::SubjectAction::REMOVE_BACKGROUND);
     } else if (!plan.tool.empty()) {
         LayerAdjustments::deselect(state);   // aracın değerleri Özellikler'de görünsün
         state.tools.activeCanvasTool = plan.tool == "kirp" ? Kdata::CanvasTool::CROP
@@ -308,6 +311,20 @@ void AssistantPanel::update(Kdata::WorkspaceStateData& state) {
         document = key;
         forget();
         question.clear();   // başka belge için yazılmış istek uygulanmaz
+    }
+    if (!state.assistant.featureRequest.empty()) {
+        if (!answer.valid()) {      // süren çözümleme varken düşer
+            Kassist::Wish wish;
+            wish.feature = state.assistant.featureRequest;
+            wish.direction = 1;
+            wish.question = Question::NONE;
+            think(state, {std::move(wish)});
+        }
+        state.assistant.featureRequest.clear();
+    }
+    if (!state.assistant.askRequest.empty()) {
+        submit(state, state.assistant.askRequest);
+        state.assistant.askRequest.clear();
     }
     if (awaitingStep && state.history.revision != stepBefore) {
         awaitingStep = false;

@@ -423,6 +423,25 @@ OZELLIK sivilastir "Sıvılaştır" "Liquify"
   ORNEK "make my lips bigger" "reshape the body" "pull in the belly" "fluffier hair"
 SON
 
+OZELLIK arka_plan_sil "Arka planı sil" "Remove the background"
+  EYLEM arac arka_plan_sil
+  TERIM "arka plan* sil*" "arka plan* kaldır*" "arka plan* temizle*" "arka fon* sil*" "arka fon* kaldır*" "remov* the background" "remov* background" "background remov*" "transparent background"
+  ORNEK "arka planı sil" "arka planı kaldır" "arka fonu kaldır" "arkasını sil"
+  ORNEK "arka planı temizle" "arkayı şeffaf yap" "arka plan saydam olsun" "dekupe et"
+  ORNEK "sadece kişi kalsın arkası silinsin" "ürünü arka plandan ayır" "kişiyi arka plandan kes"
+  ORNEK "remove the background" "delete the background" "make the background transparent" "cut out the person"
+  ORNEK "erase the background" "get rid of the background" "isolate the product" "background removal"
+SON
+
+OZELLIK konu_sec "Konuyu seç" "Select the subject"
+  EYLEM arac konu_sec
+  TERIM "konu* seç*" "kişi* seç*" "insan* seç*" "select* the subject" "select* subject" "select* the person"
+  ORNEK "konuyu seç" "kişiyi seç" "fotoğraftaki insanı seç" "ana nesneyi seç"
+  ORNEK "kadını seç" "adamı seç" "köpeği seç" "ürünü seç"
+  ORNEK "select the subject" "select the person" "select the main object" "select the dog"
+  ORNEK "make a selection of the person" "kişinin etrafını seç" "arabayı seç" "select the product"
+SON
+
 OZELLIK yazdir "Yazdır" "Print"
   EYLEM arac yazdir
   TERIM "yazdır*" "yazıcı*" "print" "printer"
@@ -472,7 +491,7 @@ KAPSAM_DISI
   ORNEK "bugün hava nasıl" "merhaba nasılsın" "bana bir hikaye anlat" "remove the person behind"
   ORNEK "replace the background" "add a dog" "what is the weather" "tell me a joke"
   ORNEK "hello how are you" "adamı sil" "insanları kaldır" "yanıma birini ekle"
-  ORNEK "kedi ekle" "arka planı kaldır" "arka planı orman yap" "gökyüzünü değiştir"
+  ORNEK "kedi ekle" "arka plana araba koy" "arka planı orman yap" "arka planı deniz yap" "arka planı plaj yap" "turn the background into a beach" "gökyüzünü değiştir"
   ORNEK "gözlerimi aç" "gülümset" "saçımı sarı yap"
   ORNEK "saat kaç" "dolar kaç" "naber" "selam"
   ORNEK "teşekkürler" "kimsin sen" "şarkı söyle" "bir şiir yaz"

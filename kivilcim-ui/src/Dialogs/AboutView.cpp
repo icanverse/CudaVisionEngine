@@ -50,6 +50,9 @@ constexpr Component COMPONENTS[] = {
     {"Lensfun", "CC BY-SA 3.0", "lensfun.txt"},
     {"Inter, JetBrains Mono", "SIL OFL 1.1", "fontlar.txt"},
     {"multilingual-e5-small", "MIT", "e5.txt"},
+    {"ONNX Runtime", "MIT", "onnxruntime.txt"},
+    {"DirectML", "Microsoft", "directml.txt"},
+    {"BiRefNet_lite", "MIT", "birefnet.txt"},
     {"NVIDIA CUDA, NVRTC", "NVIDIA CUDA EULA", "nvidia.txt"},
 };
 constexpr int OWN_LICENSE = static_cast<int>(std::size(COMPONENTS));

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Layers/CommandSearch.h"
 #include "PreferencesPanel.h"
 #include "Data/WorkspaceStateData.h"
 #include "imgui.h"
@@ -27,6 +28,8 @@ public:
 private:
     bool isDragging = false;
     int tabMenuProject = -1;     // sağ tık menüsünün sekmesi
+    Kui::CommandSearch commandSearch;
+    bool searchButton(Kdata::WorkspaceStateData& state, float y);   // true: çalışma alanını kapat
     bool openTabMenu = false;
     int dragOffsetX = 0;
     int dragOffsetY = 0;

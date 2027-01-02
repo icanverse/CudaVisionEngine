@@ -1031,6 +1031,7 @@ void MainUI::processWorkspaceInput() {
         appState.editors.activeEditor == Kdata::ExclusiveEditor::IMPORT_DIALOG ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::FOCUS_STACK ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::PRINT ||
+        appState.editors.activeEditor == Kdata::ExclusiveEditor::SUBJECT ||
         appState.editors.activeEditor == Kdata::ExclusiveEditor::EXPORT_SETTINGS) {
         return;   // editorun / pencerenin kendi kisayollari var
     }
@@ -1041,6 +1042,10 @@ void MainUI::processWorkspaceInput() {
     }
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_E)) {
         appState.editors.activeEditor = Kdata::ExclusiveEditor::EXPORT_SETTINGS;
+        return;
+    }
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) {
+        appState.editors.commandSearchRequested = true;
         return;
     }
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_P)) {
@@ -1340,6 +1345,7 @@ void MainUI::renderPanels() {
             bool fullResolution = false;
             return renderPageComposite(index, rgba, width, height, crop, fullResolution);
         });
+        subjectDialog.render(appState, layerStack, adjustmentPipeline, workspaceUI.getViewportId());
         if (const std::string merged = focusStackDialog.render(appState, workspaceUI.getViewportId()); !merged.empty()) {
             pendingProjectImages.push_back(merged);     // sonuç yeni belge olarak açılır
         }

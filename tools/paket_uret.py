@@ -24,7 +24,7 @@ STAGE = OUTPUT / "icerik"
 KIT = Path("C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64")
 PROGRAM = BUILD / "kivilcim-ui"
 # nvrtc64_*.alt.dll programın bağlandığı dosya değil, yalnızca yer kaplar.
-LIBRARIES = ["nvrtc64_*_0.dll", "nvrtc-builtins64_*.dll"]
+LIBRARIES = ["nvrtc64_*_0.dll", "nvrtc-builtins64_*.dll", "onnxruntime.dll", "DirectML.dll"]
 SCALES = (100, 125, 150, 200, 400)
 TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 

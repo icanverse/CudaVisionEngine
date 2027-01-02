@@ -3,6 +3,7 @@
 #include "Theme/SircaWidgets.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+#include "Dialogs/SubjectDialog.h"
 
 using Kcore::tr;
 
@@ -41,6 +42,13 @@ void QuickSelectionToolbox::render(Kdata::WorkspaceStateData* state, const ImVec
         ImGui::SetItemTooltip(tr("Renk farkına izin. Tıkladıktan sonra değiştirince seçim yenilenir."));
         ToolboxUI::barSeparator(iconSide);
     }
+
+    // Elle çizmeden: ana konuyu program bulur.
+    ToolboxUI::pushInlineFieldStyle(iconSide);
+    if (ImGui::Button(tr("Konuyu seç##Selection"))) Kui::SubjectDialog::request(*state, Kdata::SubjectAction::SELECT);
+    ToolboxUI::popInlineFieldStyle();
+    ImGui::SetItemTooltip(tr("Görüntünün ana konusunu (kişi, ürün, hayvan…) yapay zekâ ile seçer."));
+    ToolboxUI::barSeparator(iconSide);
 
     ToolboxUI::barLabel(tr("Yumuşatma"), iconSide);
     ToolboxUI::barNext();

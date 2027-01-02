@@ -79,6 +79,7 @@ target_link_libraries(CudaVisionEngine PRIVATE
         kivilcim-graphics
         kivilcim-vision
         kivilcim-render
+        kivilcim-inference
         glfw
         OpenGL::GL
 )
@@ -91,6 +92,8 @@ endif ()
 
 # NVRTC DLL'leri (Materyal grafiği) programın yanına
 knode_copy_runtime(CudaVisionEngine)
+# ONNX Runtime ve DirectML (arka plan silme)
+kinfer_copy_runtime(CudaVisionEngine)
 
 # Fontlar, ikon atlası, imleç, logo, sahneler -> exe/resources
 kivilcim_copy_resources(CudaVisionEngine)

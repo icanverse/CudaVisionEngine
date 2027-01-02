@@ -22,8 +22,12 @@ namespace Kdata {
         IMPORT_DIALOG,          // İçe Aktarma Modalı
         FOCUS_STACK,            // Odak birleştirme penceresi
         PRINT,                  // Dosya › Yazdır
+        SUBJECT,                // Konuyu seç / Arka planı sil (EditorData::subjectAction)
         PREFERENCES             // Motor/Proje Ayarları
     };
+
+    // Yapay zekâ ile konu bulma: ne yapılacağı.
+    enum class SubjectAction { SELECT, REMOVE_BACKGROUND };
 
     // ==========================================
     // EDİTÖR BAĞLAMLARI (Gelecekte şişecek kısımlar)
@@ -132,6 +136,10 @@ namespace Kdata {
 
     struct EditorData {
         ExclusiveEditor activeEditor = ExclusiveEditor::NONE;
+        SubjectAction subjectAction = SubjectAction::SELECT;
+        bool modelDownloadRequested = false;    // onay verildi: köşe kartı (ModelDownloadCard) indirsin
+        bool modelDownloading = false;
+        bool commandSearchRequested = false;    // Ctrl+K kutusunu aç
         ToolbarVisibility toolbars;
         ScriptPanelData script;
 

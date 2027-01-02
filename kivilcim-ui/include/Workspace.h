@@ -5,6 +5,7 @@
 #include "imgui.h"
 
 #include "Assistant/AssistantPanel.h"
+#include "Layers/ModelDownloadCard.h"
 
 #include "Layers/QuickBaseToolbox.h"
 #include "Layers/QuickContextToolbox.h"
@@ -43,5 +44,6 @@ private:
     QuickLeftToolbox quickToolbar;
     QuickBaseToolbox baseToolbox;               // sol üst: Baz Bar
     QuickContextToolbox contextToolbox;         // Baz Bar'ın sağı: aktif araca göre bar
+    Kui::ModelDownloadCard modelDownloadCard;   // tuvalin sol altı: model indirme
     Kui::AssistantPanel assistantPanel;         // tuvalin sağ altı: kuş yardımcı
 };

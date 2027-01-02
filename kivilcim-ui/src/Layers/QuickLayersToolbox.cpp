@@ -5,6 +5,7 @@
 #include "Layers/WorkspaceLayout.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Data/ToolRegistry.h"
+#include "Dialogs/SubjectDialog.h"
 #include "Kernels/BlendModes.cuh"
 #include "Processing/LayerAdjustments.h"
 #include "Processing/LayerStack.h"
@@ -387,6 +388,9 @@ void QuickLayersToolbox::renderLayerRow(Kdata::WorkspaceStateData* state, int la
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_DUPLICATE;
         }
         ImGui::Separator();
+        if ((layer.isBackground || layer.type == Kdata::LayerType::PIXEL) && ImGui::MenuItem(tr("Arka planı sil"), nullptr, false, Kui::SubjectDialog::canRemoveBackground(state->layers))) {
+            Kui::SubjectDialog::request(*state, Kdata::SubjectAction::REMOVE_BACKGROUND);
+        }
         if (ImGui::MenuItem(tr("Grupla"), "Ctrl+G", false, layer.isBackground || !layer.isLocked)) {
             state->tools.lastFiredAction = Kdata::InstantAction::LAYER_GROUP;
         }

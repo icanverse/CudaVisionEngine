@@ -70,6 +70,12 @@ def main():
           "Liang Wang, Nan Yang, Xiaolong Huang, Linjun Yang, Rangan Majumder, Furu Wei\n"
           "Source: https://huggingface.co/intfloat/multilingual-e5-small\n"
           "The model card declares the MIT license.\n\n" + MIT)
+    write("onnxruntime.txt", "ONNX Runtime 1.24.4\n", read(DEPS / "onnxruntime-src/LICENSE"), read(DEPS / "onnxruntime-src/ThirdPartyNotices.txt"))
+    write("directml.txt", "DirectML 1.15.4 (DirectML.dll, unmodified)\n", read(DEPS / "directml-src/LICENSE.txt"))
+    write("birefnet.txt",
+          "BiRefNet_lite (downloaded on request, unmodified)\n"
+          "Source: https://huggingface.co/onnx-community/BiRefNet_lite-ONNX (ONNX export of https://github.com/ZhengPeng7/BiRefNet)\n\n"
+          "MIT License\n\nCopyright (c) 2024 ZhengPeng\n\n" + MIT)
     write("nvidia.txt",
           "NVIDIA CUDA Runtime and NVRTC\n\n"
           "This application includes the CUDA runtime library and distributes the NVRTC libraries\n"
