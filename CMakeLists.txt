@@ -207,6 +207,7 @@ function(kivilcim_copy_resources target)
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/scenes" "${dst}/scenes"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/eklentiler" "${dst}/eklentiler"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/materyaller" "${dst}/materyaller"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/gecis_grafikleri" "${dst}/gecis_grafikleri"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/lensfun" "${dst}/lensfun"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/dil" "${dst}/dil"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${src}/kus" "${dst}/kus"

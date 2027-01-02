@@ -32,8 +32,15 @@ namespace Kui {
     // katmana canlı yazılır ("Canlı" kapalıysa düğmeyle). Değerin yanındaki "+" düğmesi, onu
     // katmanın Özellikler panelinde ayarlanabilir yapar. Geri alma: grafik metninin anlık
     // görüntüleri (Ctrl+Z / Ctrl+Y).
+    //
+    // Geçiş kipi (grafiğin bağlamı TRANSITION): aynı tuvalde sayfa geçişi üretilir. Önizleme iki sayfa
+    // arasında oynar, altta hazır geçişler durur. "Geçiş olarak kaydet" grafiği kullanıcı eklentisi olarak
+    // kurar: geçiş listesinde görünür, eklenti gibi paylaşılabilir.
     class NodeGraphEditor {
     public:
+        // Editörde yapılan geçişlerin eklenti kimliği bununla başlar (paketinde düzenlenebilir grafik vardır).
+        static constexpr const char* USER_TRANSITION_PREFIX = "kullanici.gecis_";
+
         NodeGraphEditor();
         ~NodeGraphEditor();
         NodeGraphEditor(const NodeGraphEditor&) = delete;
@@ -46,7 +53,7 @@ namespace Kui {
 
     private:
         struct Gpu;
-        enum class PendingAction { NONE, NEW, OPEN, CLOSE, LAYER };
+        enum class PendingAction { NONE, NEW, OPEN, CLOSE, LAYER, MATERIAL, TRANSITION };
 
         std::unique_ptr<Gpu> gpu;
         ax::NodeEditor::EditorContext* editor = nullptr;
@@ -83,6 +90,31 @@ namespace Kui {
         void stepHistory(bool forward);
         [[nodiscard]] bool hasUnsavedChanges(const Kdata::WorkspaceStateData& state) const;
         void applyToLayer(Kdata::Layer& layer, const std::string& text);
+
+        // Geçiş kipi
+        struct Template {
+            std::string name;
+            std::string text;              // .kvlcm-materyal
+        };
+        std::vector<Template> templates;   // resources/gecis_grafikleri
+        bool templatesLoaded = false;
+        std::string transitionPluginId;    // kurulu hali (boş: henüz kaydedilmedi)
+        std::string requestedPluginId;     // açılması istenen geçiş (PendingAction::TRANSITION)
+        bool transitionPlaying = true;
+        float transitionProgress = 0.0f;
+        float transitionClock = 0.0f;      // oynatma: süre + sonda bekleme
+        int transitionDirection = 1;
+        bool messageIsError = true;
+        [[nodiscard]] bool transitionMode() const { return graph.context == Knode::GraphContext::TRANSITION; }
+        void loadTemplates();
+        void newTransition();
+        void openTransition(const std::string& pluginId);
+        void applyTransitionGraph(Knode::NodeGraph next);   // geri alınabilir: önceki grafik geçmişe girer
+        bool saveTransition();
+        void updateTransition(const Kdata::WorkspaceStateData& state, float deltaTime);
+        void captureTransitionPages(const Kdata::WorkspaceStateData& state);
+        void renderTransitionPanel();
+        void renderTemplates();
 
         void newGraph();
         void openGraph();

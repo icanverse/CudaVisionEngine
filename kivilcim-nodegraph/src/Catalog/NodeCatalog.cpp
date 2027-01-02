@@ -16,6 +16,10 @@ PortDefinition vec(const char* id, const char* turkish, const char* english, flo
 PortDefinition col(const char* id, const char* turkish, const char* english, float r, float g, float b) {
     return {id, turkish, english, T::COLOR, {r, g, b}};
 }
+// Bağlantısızken pikselin kendi UV'si.
+PortDefinition uvIn() {
+    return {"uv", "UV", "UV", T::VECTOR, {}, 0.0f, 0.0f, "kn_f3(s.uv.x, s.uv.y, 0.0f)"};
+}
 // Çıkışlar
 PortDefinition outNum(const char* id = "deger", const char* turkish = "Değer", const char* english = "Value") {
     return {id, turkish, english, T::NUMBER, {}};
@@ -30,8 +34,9 @@ PortDefinition outCol(const char* id = "renk", const char* turkish = "Renk", con
 std::vector<NodeDefinition> build() {
     std::vector<NodeDefinition> nodes = {
         // ------------------------------------------------------------- girdi
-        {"konum", "Konum", "Position", C::INPUT, {}, {outVec("konum", "Konum", "Position")}, "{o0} = s.position;", IN_SURFACE | IN_IMAGE,
-         "Yüzey noktası. 3D'de nesne uzayında; görselde (u, v, derinlik).", "Surface point. Object space in 3D; (u, v, depth) on images."},
+        {"konum", "Konum", "Position", C::INPUT, {}, {outVec("konum", "Konum", "Position")}, "{o0} = s.position;", IN_SURFACE | IN_IMAGE | IN_TRANSITION,
+         "Yüzey noktası. 3D'de nesne uzayında; görselde (u, v, derinlik); geçişte (u × en/boy, v, 0).",
+         "Surface point. Object space in 3D; (u, v, depth) on images; (u × aspect, v, 0) in transitions."},
         {"normal", "Normal", "Normal", C::INPUT, {}, {outVec("normal", "Normal", "Normal")}, "{o0} = s.normal;", IN_SURFACE | IN_IMAGE,
          "Yüzey normali. Görselde fiziksel katmanın eğiminden.", "Surface normal. On images from the depth layer slope."},
         {"bakis", "Bakış yönü", "View direction", C::INPUT, {}, {outVec("bakis", "Bakış", "View")}, "{o0} = s.view;", IN_SURFACE | IN_IMAGE,
@@ -47,6 +52,20 @@ std::vector<NodeDefinition> build() {
          "Altındaki renk: görselde birleşim, 3D'de nesnenin rengi.", "Color underneath: the composite on images, the object color in 3D."},
         {"isik", "Işık", "Light", C::INPUT, {}, {outNum("isik", "Işık", "Light")}, "{o0} = s.light;", IN_SURFACE | IN_IMAGE,
          "Dağınık ışık şiddeti (0-1).", "Diffuse light intensity (0-1)."},
+
+        // Sayfa geçişi
+        {"eskiSayfa", "Eski sayfa", "Old page", C::INPUT, {uvIn()}, {outCol()}, "{o0} = KN_PAGE_FROM({i0});", IN_TRANSITION,
+         "Giden sayfanın rengi. UV bağlanırsa başka yerinden okunur.", "Color of the outgoing page. Connect a UV to read it elsewhere."},
+        {"yeniSayfa", "Yeni sayfa", "New page", C::INPUT, {uvIn()}, {outCol()}, "{o0} = KN_PAGE_TO({i0});", IN_TRANSITION,
+         "Gelen sayfanın rengi. UV bağlanırsa başka yerinden okunur.", "Color of the incoming page. Connect a UV to read it elsewhere."},
+        {"ilerleme", "İlerleme", "Progress", C::INPUT, {},
+         {outNum("ilerleme", "İlerleme", "Progress"), outNum("yumusak", "Yumuşak", "Eased"), outNum("tepe", "Tepe", "Peak")},
+         "{o0} = KN_PROGRESS; {o1} = kn_smoothstep(0.0f, 1.0f, KN_PROGRESS); {o2} = kn_peak(KN_PROGRESS);", IN_TRANSITION,
+         "0 eski, 1 yeni sayfa. Tepe uçlarda 0, ortada 1'dir.", "0 is the old page, 1 the new one. Peak is 0 at both ends and 1 in the middle."},
+        {"yon", "Yön", "Direction", C::INPUT, {},
+         {outVec("yon", "Yön", "Direction"), outNum("eksen", "Eksen", "Along"), outNum("dik", "Dik", "Across")},
+         "{o0} = KN_DIRECTION; {o1} = kn_along(KN_DIRECTION, s.uv); {o2} = kn_across(KN_DIRECTION, s.uv);", IN_TRANSITION,
+         "Kullanıcının seçtiği yön. Eksen, yön boyunca 0'dan 1'e gider.", "The direction the user picks. Along goes from 0 to 1 in that direction."},
 
         // ------------------------------------------------------------- sabit
         {"sayi", "Sayı", "Number", C::CONSTANT, {num("deger", "Değer", "Value", 1.0f)}, {outNum()}, "{o0} = {i0};", IN_ALL,
@@ -89,6 +108,25 @@ std::vector<NodeDefinition> build() {
          "{o0} = {i0}.x; {o1} = {i0}.y; {o2} = {i0}.z;", IN_ALL, "Bileşenlerine ayırır (renkte r, g, b).", "Splits into components (r, g, b for colors)."},
         {"birlestir", "Birleştir", "Combine", C::MATH, {num("x", "X", "X", 0.0f), num("y", "Y", "Y", 0.0f), num("z", "Z", "Z", 0.0f)}, {outVec()},
          "{o0} = kn_f3({i0}, {i1}, {i2});", IN_ALL, "Üç sayıdan vektör / renk.", "Vector / color from three numbers."},
+
+        {"sayiTopla", "Sayı topla", "Add numbers", C::MATH, {num("a", "A", "A", 0.0f), num("b", "B", "B", 0.0f)}, {outNum()}, "{o0} = {i0} + {i1};", IN_ALL, "A + B.", "A + B."},
+        {"sayiCarp", "Sayı çarp", "Multiply numbers", C::MATH, {num("a", "A", "A", 1.0f), num("b", "B", "B", 1.0f)}, {outNum()}, "{o0} = {i0} * {i1};", IN_ALL, "A × B.", "A × B."},
+        {"aralik", "Aralık", "Range", C::MATH, {num("x", "x", "x", 0.5f), num("bas", "Baş", "From", 0.0f), num("son", "Son", "To", 1.0f)}, {outNum()},
+         "{o0} = {i1} + ({i2} - {i1}) * {i0};", IN_ALL, "x 0 iken Baş, 1 iken Son.", "From at x = 0, To at x = 1."},
+        {"gecisMaskesi", "Geçiş maskesi", "Transition mask", C::MATH,
+         {num("desen", "Desen", "Pattern", 0.5f, 0.0f, 1.0f), num("yumusaklik", "Yumuşaklık", "Softness", 0.15f, 0.005f, 1.0f)},
+         {outNum("maske", "Maske", "Mask"), outNum("kenar", "Kenar", "Edge")},
+         "{o0} = kn_revealMask({i0}, {i1}, KN_PROGRESS); {o1} = 4.0f * {o0} * (1.0f - {o0});", IN_TRANSITION,
+         "Desenin küçük olduğu yer önce açılır. Başta tam 0, sonda tam 1'dir; Kenar sınır boyunca parlar.",
+         "Small pattern values are revealed first. Exactly 0 at the start and 1 at the end; Edge glows along the border."},
+
+        // ------------------------------------------------------------- uv
+        {"uvDonustur", "UV dönüştür", "Transform UV", C::MATH,
+         {uvIn(), vec("kaydir", "Kaydır", "Shift"), num("yakinlastir", "Yakınlaştır", "Zoom", 1.0f), num("dondur", "Döndür", "Rotate", 0.0f)},
+         {outVec("uv", "UV", "UV")}, "{o0} = kn_transformUv({i0}, {i1}, {i2}, {i3}, KN_ASPECT);", IN_ALL,
+         "Ortaya göre kaydırır, yakınlaştırır ve döndürür (derece).", "Shifts, zooms and rotates (degrees) around the center."},
+        {"uvBlok", "UV blokla", "Block UV", C::MATH, {uvIn(), num("sayi", "Blok sayısı", "Blocks", 40.0f, 2.0f, 400.0f)}, {outVec("uv", "UV", "UV")},
+         "{o0} = kn_blockUv({i0}, {i1}, KN_ASPECT);", IN_ALL, "Kare bloklara böler: her blok tek renk olur.", "Splits into square blocks: each block gets one color."},
 
         // ------------------------------------------------------------- gürültü
         {"beyazGurultu", "Beyaz gürültü", "White noise", C::NOISE,

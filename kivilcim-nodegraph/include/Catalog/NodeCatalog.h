@@ -18,6 +18,7 @@ namespace Knode {
         NodeValue defaultValue;      // bağlantısız giriş
         float minimum = 0.0f;        // kaydırıcı aralığı (min == max: sınırsız sürükleme)
         float maximum = 0.0f;
+        const char* unlinked = nullptr;   // varsa bağlantısız giriş değeri değil bu ifadeyi alır (ör. pikselin UV'si)
     };
 
     // Bir düğüm türü. code: CUDA şablonu; {i0}, {i1} … girişlerin ifadesi,

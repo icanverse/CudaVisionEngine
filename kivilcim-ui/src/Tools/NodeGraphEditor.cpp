@@ -10,8 +10,15 @@
 #include "Theme/SircaWidgets.h"
 
 #include "Codegen/MaterialCodegen.h"
+#include "Codegen/TransitionCodegen.h"
+#include "Codegen/TransitionGenerator.h"
 #include "Cuda/CudaBuffer.cuh"
 #include "Io/MaterialFile.h"
+#include "Platform/Resources.h"
+#include "Plugin/PluginInstaller.h"
+#include "Plugin/PluginRegistry.h"
+#include "Presentation/TransitionPlayer.h"
+#include "Render/TransitionRegistry.h"
 #include "Runtime/MaterialCompiler.h"
 #include "TextureUtility/CudaDynamicTexture.cuh"
 #include "node-editor/imgui_node_editor.h"
@@ -22,7 +29,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <optional>
+#include <random>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,6 +56,11 @@ constexpr float THUMB_DRAW = 88.0f;
 constexpr float PIN_RADIUS = 4.5f;
 constexpr int IMAGE_PREVIEW_SIDE = 640;        // kullanıcının görselinde önizleme
 constexpr std::size_t MAX_UNDO = 100;
+constexpr int PAGE_THUMB_WIDTH = 192;          // geçiş kipinde düğüm önizlemesi (16:9)
+constexpr int PAGE_THUMB_HEIGHT = 108;
+constexpr int THUMBS_PER_FRAME = 6;            // geçiş kipinde her karede yenilenen düğüm önizlemesi
+constexpr float TRANSITION_PAUSE = 0.7f;       // iki oynatma arasında yeni sayfada bekleme (sn)
+constexpr float TEMPLATE_STRIP_HEIGHT = 50.0f;
 constexpr int PORT_SLOTS = 32;                 // pin kimliği: düğüm × 64 + (çıkış ? 32 : 0) + port
 Knode::Language language() { return Kcore::Locale::english() ? Knode::Language::ENGLISH : Knode::Language::TURKISH; }
 
@@ -112,6 +129,57 @@ std::string formatValue(const Knode::PortDefinition& port, const Knode::NodeValu
     return text;
 }
 
+// Kütüphanede görünürlük: geçişe özgü düğümler yalnızca geçişte, geçişte anlamsız olanlar yalnızca materyalde.
+bool offered(const Knode::NodeDefinition& definition, Knode::GraphContext context) {
+    if (context == Knode::GraphContext::TRANSITION) return (definition.contexts & Knode::IN_TRANSITION) != 0;
+    return definition.contexts != static_cast<unsigned>(Knode::IN_TRANSITION);
+}
+
+// Belgede tek sayfa varken önizlemenin ikinci sayfası: sade bir manzara (RGBA, satır 0 alt kenar).
+std::vector<unsigned char> samplePage(int width, int height, bool second) {
+    std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 4);
+    const auto put = [&](int x, int y, float r, float g, float b) {
+        unsigned char* p = pixels.data() + (static_cast<std::size_t>(y) * width + x) * 4;
+        p[0] = static_cast<unsigned char>(r), p[1] = static_cast<unsigned char>(g), p[2] = static_cast<unsigned char>(b), p[3] = 255;
+    };
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const float u = static_cast<float>(x) / width, v = static_cast<float>(y) / height;
+            const float ridge = 0.38f + 0.12f * std::sin(u * 7.0f + (second ? 2.0f : 0.0f)) + 0.05f * std::sin(u * 17.0f);
+            const float dx = (u - (second ? 0.28f : 0.72f)) * width / height, dy = v - 0.74f;
+            const bool sun = dx * dx + dy * dy < 0.014f;
+            if (v < ridge - 0.16f) second ? put(x, y, 32, 38, 74) : put(x, y, 38, 70, 83);
+            else if (v < ridge) second ? put(x, y, 58, 62, 112) : put(x, y, 52, 98, 110);
+            else if (sun) put(x, y, 250, 199, 117);
+            else second ? put(x, y, 92 + 50 * v, 84 + 40 * v, 168 + 20 * v) : put(x, y, 244 - 60 * v, 156 + 30 * v, 126 + 60 * v);
+        }
+    }
+    return pixels;
+}
+
+// "Gün batımı 2" → "gun_batimi_2" (eklenti kimliği için).
+std::string identifierOf(const std::string& name) {
+    static const std::pair<const char*, char> LETTERS[] = {{"ç", 'c'}, {"Ç", 'c'}, {"ğ", 'g'}, {"Ğ", 'g'}, {"ı", 'i'}, {"İ", 'i'},
+                                                           {"ö", 'o'}, {"Ö", 'o'}, {"ş", 's'}, {"Ş", 's'}, {"ü", 'u'}, {"Ü", 'u'}};
+    std::string result;
+    for (std::size_t i = 0; i < name.size() && result.size() < 32;) {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        if (c < 128) {
+            if (std::isalnum(c)) result += static_cast<char>(std::tolower(c));
+            else if (!result.empty() && result.back() != '_') result += '_';
+            ++i;
+            continue;
+        }
+        for (const auto& [text, letter] : LETTERS) {
+            if (name.compare(i, 2, text) == 0) result += letter;
+        }
+        ++i;
+        while (i < name.size() && (static_cast<unsigned char>(name[i]) & 0xC0) == 0x80) ++i;
+    }
+    while (!result.empty() && result.back() == '_') result.pop_back();
+    return result.empty() ? "adsiz" : result;
+}
+
 void drawPin(bool connected, Knode::PortType type) {
     const float size = PIN_RADIUS * 2.0f + 2.0f;
     const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -143,6 +211,27 @@ struct NodeGraphEditor::Gpu {
     std::map<int, int> thumbSlots;                                  // düğüm → şerit yuvası
     bool thumbsValid = false;
     std::string runtimeError;
+
+    // Geçiş kipi
+    std::unique_ptr<Krender::LiveTransition> live;
+    TransitionPlayer player;
+    Knode::GeneratedMaterial wantedLayout;                          // istenen kaynağın parametre düzeni
+    Knode::GeneratedMaterial activeLayout;                          // çizilen programınki
+    bool lastWasTransition = false;
+    unsigned int previewFrame = 0;
+    std::uint64_t capturedKey = 0;
+    bool captured = false;
+    unsigned int pageThumbs = 0;                                    // düşey şerit, RGBA8
+    std::map<int, int> pageThumbSlots;
+    std::size_t nextThumb = 0;
+    std::vector<unsigned char> thumbBytes;
+
+    Gpu() = default;
+    Gpu(const Gpu&) = delete;
+    Gpu& operator=(const Gpu&) = delete;
+    ~Gpu() {
+        if (pageThumbs != 0) glDeleteTextures(1, &pageThumbs);
+    }
 };
 
 NodeGraphEditor::NodeGraphEditor() = default;
@@ -183,8 +272,10 @@ void NodeGraphEditor::newGraph() {
     dirty = false;
     linkedLayerId = -1;
     awaitingLayer = false;
+    transitionPluginId.clear();
     selectedNode = -1;
     message.clear();
+    messageIsError = true;
     undoStack.clear();
     redoStack.clear();
     historyText.clear();
@@ -229,6 +320,105 @@ bool NodeGraphEditor::saveGraph(bool saveAs) {
     filePath = path;
     dirty = false;
     message = tr("Kaydedildi");
+    return true;
+}
+
+// ------------------------------------------------------------------ geçiş grafikleri
+void NodeGraphEditor::loadTemplates() {
+    if (templatesLoaded) return;
+    templatesLoaded = true;
+    std::error_code code;
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(Kcore::Resources::path("gecis_grafikleri"), code)) {
+        if (entry.path().extension() == Knode::MaterialFile::EXTENSION) files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());   // dosya adları sıra numarasıyla başlar
+    for (const std::filesystem::path& path : files) {
+        std::ifstream file(path, std::ios::binary);
+        std::ostringstream text;
+        text << file.rdbuf();
+        Knode::NodeGraph loaded;
+        std::vector<std::string> errors;
+        if (Knode::MaterialFile::read(text.str(), loaded, errors)) templates.push_back({loaded.name, text.str()});
+    }
+}
+
+void NodeGraphEditor::newTransition() {
+    newGraph();
+    graph = Knode::TransitionGenerator::starter();
+    graph.name = tr("Yeni geçiş");
+    transitionPlaying = true;
+    transitionClock = 0.0f;
+}
+
+void NodeGraphEditor::openTransition(const std::string& pluginId) {
+    const std::optional<Kplugin::PluginInfo> plugin = Kplugin::PluginRegistry::find(pluginId);
+    Knode::NodeGraph loaded;
+    std::vector<std::string> errors;
+    const std::string path = plugin ? FileDialogs::toUtf8(plugin->file(Knode::TransitionCodegen::GRAPH_FILE)) : std::string();
+    if (path.empty() || !Knode::MaterialFile::load(path, loaded, errors)) {
+        newTransition();
+        message = tr("Geçişin düğümleri okunamadı; yeni geçiş açıldı.");
+        return;
+    }
+    newTransition();
+    graph = std::move(loaded);
+    transitionPluginId = pluginId;
+}
+
+void NodeGraphEditor::applyTransitionGraph(Knode::NodeGraph next) {
+    std::vector<std::string> history = std::move(undoStack);
+    history.push_back(Knode::MaterialFile::write(graph));
+    if (history.size() > MAX_UNDO) history.erase(history.begin());
+    newTransition();
+    graph = std::move(next);
+    undoStack = std::move(history);
+}
+
+// Paket geçici klasöre yazılır, eklenti gibi denetlenip kurulur. Var olan geçiş yerinde güncellenir.
+bool NodeGraphEditor::saveTransition() {
+    namespace fs = std::filesystem;
+    messageIsError = true;
+    std::string id = transitionPluginId;
+    if (id.empty()) {
+        std::random_device random;
+        char suffix[8];
+        std::snprintf(suffix, sizeof(suffix), "_%04x", static_cast<unsigned>(random() & 0xFFFFu));
+        id = USER_TRANSITION_PREFIX + identifierOf(graph.name) + suffix;
+    }
+    using Codegen = Knode::TransitionCodegen;
+    const Codegen::Package package = Codegen::package(graph, id, {});
+    std::error_code code;
+    const fs::path folder = fs::temp_directory_path(code) / ("sirca_" + id);
+    const std::pair<const char*, const std::string*> files[] = {
+        {Kplugin::MANIFEST_FILE, &package.manifest}, {Codegen::KERNEL_FILE, &package.kernel}, {Codegen::GRAPH_FILE, &package.graph}};
+    bool written = true;
+    for (const auto& [name, text] : files) {
+        fs::create_directories((folder / name).parent_path(), code);
+        std::ofstream file(folder / name, std::ios::binary | std::ios::trunc);
+        file.write(text->data(), static_cast<std::streamsize>(text->size()));
+        written = written && static_cast<bool>(file);
+    }
+    Kplugin::InstallResult result;
+    if (!written) result.message = tr("geçici klasöre yazılamadı");
+    else result = Kplugin::PluginInstaller::installFrom(folder);
+    for (const auto& [name, text] : files) fs::remove(folder / name, code);   // yalnızca az önce yazılanlar
+    fs::remove((folder / Codegen::KERNEL_FILE).parent_path(), code);
+    fs::remove(folder, code);
+
+    std::string error;
+    if (result.ok && result.restartNeeded && !Krender::TransitionRegistry::reload(id, error)) {
+        result.ok = false;
+        result.message = error;
+    }
+    if (!result.ok) {
+        message = tr("Kaydedilemedi: ") + tr(result.message);
+        return false;
+    }
+    transitionPluginId = id;
+    dirty = false;
+    messageIsError = false;
+    message = tr("Geçiş kaydedildi. Sayfa şeridinde iki sayfanın arasındaki düğmeden seçebilirsiniz.");
     return true;
 }
 
@@ -285,8 +475,16 @@ void NodeGraphEditor::requestAction(PendingAction action, Kdata::WorkspaceStateD
 
 void NodeGraphEditor::performAction(PendingAction action, Kdata::WorkspaceStateData& state) {
     switch (action) {
-        case PendingAction::NEW:   newGraph(); break;
+        case PendingAction::NEW:
+            if (transitionMode()) newTransition();
+            else newGraph();
+            break;
         case PendingAction::OPEN:  openGraph(); break;
+        case PendingAction::MATERIAL:   newGraph(); break;
+        case PendingAction::TRANSITION:
+            if (requestedPluginId.empty()) newTransition();
+            else openTransition(requestedPluginId);
+            break;
         case PendingAction::LAYER: openLayerGraph(state, pendingLayerId); break;
         case PendingAction::CLOSE:
             isOpen = false;
@@ -373,6 +571,102 @@ void NodeGraphEditor::updateMaterial(float deltaTime) {
     g.runtimeError = error;
 }
 
+// Önizlemenin iki sayfası: etkin sayfa ve öncesi (ilk sayfada sonrası); tek sayfada ikincisi örnek manzara.
+void NodeGraphEditor::captureTransitionPages(const Kdata::WorkspaceStateData& state) {
+    Gpu& g = *gpu;
+    const Kdata::PagesData& pages = state.pages;
+    const int active = pages.valid(pages.activeIndex) ? pages.activeIndex : -1;
+    const int from = active > 0 ? active - 1 : active;
+    const int to = active > 0 ? active : (active == 0 && pages.valid(1) ? 1 : -2);
+    const auto texture = [&](int index) {
+        // Sayfa listesi boşsa (tek görsel) belgenin kendisi.
+        if (index < 0) return active < 0 && index == from ? state.project.proxyID : 0u;
+        return index == active && state.project.proxyID != 0 ? state.project.proxyID : pages.pages[index].thumbnail;
+    };
+    const std::uint64_t key = (static_cast<std::uint64_t>(texture(from)) << 32) | texture(to);
+    if (g.captured && g.capturedKey == key) return;
+    const auto capture = [&](TransitionPlayer::Slot slot, int index, bool second) {
+        if (const unsigned int id = texture(index); id != 0) {
+            const float width = index >= 0 ? static_cast<float>(pages.pages[index].width) : 0.0f;    // 0: dokunun boyutu
+            const float height = index >= 0 ? static_cast<float>(pages.pages[index].height) : 0.0f;
+            if (g.player.capture(slot, id, width, height, index == active ? &state.crop : nullptr)) return true;
+        }
+        constexpr int WIDTH = 960, HEIGHT = 540;
+        return g.player.captureImage(slot, samplePage(WIDTH, HEIGHT, second).data(), WIDTH, HEIGHT);
+    };
+    const bool first = capture(TransitionPlayer::Slot::FROM, from, false);
+    g.captured = capture(TransitionPlayer::Slot::TO, to, true) && first;
+    g.capturedKey = key;
+}
+
+void NodeGraphEditor::updateTransition(const Kdata::WorkspaceStateData& state, float deltaTime) {
+    Gpu& g = *gpu;
+    if (!g.live) g.live = std::make_unique<Krender::LiveTransition>();
+    captureTransitionPages(state);
+
+    const std::uint64_t structure = graph.structureHash();
+    if (!g.hasStructure || structure != g.lastStructure) {
+        g.hasStructure = true;
+        g.lastStructure = structure;
+        g.wantedLayout = Knode::TransitionCodegen::preview(graph);
+        g.live->request(g.wantedLayout.source, Knode::TransitionCodegen::ENTRY);
+        if (g.live->isCurrent()) g.activeLayout = g.wantedLayout;
+    }
+    if (g.live->update()) g.activeLayout = g.wantedLayout;
+
+    if (transitionPlaying) {
+        transitionClock += deltaTime;
+        const float duration = std::max(graph.duration, 0.05f);
+        if (transitionClock > duration + TRANSITION_PAUSE) transitionClock = 0.0f;
+        transitionProgress = std::min(transitionClock / duration, 1.0f);
+    }
+
+    g.previewFrame = 0;
+    g.runtimeError.clear();
+    if (!g.captured || !g.live->ready()) return;
+    Knode::MaterialCodegen::fillParameters(graph, g.activeLayout, g.hostParameters);
+    if (!g.live->setParameters(g.hostParameters)) return;
+    Kdata::PageTransition settings;
+    settings.duration = graph.duration;
+    settings.direction = transitionDirection;
+    g.previewFrame = g.player.render(g.live->definition(), settings, transitionProgress, 640, 360);
+    if (g.previewFrame == 0) g.runtimeError = tr("Geçiş çizilemedi.");
+
+    // Düğüm önizlemeleri: her karede birkaçı sırayla.
+    if (g.pageThumbs == 0) {
+        glGenTextures(1, &g.pageThumbs);
+        glBindTexture(GL_TEXTURE_2D, g.pageThumbs);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, PAGE_THUMB_WIDTH, PAGE_THUMB_HEIGHT * MAX_THUMBS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    std::vector<int> shown;
+    for (const Knode::Node& node : graph.nodes()) {
+        const Knode::NodeDefinition* definition = node.definition();
+        if (definition == nullptr || definition->outputs.empty() || static_cast<int>(shown.size()) >= MAX_THUMBS) continue;
+        if (!g.live->isCurrent() && g.activeLayout.source.find(" n" + std::to_string(node.id) + "_0;") == std::string::npos) continue;
+        shown.push_back(node.id);
+    }
+    std::erase_if(g.pageThumbSlots, [&](const auto& slot) { return std::find(shown.begin(), shown.end(), slot.first) == shown.end(); });
+    glBindTexture(GL_TEXTURE_2D, g.pageThumbs);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (int i = 0; i < THUMBS_PER_FRAME && i < static_cast<int>(shown.size()); ++i) {
+        const int id = shown[g.nextThumb++ % shown.size()];
+        int slot = 0;
+        if (const auto found = g.pageThumbSlots.find(id); found != g.pageThumbSlots.end()) slot = found->second;
+        else while (std::any_of(g.pageThumbSlots.begin(), g.pageThumbSlots.end(), [&](const auto& used) { return used.second == slot; })) ++slot;
+        if (!g.player.renderPixels(g.live->definition(Knode::MaterialCodegen::probeId(id, 0)), settings, transitionProgress,
+                                   PAGE_THUMB_WIDTH, PAGE_THUMB_HEIGHT, g.thumbBytes)) break;
+        for (std::size_t p = 3; p < g.thumbBytes.size(); p += 4) g.thumbBytes[p] = 255;
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, slot * PAGE_THUMB_HEIGHT, PAGE_THUMB_WIDTH, PAGE_THUMB_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE,
+                        g.thumbBytes.data());
+        g.pageThumbSlots[id] = slot;
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 // ------------------------------------------------------------------ pencere
 void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentPipeline& pipeline, ImGuiID viewportId) {
     if (state.editors.activeEditor != Kdata::ExclusiveEditor::NODE_GRAPH) {
@@ -382,6 +676,7 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentP
     if (!isOpen) {
         isOpen = true;
         if (graph.nodes().size() <= 1 && filePath.empty()) newGraph();
+        if (gpu) gpu->captured = false;   // sayfalar bu arada değişmiş olabilir
         // Materyal katmanı varsa birleşimde materyalin kendisi de görünür: yalnızca arka plan alınır.
         const bool hasMaterial = std::any_of(state.layers.layers.begin(), state.layers.layers.end(), [](const Kdata::Layer& layer) {
             return layer.type == Kdata::LayerType::MATERIAL;
@@ -394,14 +689,20 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentP
         linkedLayerId = std::exchange(state.editors.nodeGraphCtx.createdLayerId, -1);
         message = std::exchange(state.editors.nodeGraphCtx.createLayerError, {});
     }
-    updateMaterial(ImGui::GetIO().DeltaTime);
+    if (!gpu) gpu = std::make_unique<Gpu>();
+    if (gpu->lastWasTransition != transitionMode()) {
+        gpu->lastWasTransition = transitionMode();
+        gpu->hasStructure = false;
+    }
+    if (transitionMode()) updateTransition(state, ImGui::GetIO().DeltaTime);
+    else updateMaterial(ImGui::GetIO().DeltaTime);
 
     const ThemePalette& palette = SircaTheme::palette();
     bool windowOpen = true;
     Kui::DialogFrame::placeEditor(viewportId, ImVec2(1320.0f, 800.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.workspaceBottom);
-    const std::string title = tr("Materyal düğümleri · ") + graph.name + (hasUnsavedChanges(state) ? " *" : "") +
+    const std::string title = (transitionMode() ? tr("Geçiş düğümleri · ") : tr("Materyal düğümleri · ")) + graph.name + (hasUnsavedChanges(state) ? " *" : "") +
                               "###NodeGraphEditor";
     const bool visible = ImGui::Begin(title.c_str(), &windowOpen,
                                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
@@ -416,11 +717,21 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentP
         if (pendingLayerId != linkedLayerId) requestAction(PendingAction::LAYER, state);
     }
 
+    if (const auto request = std::exchange(state.editors.nodeGraphCtx.request, Kdata::NodeGraphContext::Request::NONE);
+        request == Kdata::NodeGraphContext::Request::TRANSITION) {
+        requestedPluginId = std::exchange(state.editors.nodeGraphCtx.transitionPluginId, {});
+        // Zaten açık olan geçişe dönülüyorsa kaldığı yerden sürer.
+        if (!transitionMode() || requestedPluginId != transitionPluginId) requestAction(PendingAction::TRANSITION, state);
+    } else if (request == Kdata::NodeGraphContext::Request::MATERIAL && transitionMode()) {
+        requestAction(PendingAction::MATERIAL, state);
+    }
+
     if (visible) {
         renderHeader(state);
 
-        const float statusHeight = ImGui::GetFrameHeight() + 6.0f;
-        const float bodyHeight = std::max(100.0f, ImGui::GetContentRegionAvail().y - statusHeight);
+        const float spacing = ImGui::GetStyle().ItemSpacing.y;
+        const float statusHeight = ImGui::GetFrameHeight() + 2.0f * spacing + 8.0f;
+        const float bodyHeight = std::max(100.0f, ImGui::GetContentRegionAvail().y - statusHeight - (transitionMode() ? TEMPLATE_STRIP_HEIGHT + spacing : 0.0f));
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.dockPanelBg);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
@@ -446,6 +757,7 @@ void NodeGraphEditor::render(Kdata::WorkspaceStateData& state, const AdjustmentP
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
 
+        if (transitionMode()) renderTemplates();
         renderStatus();
         trackHistory();
 
@@ -468,7 +780,7 @@ void NodeGraphEditor::renderHeader(Kdata::WorkspaceStateData& state) {
     const ThemePalette& palette = SircaTheme::palette();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 6.0f));
     ImGui::SetCursorPos(ImVec2(10.0f, ImGui::GetCursorPosY() + 6.0f));
-    if (ToolboxUI::toolButton("##NodeNew", Icon::Add, 16.0f, false, tr("Yeni materyal"))) requestAction(PendingAction::NEW, state);
+    if (ToolboxUI::toolButton("##NodeNew", Icon::Add, 16.0f, false, transitionMode() ? tr("Yeni geçiş") : tr("Yeni materyal"))) requestAction(PendingAction::NEW, state);
     ImGui::SameLine();
     if (ToolboxUI::toolButton("##NodeOpen", Icon::Open, 16.0f, false, tr("Aç (Ctrl+O)"))) requestAction(PendingAction::OPEN, state);
     ImGui::SameLine();
@@ -487,15 +799,20 @@ void NodeGraphEditor::renderHeader(Kdata::WorkspaceStateData& state) {
 
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, palette.textMuted);
-    const std::string file = filePath.empty() ? std::string(linkedLayerId >= 0 ? tr("katmanda") : tr("kaydedilmedi"))
+    const std::string file = filePath.empty() ? std::string(linkedLayerId >= 0 ? tr("katmanda") : !transitionPluginId.empty() ? tr("geçiş listesinde") : tr("kaydedilmedi"))
                                               : FileDialogs::toUtf8(FileDialogs::fromUtf8(filePath).filename());
     ImGui::TextUnformatted(file.c_str());
     ImGui::PopStyleColor();
     ImGui::SameLine(0.0f, 16.0f);
-    renderLayerButton(state);
+    if (transitionMode()) {
+        if (DialogFrame::accentButton(transitionPluginId.empty() ? tr("Geçiş olarak kaydet") : tr("Geçişi güncelle"), ImVec2(0.0f, 0.0f))) saveTransition();
+        ImGui::SetItemTooltip(tr("Geçiş, sunumdaki geçiş listesine eklenir; eklenti olarak paylaşılabilir."));
+    } else {
+        renderLayerButton(state);
+    }
 
     // Sağda derleme durumu
-    const Knode::MaterialCompiler* compiler = gpu ? gpu->compiler.get() : nullptr;
+    const Knode::MaterialCompiler* compiler = gpu && !transitionMode() ? gpu->compiler.get() : nullptr;
     std::string status = tr("Hazırlanıyor");
     std::string detail;
     ImVec4 color = palette.textMuted;
@@ -512,6 +829,12 @@ void NodeGraphEditor::renderHeader(Kdata::WorkspaceStateData& state) {
             case Knode::MaterialCompiler::Status::FAILED: status = tr("Hata"); color = palette.danger; break;
             default: break;
         }
+    }
+    if (transitionMode() && gpu && gpu->live) {
+        const Krender::LiveTransition& live = *gpu->live;
+        if (live.compiling()) status = tr("Hazırlanıyor…"), color = palette.accent;
+        else if (!live.errorText().empty()) status = tr("Hata"), color = palette.danger, detail = live.errorText();
+        else if (live.isCurrent()) status = tr("Hazır"), color = ImVec4(0.36f, 0.78f, 0.52f, 1.0f);
     }
     const float width = ImGui::CalcTextSize(status.c_str()).x;
     ImGui::SameLine(ImGui::GetWindowWidth() - width - 18.0f);
@@ -533,7 +856,7 @@ void NodeGraphEditor::renderLibrary() {
     for (const Knode::NodeCategory category : CATEGORIES) {
         bool headerShown = false;
         for (const Knode::NodeDefinition& definition : Knode::NodeCatalog::all()) {
-            if (definition.category != category) continue;
+            if (definition.category != category || !offered(definition, graph.context)) continue;
             if (!matches(definition.name(language()), librarySearch) && !matches(definition.id, librarySearch)) continue;
             if (!headerShown) {
                 headerShown = true;
@@ -562,7 +885,7 @@ bool NodeGraphEditor::addNodeMenu(const char* filter, ImVec2 canvasPosition) {
         if (!searching) open = ImGui::BeginMenu(Knode::NodeCatalog::categoryName(category, language()));
         if (!open) continue;
         for (const Knode::NodeDefinition& definition : Knode::NodeCatalog::all()) {
-            if (definition.category != category) continue;
+            if (definition.category != category || !offered(definition, graph.context)) continue;
             if (searching && !matches(definition.name(language()), filter) && !matches(definition.id, filter)) continue;
             if (ImGui::MenuItem(definition.name(language()))) {
                 if (Knode::Node* node = graph.addNode(definition.id, canvasPosition.x, canvasPosition.y)) {
@@ -754,13 +1077,23 @@ void NodeGraphEditor::renderNode(const Knode::Node& node) {
 
     // Başlık
     SircaTheme::pushFont(FontRole::MEDIUM);
-    ImGui::TextUnformatted(definition->name(language()));
+    const bool pageOutput = transitionMode() && node.type == Knode::OUTPUT_NODE;
+    ImGui::TextUnformatted(pageOutput ? tr("Geçiş çıkışı") : definition->name(language()));
     SircaTheme::popFont();
     const float headerBottom = ImGui::GetItemRectMax().y;
     ImGui::Dummy(ImVec2(0.0f, 4.0f));
 
     // Önizleme (ilk çıkışın değeri)
-    if (gpu && gpu->thumbTexture) {
+    if (transitionMode()) {
+        const auto slot = gpu ? gpu->pageThumbSlots.find(node.id) : std::map<int, int>::iterator();
+        if (gpu && slot != gpu->pageThumbSlots.end()) {
+            const float texel = 0.5f / static_cast<float>(PAGE_THUMB_HEIGHT * MAX_THUMBS);
+            const float v0 = static_cast<float>(slot->second) / MAX_THUMBS + texel;
+            const float v1 = static_cast<float>(slot->second + 1) / MAX_THUMBS - texel;
+            ImGui::Image(ImTextureRef(static_cast<ImTextureID>(static_cast<intptr_t>(gpu->pageThumbs))),
+                         ImVec2(THUMB_DRAW * 1.25f, THUMB_DRAW * 1.25f * PAGE_THUMB_HEIGHT / PAGE_THUMB_WIDTH), ImVec2(0.0f, v1), ImVec2(1.0f, v0));
+        }
+    } else if (gpu && gpu->thumbTexture) {
         const auto slot = gpu->thumbSlots.find(node.id);
         if (slot != gpu->thumbSlots.end()) {
             // Yarım teksel içeriden: doğrusal süzgeç komşu yuvaya taşmaz.
@@ -783,7 +1116,7 @@ void NodeGraphEditor::renderNode(const Knode::Node& node) {
         drawPin(connected, port.type);
         ImGui::SameLine(0.0f, 4.0f);
         ImGui::TextUnformatted(Knode::portName(port, language()));
-        if (!connected && i < node.values.size()) {
+        if (!connected && i < node.values.size() && port.unlinked == nullptr) {
             ImGui::SameLine(0.0f, 6.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
             if (port.type == Knode::PortType::COLOR) {
@@ -834,6 +1167,10 @@ void NodeGraphEditor::renderNode(const Knode::Node& node) {
 }
 
 void NodeGraphEditor::renderSidePanel() {
+    if (transitionMode()) {
+        renderTransitionPanel();
+        return;
+    }
     const ThemePalette& palette = SircaTheme::palette();
 
     // Önizleme: dama zemin üzerinde
@@ -883,6 +1220,108 @@ void NodeGraphEditor::renderSidePanel() {
     else renderMaterialSettings();
 }
 
+void NodeGraphEditor::renderTransitionPanel() {
+    const ThemePalette& palette = SircaTheme::palette();
+    DialogFrame::sectionHeader(tr("Önizleme"));
+    const float width = ImGui::GetContentRegionAvail().x;
+    const ImVec2 min = ImGui::GetCursorScreenPos();
+    const ImVec2 max(min.x + width, min.y + width * 9.0f / 16.0f);
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(min, max, IM_COL32(0, 0, 0, 255), 8.0f);
+    if (gpu && gpu->previewFrame != 0) {
+        drawList->AddImageRounded(ImTextureRef(static_cast<ImTextureID>(static_cast<intptr_t>(gpu->previewFrame))), min, max,
+                                  ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f), IM_COL32_WHITE, 8.0f);
+    }
+    drawList->AddRect(min, max, SircaTheme::u32(palette.border), 8.0f);
+    ImGui::Dummy(ImVec2(width, max.y - min.y));
+
+    if (DialogFrame::secondaryButton(transitionPlaying ? tr("Durdur") : tr("Oynat"), ImVec2(76.0f, 0.0f))) {
+        transitionPlaying = !transitionPlaying;
+        transitionClock = transitionProgress >= 1.0f ? 0.0f : transitionProgress * graph.duration;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (SircaWidgets::percentSlider("##GecisIlerleme", &transitionProgress)) transitionPlaying = false;
+
+    DialogFrame::sectionHeader(tr("Geçiş"));
+    char name[128];
+    std::snprintf(name, sizeof(name), "%s", graph.name.c_str());
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputTextWithHint("##GecisAdi", tr("Geçişin adı"), name, sizeof(name))) {
+        graph.name = name;
+        dirty = true;
+    }
+    SircaWidgets::SliderOptions durationOptions;
+    durationOptions.resetValue = 1.0f;
+    if (SircaWidgets::propertySlider(tr("Süre"), "##GecisSuresi", &graph.duration, 0.2f, 5.0f, tr("%.1f sn"), durationOptions)) dirty = true;
+    if (Knode::TransitionCodegen::directional(graph)) {
+        const char* const labels[] = {tr("Sola"), tr("Sağa"), tr("Yukarı"), tr("Aşağı")};
+        DialogFrame::segmented("##GecisYonu", &transitionDirection, labels, 4);
+    }
+
+    // Geçişi kullanan kişinin de göreceği ayarlar
+    for (const Knode::ExposedInput& exposed : graph.exposed()) {
+        const Knode::Node* node = graph.find(exposed.node);
+        const Knode::NodeDefinition* definition = node != nullptr ? node->definition() : nullptr;
+        if (definition == nullptr || graph.linkInto(exposed.node, exposed.input) != nullptr) continue;
+        const Knode::PortDefinition& port = definition->inputs[exposed.input];
+        if (port.type != Knode::PortType::NUMBER) continue;
+        Knode::NodeValue value = node->values[exposed.input];
+        float low = exposed.minimum, high = exposed.maximum;
+        if (!(high > low)) low = port.minimum, high = port.maximum;
+        if (!(high > low)) low = std::min(0.0f, value.x), high = std::max(1.0f, value.x * 2.0f);
+        const std::string id = "##Acik" + std::to_string(exposed.node) + "_" + std::to_string(exposed.input);
+        const std::string label = exposed.label.empty() ? std::string(Knode::portName(port, language())) : tr(exposed.label);
+        SircaWidgets::SliderOptions options;
+        options.resetValue = std::clamp(port.defaultValue.x, low, high);
+        if (SircaWidgets::propertySlider(label.c_str(), id.c_str(), &value.x, low, high, high - low > 20.0f ? "%.0f" : "%.2f", options)) {
+            graph.setValue(exposed.node, exposed.input, value);
+            dirty = true;
+        }
+    }
+
+    if (Knode::Node* node = selectedNode >= 0 ? graph.find(selectedNode) : nullptr) {
+        renderInspector(*node);
+        return;
+    }
+    ImGui::Dummy(ImVec2(0.0f, 6.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.textFaint);
+    ImGui::TextWrapped(tr("Bir düğüme tıklayınca ayarları burada görünür. Sayının yanındaki + onu geçişin ayarı yapar."));
+    ImGui::PopStyleColor();
+}
+
+void NodeGraphEditor::renderTemplates() {
+    loadTemplates();
+    const ThemePalette& palette = SircaTheme::palette();
+    ImGui::BeginChild("GecisSablonlari", ImVec2(0.0f, TEMPLATE_STRIP_HEIGHT), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::SetCursorPos(ImVec2(10.0f, 8.0f));
+    if (DialogFrame::accentButton(tr("Şaşırt beni"), ImVec2(0.0f, 0.0f))) {
+        std::random_device random;
+        Knode::NodeGraph next = Knode::TransitionGenerator::random(random());
+        next.name = tr("Rastgele geçiş");
+        applyTransitionGraph(std::move(next));
+    }
+    ImGui::SetItemTooltip(tr("Rastgele bir geçiş üretir. Beğenmezseniz yeniden basın; Ctrl+Z öncekine döner."));
+    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(palette.textMuted, "%s", tr("Hazır geçişler"));
+    for (std::size_t i = 0; i < templates.size(); ++i) {
+        ImGui::SameLine();
+        ImGui::PushID(static_cast<int>(i));
+        const std::string label = tr(templates[i].name);
+        if (DialogFrame::secondaryButton(label.c_str(), ImVec2(0.0f, 0.0f))) {
+            Knode::NodeGraph next;
+            std::vector<std::string> errors;
+            if (Knode::MaterialFile::read(templates[i].text, next, errors)) {
+                next.name = label;
+                applyTransitionGraph(std::move(next));
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+}
+
 void NodeGraphEditor::renderInspector(Knode::Node& node) {
     const ThemePalette& palette = SircaTheme::palette();
     const Knode::NodeDefinition* definition = node.definition();
@@ -910,6 +1349,8 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
             const Knode::Node* source = graph.find(link->fromNode);
             const std::string text = std::string("← ") + source->definition()->name(language());
             ImGui::TextDisabled("%s", text.c_str());
+        } else if (port.unlinked != nullptr) {
+            ImGui::TextDisabled("%s", tr("kendi konumu"));
         } else {
             Knode::NodeValue value = node.values[i];
             bool changed = false;
@@ -937,16 +1378,21 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
             }
             if (ImGui::BeginPopupContextItem("##ValueMenu")) {
                 const bool exposed = graph.isExposed(node.id, static_cast<int>(i));
-                if (ImGui::MenuItem(tr("Özellikler panelinde göster"), nullptr, exposed)) {
+                if (!transitionMode() && ImGui::MenuItem(tr("Özellikler panelinde göster"), nullptr, exposed)) {
                     graph.setExposed(node.id, static_cast<int>(i), !exposed);
                     dirty = true;
                 }
-                ImGui::SetItemTooltip(tr("Değer, materyal katmanının Özellikler panelinden ayarlanabilir."));
+                if (!transitionMode()) ImGui::SetItemTooltip(tr("Değer, materyal katmanının Özellikler panelinden ayarlanabilir."));
                 if (ImGui::MenuItem(tr("Varsayılana döndür"), nullptr, false, !(value == port.defaultValue))) {
                     graph.setValue(node.id, static_cast<int>(i), port.defaultValue);
                     dirty = true;
                 }
                 ImGui::EndPopup();
+            }
+            // Geçişin ayarları yalnızca sayıdır.
+            if (transitionMode() && port.type != Knode::PortType::NUMBER) {
+                ImGui::PopID();
+                continue;
             }
             // Özellikler paneline ekle / çıkar; açıkken paneldeki adı altta yazılır.
             const bool exposed = graph.isExposed(node.id, static_cast<int>(i));
@@ -957,7 +1403,8 @@ void NodeGraphEditor::renderInspector(Knode::Node& node) {
                 dirty = true;
             }
             if (exposed) ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("%s", exposed ? tr("Katmanın Özellikler panelinden çıkar") : tr("Katmanın Özellikler paneline ayar olarak ekle"));
+            ImGui::SetItemTooltip("%s", transitionMode() ? (exposed ? tr("Geçişin ayarlarından çıkar") : tr("Geçişin ayarlarına ekle"))
+                                                    : exposed ? tr("Katmanın Özellikler panelinden çıkar") : tr("Katmanın Özellikler paneline ayar olarak ekle"));
             if (const Knode::ExposedInput* info = graph.exposedInput(node.id, static_cast<int>(i))) {
                 char label[64];
                 std::snprintf(label, sizeof(label), "%s", info->label.c_str());
@@ -1102,15 +1549,17 @@ void NodeGraphEditor::renderStatus() {
     ImGui::PopStyleColor();
 
     std::string problem = message;
-    const Knode::MaterialCompiler* compiler = gpu ? gpu->compiler.get() : nullptr;
-    if (compiler != nullptr && compiler->status() == Knode::MaterialCompiler::Status::FAILED) {
+    const Knode::MaterialCompiler* compiler = gpu && !transitionMode() ? gpu->compiler.get() : nullptr;
+    if (transitionMode() && gpu && gpu->live && !gpu->live->errorText().empty()) {
+        problem = gpu->live->errorText().substr(0, gpu->live->errorText().find('\n'));
+    } else if (compiler != nullptr && compiler->status() == Knode::MaterialCompiler::Status::FAILED) {
         problem = compiler->log().substr(0, compiler->log().find('\n'));
     } else if (gpu && !gpu->runtimeError.empty()) {
         problem = gpu->runtimeError;
     }
     if (!problem.empty()) {
         ImGui::SameLine(0.0f, 18.0f);
-        ImGui::PushStyleColor(ImGuiCol_Text, problem == tr("Kaydedildi") ? palette.textMuted : palette.danger);
+        ImGui::PushStyleColor(ImGuiCol_Text, problem == tr("Kaydedildi") || (!messageIsError && problem == message) ? palette.textMuted : palette.danger);
         ImGui::TextUnformatted(tr(problem).c_str());
         ImGui::PopStyleColor();
     }
@@ -1118,12 +1567,12 @@ void NodeGraphEditor::renderStatus() {
 
 void NodeGraphEditor::renderUnsavedPopup(Kdata::WorkspaceStateData& state) {
     if (!ImGui::BeginPopupModal(tr("Kaydedilmemiş değişiklikler##NodeGraph"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    ImGui::Text(tr("\"%s\" materyalinde kaydedilmemiş değişiklikler var."), graph.name.c_str());
+    ImGui::Text(transitionMode() ? tr("\"%s\" geçişinde kaydedilmemiş değişiklikler var.") : tr("\"%s\" materyalinde kaydedilmemiş değişiklikler var."), graph.name.c_str());
     ImGui::Dummy(ImVec2(0.0f, 8.0f));
     const PendingAction action = pendingAction;
     if (DialogFrame::accentButton(tr("Kaydet"), ImVec2(110.0f, 0.0f))) {
         ImGui::CloseCurrentPopup();
-        if (saveGraph(false)) performAction(action, state);
+        if (transitionMode() && filePath.empty() ? saveTransition() : saveGraph(false)) performAction(action, state);
         pendingAction = PendingAction::NONE;
     }
     ImGui::SameLine();

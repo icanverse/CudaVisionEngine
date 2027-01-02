@@ -1,0 +1,49 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Sıvı dalga
+CONTEXT gecis
+DURATION 1.2
+
+NODE 1 uv 0 0
+NODE 2 ilerleme 0 400
+NODE 3 yon 0 600
+NODE 4 aralik 250 400
+NODE 5 sinus 500 0
+NODE 6 sinus 500 200
+NODE 7 aralik 250 600
+NODE 8 birlestir 750 0
+NODE 9 carp 1000 0
+NODE 10 topla 1250 0
+NODE 11 eskiSayfa 1500 0
+NODE 12 yeniSayfa 1500 200
+NODE 13 gecisMaskesi 1500 400
+NODE 14 karistir 1750 0
+NODE 15 cikis 2000 0
+VALUE 4 son 9
+VALUE 5 frekans 14
+VALUE 6 frekans 11
+VALUE 7 son 0.05
+VALUE 13 yumusaklik 0.5
+
+LINK 2 ilerleme 4 x
+LINK 2 tepe 7 x
+LINK 1 v 5 x
+LINK 1 u 6 x
+LINK 4 deger 5 faz
+LINK 4 deger 6 faz
+LINK 5 deger 8 x
+LINK 6 deger 8 y
+LINK 8 vektor 9 a
+LINK 7 deger 9 b
+LINK 1 uv 10 a
+LINK 9 sonuc 10 b
+LINK 10 sonuc 11 uv
+LINK 10 sonuc 12 uv
+LINK 3 eksen 13 desen
+LINK 11 renk 14 a
+LINK 12 renk 14 b
+LINK 13 maske 14 t
+LINK 14 sonuc 15 renk
+
+EXPOSE 7 son 0 0.2 Dalga gücü
+EXPOSE 5 frekans 4 40 Dalga sıklığı

@@ -13,7 +13,8 @@ namespace Knode {
     //   # yorum
     //   MATERIAL 1
     //   NAME Kristal kalkan
-    //   CONTEXT yuzey                         (yuzey | gorsel | arayuz)
+    //   CONTEXT yuzey                         (yuzey | gorsel | arayuz | gecis)
+    //   DURATION 1.2                          (yalnızca gecis: önerilen süre, saniye)
     //   NODE 3 tronIzgara 120 80              (kimlik, tür, tuval x y)
     //   VALUE 3 boyut 0.5                     (sayı)
     //   VALUE 5 renk 0.1 0.9 1.0              (vektör / renk)

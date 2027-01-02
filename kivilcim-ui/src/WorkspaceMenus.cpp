@@ -365,8 +365,17 @@ void tools(Kdata::WorkspaceStateData& state) {
     // Materyal grafiği: shader düğümlerini bağlayarak materyal üretir (kivilcim-nodegraph).
     if (Menu::item(tr("Materyal düğümleri (gelişmiş)"), nullptr, state.editors.activeEditor == Kdata::ExclusiveEditor::NODE_GRAPH)) {
         state.editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
+        state.editors.nodeGraphCtx.request = Kdata::NodeGraphContext::Request::MATERIAL;
     }
     Menu::tooltip(tr("Düğümleri bağlayarak kendi materyalinizi üretirsiniz. Hazır olanlar: Katman › Yeni › Materyal..."));
+    if (Kui::PresentationFeature::available()) {
+        if (Menu::item(tr("Geçiş düğümleri"))) {
+            state.editors.activeEditor = Kdata::ExclusiveEditor::NODE_GRAPH;
+            state.editors.nodeGraphCtx.request = Kdata::NodeGraphContext::Request::TRANSITION;
+            state.editors.nodeGraphCtx.transitionPluginId.clear();
+        }
+        Menu::tooltip(tr("Sayfalar arasında kendi geçişinizi üretirsiniz. Hazır bir geçişten başlayabilir ya da rastgele üretebilirsiniz."));
+    }
     pluginMenu(Kplugin::MenuSlot::TOOLS);
     Menu::separator();
     if (Menu::item(tr("Eklentileri yönet..."))) openPluginsTab(state);

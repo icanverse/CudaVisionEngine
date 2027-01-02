@@ -60,6 +60,7 @@ target_link_libraries(KivilcimHeadless
         PRIVATE
         kivilcim-headless
         kivilcim-assistant
+        kivilcim-nodegraph
 )
 
 if(WIN32)

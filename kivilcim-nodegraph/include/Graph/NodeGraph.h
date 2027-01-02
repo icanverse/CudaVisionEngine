@@ -52,6 +52,7 @@ namespace Knode {
 
         std::string name;
         GraphContext context = GraphContext::SURFACE;
+        float duration = 1.0f;            // TRANSITION: önerilen süre (saniye)
 
         [[nodiscard]] const std::vector<Node>& nodes() const { return nodeList; }
         [[nodiscard]] const std::vector<NodeLink>& links() const { return linkList; }

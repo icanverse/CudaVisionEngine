@@ -1,0 +1,42 @@
+# Kıvılcım materyal grafiği
+MATERIAL 1
+NAME Tarama ızgarası
+CONTEXT gecis
+DURATION 1.3
+
+NODE 1 eskiSayfa 0 0
+NODE 2 yeniSayfa 0 200
+NODE 3 yon 0 400
+NODE 4 gecisMaskesi 250 400
+NODE 5 konum -250 600
+NODE 6 tronIzgara 250 600
+NODE 7 sayiTopla 500 600
+NODE 8 sayiCarp 750 600
+NODE 9 renk 750 800
+NODE 10 carp 1000 600
+NODE 11 karistir 1250 0
+NODE 12 cikis 1500 0
+NODE 13 topla 0 600
+VALUE 4 yumusaklik 0.35
+VALUE 6 boyut 0.06
+VALUE 6 kalinlik 0.004
+VALUE 7 b 0.12
+VALUE 9 renk 0.1 0.85 1
+VALUE 13 b 0 0 0.01
+
+LINK 3 eksen 4 desen
+LINK 5 konum 13 a
+LINK 13 sonuc 6 konum
+LINK 6 maske 7 a
+LINK 7 deger 8 a
+LINK 4 kenar 8 b
+LINK 9 renk 10 a
+LINK 8 deger 10 b
+LINK 10 sonuc 12 isima
+LINK 1 renk 11 a
+LINK 2 renk 11 b
+LINK 4 maske 11 t
+LINK 11 sonuc 12 renk
+
+EXPOSE 6 boyut 0.02 0.2 Izgara boyutu
+EXPOSE 4 yumusaklik 0.03 0.5 Işık genişliği

@@ -8,6 +8,27 @@
 
 namespace Kui {
 
+namespace {
+
+Krender::TransitionFrame makeFrame(const Krender::TransitionDefinition& definition, const Kdata::PageTransition& settings,
+                                   float progress, int width, int height) {
+    Krender::TransitionFrame frame;
+    frame.width = width;
+    frame.height = height;
+    frame.progress = std::clamp(progress, 0.0f, 1.0f);
+    frame.seconds = frame.progress * settings.duration;
+    frame.direction = static_cast<Krender::TransitionDirection>(std::clamp(settings.direction, 0, 3));
+    frame.values = definition.defaultValues();
+    for (std::size_t i = 0; i < definition.parameters.size() && i < frame.values.size(); ++i) {
+        const Krender::ParameterDefinition& parameter = definition.parameters[i];
+        const auto found = settings.values.find(parameter.key);
+        if (found != settings.values.end()) frame.values[i] = std::clamp(found->second, parameter.minimum, parameter.maximum);
+    }
+    return frame;
+}
+
+} // namespace
+
 TransitionPlayer::TransitionPlayer() = default;
 TransitionPlayer::~TransitionPlayer() = default;
 
@@ -64,6 +85,21 @@ bool TransitionPlayer::captureBlack(Slot slot) {
     return renderer->setImage(slot, black, 1, 1);
 }
 
+bool TransitionPlayer::captureImage(Slot slot, const unsigned char* rgba, int width, int height) {
+    if (!renderer) renderer = std::make_unique<Krender::TransitionRenderer>();
+    Source source;
+    source.width = static_cast<float>(width);
+    source.height = static_cast<float>(height);
+    sources[static_cast<int>(slot)] = source;
+    return renderer->setImage(slot, rgba, width, height);
+}
+
+bool TransitionPlayer::renderPixels(const Krender::TransitionDefinition& definition, const Kdata::PageTransition& settings,
+                                    float progress, int width, int height, std::vector<unsigned char>& rgba) {
+    if (!renderer || !renderer->ready() || width <= 0 || height <= 0) return false;
+    return renderer->renderToMemory(definition, makeFrame(definition, settings, progress, width, height), rgba);
+}
+
 unsigned int TransitionPlayer::render(const Krender::TransitionDefinition& definition, const Kdata::PageTransition& settings,
                                       float progress, int width, int height) {
     if (!renderer || !renderer->ready() || width <= 0 || height <= 0) return 0;
@@ -71,18 +107,7 @@ unsigned int TransitionPlayer::render(const Krender::TransitionDefinition& defin
         target.reset();
         target = std::make_unique<CudaDynamicTexture>(width, height, true);
     }
-    Krender::TransitionFrame frame;
-    frame.width = width;
-    frame.height = height;
-    frame.progress = std::clamp(progress, 0.0f, 1.0f);
-    frame.seconds = frame.progress * settings.duration;
-    frame.direction = static_cast<Krender::TransitionDirection>(std::clamp(settings.direction, 0, 3));
-    frame.values = definition.defaultValues();
-    for (std::size_t i = 0; i < definition.parameters.size() && i < frame.values.size(); ++i) {
-        const Krender::ParameterDefinition& parameter = definition.parameters[i];
-        const auto found = settings.values.find(parameter.key);
-        if (found != settings.values.end()) frame.values[i] = std::clamp(found->second, parameter.minimum, parameter.maximum);
-    }
+    Krender::TransitionFrame frame = makeFrame(definition, settings, progress, width, height);
     const auto fit = [&](const Source& source) {
         Krender::TransitionFit result = Krender::TransitionFit::contain(source.width, source.height, static_cast<float>(width),
                                                                         static_cast<float>(height));
