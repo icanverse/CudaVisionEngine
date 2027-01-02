@@ -28,6 +28,7 @@ namespace Kivilcim {
 
         private:
             void discardUnsaved(Kdata::PreferenceData& userPrefs) const;
+            void renderModels();          // inen yapay zekâ modelleri: boyut, kaldırma
 
             bool wasOpen = false;
             bool ownsViewport = false;    // çalışma alanından açıldı: kendi işletim sistemi penceresi
@@ -36,6 +37,8 @@ namespace Kivilcim {
             Kui::AboutView about;
             Kdata::PreferenceData savedPrefs;   // açılıştaki ayarlar (İptal bunlara döner)
             std::string optimizeMessage;
+            std::string modelMessage;
+            const void* confirmedModel = nullptr;   // kaldırılması onay bekleyen model
             static inline int requestedTab = -1;
         };
 

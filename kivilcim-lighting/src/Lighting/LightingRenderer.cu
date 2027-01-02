@@ -19,6 +19,7 @@ constexpr float SOFT_SHADOW = 5.0f;      // shadowSoftness 1
 constexpr float MAX_SMOOTH_SIGMA = 0.012f;  // surfaceSmoothing 1 → genişliğin %1.2'si (piksel sigma)
 constexpr float PORTRAIT_SIGMA = 0.030f;     // portre: yüz ayrıntısından geniş, baştan dar
 constexpr int MAX_SMOOTH_RADIUS = 160;
+constexpr float EDGE_SLOPE = 20.0f;          // / genişlik: komşu piksel farkı bundan çoksa yüzey değil nesne sınırıdır
 
 // Ayrılabilir Gauss: horizontal = 1 yatay, 0 dikey geçiş. Kenarlar kenetlenir.
 __global__ void gaussianPassKernel(const float* input, float* output, int width, int height,
@@ -37,7 +38,21 @@ __global__ void gaussianPassKernel(const float* input, float* output, int width,
     output[y * width + x] = sum;
 }
 
-__global__ void lightingKernel(const float* depth, int width, int height,
+// Derinliğin piksel başına eğimi; sınırdaki sıçramalar ayıklanmış. output: önce x, sonra y düzlemi.
+__global__ void slopeKernel(const float* depth, float* output, int width, int height, float limit) {
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    const int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    const int here = y * width + x;
+    const int left = x > 0 ? here - 1 : here, right = x + 1 < width ? here + 1 : here;
+    const int below = y > 0 ? here - width : here, above = y + 1 < height ? here + width : here;
+    const float value = depth[here];
+    output[here] = 0.5f * (LightingMath::surfaceStep(value - depth[left], limit) + LightingMath::surfaceStep(depth[right] - value, limit));
+    output[height * width + here] = 0.5f * (LightingMath::surfaceStep(value - depth[below], limit) + LightingMath::surfaceStep(depth[above] - value, limit));
+}
+
+__global__ void lightingKernel(const float* depth, const float* slope, int width, int height,
                                const LightingMath::GpuLight* lights, int lightCount, LightingMath::GpuParams params,
                                float* shade, float* specular) {
     const int x = blockIdx.x * blockDim.x + threadIdx.x;
@@ -46,7 +61,7 @@ __global__ void lightingKernel(const float* depth, int width, int height,
 
     float pixelShade[3];
     float pixelSpecular[3];
-    LightingMath::shadePixel(depth, width, height, x, y, lights, lightCount, params, pixelShade, pixelSpecular);
+    LightingMath::shadePixel(depth, slope, width, height, x, y, lights, lightCount, params, pixelShade, pixelSpecular);
 
     const int index = 3 * (x + y * width);
     for (int c = 0; c < 3; ++c) {
@@ -92,10 +107,7 @@ LightingMath::GpuLight prepare(const LightSource& source, int width, int height)
 
 } // namespace
 
-const float* LightingRenderer::smoothSurface(const float* d_depth, float sigmaRatio) {
-    const float sigma = sigmaRatio * static_cast<float>(width);
-    if (sigma < 0.5f) return d_depth;
-
+int LightingRenderer::loadWeights(float sigma) {
     const int radius = std::min(MAX_SMOOTH_RADIUS, static_cast<int>(std::ceil(sigma * 3.0f)));
     std::vector<float> weights(2 * radius + 1);
     float total = 0.0f;
@@ -106,17 +118,42 @@ const float* LightingRenderer::smoothSurface(const float* d_depth, float sigmaRa
     }
     for (float& w : weights) w /= total;
 
-    const std::size_t count = static_cast<std::size_t>(width) * height;
-    surfaceBuffer.resizeDiscard(count);
-    scratchBuffer.resizeDiscard(count);
     kernelBuffer.resizeDiscard(weights.size());
     kernelBuffer.copyFromHost(weights.data(), weights.size());
+    return radius;
+}
 
+void LightingRenderer::smooth(const float* input, float* output, int radius) {
+    scratchBuffer.resizeDiscard(static_cast<std::size_t>(width) * height);
     const dim3 block(16, 16);
     const dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
-    gaussianPassKernel<<<grid, block>>>(d_depth, scratchBuffer.data(), width, height, kernelBuffer.data(), radius, 1);
-    gaussianPassKernel<<<grid, block>>>(scratchBuffer.data(), surfaceBuffer.data(), width, height, kernelBuffer.data(), radius, 0);
-    return surfaceBuffer.data();
+    gaussianPassKernel<<<grid, block>>>(input, scratchBuffer.data(), width, height, kernelBuffer.data(), radius, 1);
+    gaussianPassKernel<<<grid, block>>>(scratchBuffer.data(), output, width, height, kernelBuffer.data(), radius, 0);
+}
+
+LightingRenderer::Surface LightingRenderer::prepareSurface(const float* d_depth, float sigmaRatio, bool keepEdges) {
+    const std::size_t count = static_cast<std::size_t>(width) * height;
+    const float sigma = sigmaRatio * static_cast<float>(width);
+    const int radius = sigma < 0.5f ? 0 : loadWeights(sigma);
+    Surface surface{d_depth, nullptr};
+    if (radius > 0) {
+        surfaceBuffer.resizeDiscard(count);
+        smooth(d_depth, surfaceBuffer.data(), radius);
+        surface.depth = surfaceBuffer.data();
+    }
+    if (keepEdges) {
+        // Yumuşatılmış derinliğin eğimi, eğimin yumuşatılmışına eşittir; ikincisinde sınırdaki sıçrama yayılmadan ayıklanabilir.
+        slopeBuffer.resizeDiscard(count * 2);
+        const dim3 block(16, 16);
+        const dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
+        slopeKernel<<<grid, block>>>(d_depth, slopeBuffer.data(), width, height, EDGE_SLOPE / static_cast<float>(width));
+        if (radius > 0) {
+            smooth(slopeBuffer.data(), slopeBuffer.data(), radius);
+            smooth(slopeBuffer.data() + count, slopeBuffer.data() + count, radius);
+        }
+        surface.slope = slopeBuffer.data();
+    }
+    return surface;
 }
 
 void LightingRenderer::release() {
@@ -124,6 +161,7 @@ void LightingRenderer::release() {
     specularBuffer.reset();
     lightBuffer.reset();
     surfaceBuffer.reset();
+    slopeBuffer.reset();
     scratchBuffer.reset();
     kernelBuffer.reset();
     width = 0;
@@ -166,11 +204,11 @@ bool LightingRenderer::render(const float* d_depth, int newWidth, int newHeight,
         params.shadowHardness = HARD_SHADOW + (SOFT_SHADOW - HARD_SHADOW) * softness;
 
         const float smoothing = std::clamp(settings.surfaceSmoothing, 0.0f, 1.0f) * MAX_SMOOTH_SIGMA;
-        const float* surface = smoothSurface(d_depth, settings.portrait ? PORTRAIT_SIGMA + smoothing : smoothing);
+        const Surface surface = prepareSurface(d_depth, settings.portrait ? PORTRAIT_SIGMA + smoothing : smoothing, settings.keepEdges);
 
         const dim3 block(16, 16);
         const dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
-        lightingKernel<<<grid, block>>>(surface, width, height,
+        lightingKernel<<<grid, block>>>(surface.depth, surface.slope, width, height,
                                         reinterpret_cast<const LightingMath::GpuLight*>(lightBuffer.data()),
                                         static_cast<int>(lights.size()), params,
                                         shadeBuffer.data(), specularBuffer.data());

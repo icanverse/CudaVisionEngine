@@ -74,6 +74,19 @@ const ModelInfo& ModelStore::depth() {
     return model;
 }
 
+std::span<const ModelInfo* const> ModelStore::all() {
+    static const ModelInfo* const models[] = {&subject(), &depth()};
+    return models;
+}
+
+bool ModelStore::uninstall(const ModelInfo& model, std::string& error) {
+    const fs::path file = path(model);
+    std::error_code code;
+    if (file.empty() || fs::remove(file, code) || !code) return true;
+    error = tr("Model kaldırılamadı: ") + code.message();
+    return false;
+}
+
 fs::path ModelStore::path(const ModelInfo& model) {
     const fs::path base = folder();
     return base.empty() ? base : base / model.file;

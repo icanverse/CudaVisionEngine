@@ -267,7 +267,8 @@ void SubjectDialog::render(Kdata::WorkspaceStateData& state, LayerStack& layerSt
     bool cancelled = false;
     if (running) {
         const SubjectJob::Step step = job.step();
-        if (deep) ImGui::TextUnformatted(depthJob.isLoading() ? tr("Model yükleniyor…") : tr("Derinlik çıkarılıyor…"));
+        if (deep) ImGui::TextUnformatted(depthJob.step() == DepthJob::Step::LOAD ? tr("Model yükleniyor…")
+                                          : depthJob.step() == DepthJob::Step::FIND ? tr("Derinlik çıkarılıyor…") : tr("Kenarlar inceltiliyor…"));
         else ImGui::TextUnformatted(step == SubjectJob::Step::LOAD   ? tr("Model yükleniyor…")
                                : step == SubjectJob::Step::FIND   ? tr("Konu aranıyor…") : tr("Kenarlar inceltiliyor…"));
         // Yükleme ve aramanın ilerlemesi ölçülemez: akan çubuk.

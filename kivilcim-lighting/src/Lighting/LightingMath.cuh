@@ -88,16 +88,28 @@ namespace LightingMath {
         return clamp01(visibility);
     }
 
-    // Bir pikselin gölgelendirme çarpanı ve parlaması.
-    KLIGHT_HD inline void shadePixel(const float* depth, int width, int height, int x, int y,
+    // Komşu iki pikselin derinlik farkı; yüzey sayılamayacak kadar dikse (nesne sınırı) yumuşakça sıfıra iner.
+    // limit: farkın sönmeye başladığı değer, üç katında biter.
+    KLIGHT_HD inline float surfaceStep(float difference, float limit) {
+        return difference * (1.0f - smoothStep(limit, 3.0f * limit, fabsf(difference)));
+    }
+
+    // Bir pikselin gölgelendirme çarpanı ve parlaması. slope: hazır eğim alanı (piksel başına x, y); yoksa depth'ten hesaplanır.
+    KLIGHT_HD inline void shadePixel(const float* depth, const float* slope, int width, int height, int x, int y,
                                      const GpuLight* lights, int lightCount, const GpuParams& params,
                                      float* outShade, float* outSpecular) {
         const float texel = 1.0f / width;
         const float h = heightAt(depth, width, height, x, y, params.relief);
-        const float dhdx = (heightAt(depth, width, height, x + 1, y, params.relief) -
-                            heightAt(depth, width, height, x - 1, y, params.relief)) / (2.0f * texel);
-        const float dhdy = (heightAt(depth, width, height, x, y + 1, params.relief) -
-                            heightAt(depth, width, height, x, y - 1, params.relief)) / (2.0f * texel);
+        float dhdx, dhdy;
+        if (slope != nullptr) {
+            dhdx = slope[y * width + x] * params.relief / texel;
+            dhdy = slope[(height + y) * width + x] * params.relief / texel;
+        } else {
+            dhdx = (heightAt(depth, width, height, x + 1, y, params.relief) -
+                    heightAt(depth, width, height, x - 1, y, params.relief)) / (2.0f * texel);
+            dhdy = (heightAt(depth, width, height, x, y + 1, params.relief) -
+                    heightAt(depth, width, height, x, y - 1, params.relief)) / (2.0f * texel);
+        }
         // Eğim sınırı: g → MAX_SLOPE·tanh(g / MAX_SLOPE). Küçük eğimler değişmez, derinlik
         // sıçramaları (siluet) dik duvar yerine yumuşak bir kenar olur.
         const float maxSlope = params.portrait ? PORTRAIT_SLOPE : MAX_SLOPE;

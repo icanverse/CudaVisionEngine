@@ -13,9 +13,11 @@
 namespace Kui {
 
     // Yapay zekâ ile derinlik işi: kurulu modeli yükler, çalıştırır, bırakır (model küçük: bellekte bekletilmez).
-    // Hepsi arka plandadır. Ekran kartı yetmezse işlemcide denenir.
+    // Konu modeli de kuruluysa nesnenin kenarı onun maskesine oturtulur. Hepsi arka plandadır. Ekran kartı yetmezse işlemcide denenir.
     class DepthJob {
     public:
+        enum class Step { LOAD, FIND, EDGES };
+
         ~DepthJob();
 
         // Çalıştırıcı ve model hazır mı.
@@ -28,7 +30,7 @@ namespace Kui {
         bool update();
 
         [[nodiscard]] bool isRunning() const { return running; }
-        [[nodiscard]] bool isLoading() const { return shared && shared->loading; }
+        [[nodiscard]] Step step() const { return shared ? shared->step.load() : Step::LOAD; }
         [[nodiscard]] bool succeeded() const { return !depth.empty(); }
         [[nodiscard]] bool usedProcessor() const { return processor; }
         [[nodiscard]] const std::string& errorText() const { return error; }
@@ -36,7 +38,8 @@ namespace Kui {
 
     private:
         struct Shared {
-            std::atomic<bool> cancelled{false}, loading{true};
+            std::atomic<bool> cancelled{false};
+            std::atomic<Step> step{Step::LOAD};
             std::mutex mutex;                   // session
             std::shared_ptr<Kinfer::ModelSession> session;
         };
@@ -53,7 +56,8 @@ namespace Kui {
         std::string error;
         std::vector<float> depth;
 
-        static Output work(Shared& shared, const std::vector<float>& rgb, int width, int height, bool fine);
+        static Output work(Shared& shared, const std::vector<float>& rgb, int width, int height, bool fine, bool edges);
+        static void alignEdges(Shared& shared, const std::vector<float>& rgb, int width, int height, std::vector<float>& depth);
     };
 
 } // namespace Kui

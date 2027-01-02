@@ -51,6 +51,9 @@ namespace Klight {
         float surfaceSmoothing = 0.5f;
         // Portre: yüzdeki küçük girinti çıkıntılar (göz çukuru, alın) yok sayılır, ışık ve gölge yumuşak yayılır.
         bool portrait = false;
+        // Nesne sınırındaki derinlik sıçraması yüzey eğimi sayılmaz: siluetin dışında ışık halesi oluşmaz.
+        // Bu ayardan önce kaydedilen projelerde kapalı açılır, görünümleri değişmez.
+        bool keepEdges = true;
         float specularStrength = 0.25f;
         float shininess = 24.0f;
 

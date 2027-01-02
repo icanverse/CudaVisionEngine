@@ -517,7 +517,8 @@ std::string ScriptGenerator::fromWorkspace(const Kdata::WorkspaceStateData& stat
 
                 if (differs(lighting.reliefHeight, defaults.reliefHeight) || differs(lighting.surfaceSmoothing, defaults.surfaceSmoothing) ||
                     differs(lighting.specularStrength, defaults.specularStrength) || differs(lighting.shininess, defaults.shininess) ||
-                    differs(lighting.shadowSoftness, defaults.shadowSoftness) || differs(layer.opacity, 1.0f)) {
+                    differs(lighting.shadowSoftness, defaults.shadowSoftness) || differs(layer.opacity, 1.0f) ||
+                    lighting.keepEdges != defaults.keepEdges) {
                     note("\"" + layer.name + "\": kabartma, yumuşatma, parlama, gölge yumuşaklığı ve opaklık betikte varsayılandır",
                          "\"" + layer.name + "\": relief, smoothing, specular, shadow softness and opacity use defaults in scripts");
                 }

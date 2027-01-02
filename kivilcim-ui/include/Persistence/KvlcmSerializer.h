@@ -544,7 +544,7 @@ namespace Kivilcim {
                          << lighting.ambientColor[2] << " " << lighting.ambientIntensity << " " << lighting.reliefHeight << " "
                          << lighting.specularStrength << " " << lighting.shininess << " " << lighting.shadows << " "
                          << lighting.shadowStrength << " " << lighting.shadowSoftness << " "
-                         << lighting.surfaceSmoothing << " " << lighting.portrait << "\n";
+                         << lighting.surfaceSmoothing << " " << lighting.portrait << " " << lighting.keepEdges << "\n";
                     for (const Klight::LightSource& light : lighting.lights) {
                         meta << "L_LIGHT_SOURCE: " << static_cast<int>(light.type) << " " << light.enabled << " "
                              << light.color[0] << " " << light.color[1] << " " << light.color[2] << " " << light.intensity << " "
@@ -830,6 +830,8 @@ namespace Kivilcim {
                         lighting.shadows = shadows != 0;
                         int portrait = 0;
                         lighting.portrait = (values >> portrait) && portrait != 0;
+                        int keepEdges = 0;              // eski dosyalarda yok: kapalı, görünüm değişmez
+                        lighting.keepEdges = (values >> keepEdges) && keepEdges != 0;
                     }
                     else if (line.find("L_LIGHT_SOURCE: ") == 0) {
                         std::istringstream values(line.substr(16));

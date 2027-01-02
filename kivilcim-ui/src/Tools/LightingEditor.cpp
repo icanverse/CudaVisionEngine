@@ -368,6 +368,8 @@ void LightingEditor::renderSidePanel(Kdata::WorkspaceStateData& state, LayerStac
     Kui::SircaWidgets::toggle(tr("Portre (yumuşak ışık)"), &settings.portrait);
     ImGui::SetItemTooltip(tr("Yüze ışık verirken açın: göz çukuru ve alın gibi küçük girinti\n"
                           "çıkıntılar yok sayılır, ışık ve gölge yumuşak yayılır."));
+    Kui::SircaWidgets::toggle(tr("Kenarları koru"), &settings.keepEdges);
+    ImGui::SetItemTooltip(tr("Işık nesnelerin sınırından taşmaz: kişinin çevresinde parlak hale oluşmaz."));
 
     // ------------------------------------------------ ışıklar
     sectionTitle(tr("Işıklar"));

@@ -39,11 +39,18 @@ namespace Klight {
         Kivilcim::Core::Cuda::CudaBuffer<float> specularBuffer;
         Kivilcim::Core::Cuda::CudaBuffer<unsigned char> lightBuffer;   // GpuLight dizisi
         Kivilcim::Core::Cuda::CudaBuffer<float> surfaceBuffer;         // yumuşatılmış derinlik
+        Kivilcim::Core::Cuda::CudaBuffer<float> slopeBuffer;
         Kivilcim::Core::Cuda::CudaBuffer<float> scratchBuffer;         // yatay geçiş ara sonucu
         Kivilcim::Core::Cuda::CudaBuffer<float> kernelBuffer;          // Gauss ağırlıkları
 
-        // Derinliği yumuşatır; yumuşatma kapalıysa d_depth'i döndürür.
-        const float* smoothSurface(const float* d_depth, float sigmaRatio);   // sigma = oran × genişlik
+        struct Surface {
+            const float* depth;         // yumuşatılmış derinlik
+            const float* slope;         // nesne sınırları ayıklanmış eğim (x düzlemi, y düzlemi); yoksa nullptr
+        };
+        // Derinliği ve eğimini yumuşatır; yumuşatma kapalıysa d_depth'i döndürür.
+        Surface prepareSurface(const float* d_depth, float sigmaRatio, bool keepEdges);   // sigma = oran × genişlik
+        void smooth(const float* input, float* output, int radius);      // girdi ve çıktı aynı olabilir
+        int loadWeights(float sigma);       // Gauss ağırlıklarını kernelBuffer'a yazar, yarıçapı döndürür
     };
 
 } // namespace Klight

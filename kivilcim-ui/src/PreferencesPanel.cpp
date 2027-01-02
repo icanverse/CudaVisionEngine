@@ -5,6 +5,7 @@
 
 #include "Cuda/GpuMemory.h"
 #include "Dialogs/DialogFrame.h"
+#include "Inference/ModelStore.h"
 #include "Layers/ToolboxIconButton.h"
 #include "Persistence/AppPaths.h"
 #include "Persistence/FileDialogs.h"
@@ -150,6 +151,44 @@ namespace Kivilcim {
             userPrefs.isPreferencesChanged = false;
         }
 
+        void PreferencesPanel::renderModels() {
+            sectionHeader(tr("Yapay zekâ modelleri"));
+            hintText(tr("Programla gelmezler: ilk gerektiğinde sizin onayınızla bu bilgisayara iner ve burada çalışırlar. "
+                        "Kaldırırsanız bir sonraki kullanımda yeniden indirilir."));
+            ImGui::Dummy(ImVec2(0.0f, 4.0f));
+            for (const Kinfer::ModelInfo* model : Kinfer::ModelStore::all()) {
+                ImGui::PushID(model->file);
+                fieldLabel(model == &Kinfer::ModelStore::subject() ? tr("Konu seçme, arka plan silme") : tr("Derinlik haritası"));
+                const bool installed = Kinfer::ModelStore::installed(*model);
+                constexpr float BUTTON_WIDTH = 100.0f;
+                const float right = ImGui::GetContentRegionMax().x;
+                ImGui::Text("%s  ·  %.0f MB", model->title, static_cast<double>(model->bytes) / 1e6);
+                if (!installed) {
+                    const char* const state = tr("İndirilmedi");
+                    ImGui::SameLine(right - ImGui::CalcTextSize(state).x);
+                    ImGui::PushStyleColor(ImGuiCol_Text, Kui::SircaTheme::palette().textFaint);
+                    ImGui::TextUnformatted(state);
+                    ImGui::PopStyleColor();
+                } else if (confirmedModel != model) {
+                    ImGui::SameLine(right - BUTTON_WIDTH);
+                    if (Kui::DialogFrame::secondaryButton(tr("Kaldır"), ImVec2(BUTTON_WIDTH, ImGui::GetFrameHeight()))) confirmedModel = model;
+                } else {
+                    ImGui::SameLine(right - BUTTON_WIDTH * 2.0f - ImGui::GetStyle().ItemSpacing.x);
+                    if (Kui::DialogFrame::secondaryButton(tr("Vazgeç"), ImVec2(BUTTON_WIDTH, ImGui::GetFrameHeight()))) confirmedModel = nullptr;
+                    ImGui::SameLine();
+                    ImGui::PushStyleColor(ImGuiCol_Text, Kui::SircaTheme::palette().danger);
+                    if (Kui::DialogFrame::secondaryButton(tr("Evet, kaldır"), ImVec2(BUTTON_WIDTH, ImGui::GetFrameHeight()))) {
+                        modelMessage.clear();
+                        Kinfer::ModelStore::uninstall(*model, modelMessage);
+                        confirmedModel = nullptr;
+                    }
+                    ImGui::PopStyleColor();
+                }
+                ImGui::PopID();
+            }
+            if (!modelMessage.empty()) ImGui::TextColored(Kui::SircaTheme::palette().danger, "%s", modelMessage.c_str());
+        }
+
         void PreferencesPanel::render(bool& isOpen, Kdata::PreferenceData& userPrefs, ImGuiID hostViewportId) {
             if (isOpen && requestedTab >= 0) {
                 activeTab = requestedTab;
@@ -180,6 +219,8 @@ namespace Kivilcim {
                 wasOpen = true;
                 savedPrefs = userPrefs;
                 optimizeMessage.clear();
+                modelMessage.clear();
+                confirmedModel = nullptr;
             }
 
             ImGuiWindowClass windowClass;
@@ -484,6 +525,8 @@ namespace Kivilcim {
                     hintText(tr("Kütüphane ve tercih dosyaları kullanıcı klasöründe tutulur:"));
                     const std::string dataDirectory = Kui::FileDialogs::locationOnDisk(Kui::AppPaths::utf8(Kui::AppPaths::dataDirectory()));
                     hintText(dataDirectory.c_str());
+
+                    renderModels();
 
                 }
 
